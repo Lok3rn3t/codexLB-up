@@ -62,7 +62,10 @@ if you're looking for a starter task.
 ## Development setup
 
 codex-lb is a Python project managed with [`uv`](https://docs.astral.sh/uv/).
-The commands below use Git and Python 3.13 or newer. Frontend work also uses Bun.
+The commands below use Git and Python 3.13 or newer. Frontend work also uses Bun
+and Node.js; use the Node LTS version in [`.node-version`](../.node-version) to
+match the frontend test jobs. The supported Node ranges are in
+[`frontend/package.json`](../frontend/package.json).
 The `make` targets use a Bash-compatible environment, such as Linux, macOS,
 or WSL on Windows.
 
