@@ -113,12 +113,9 @@ function labelsFor({
   return restricted ? RESTRICTED_LABELS : CONFIGURED_LABELS;
 }
 
-// The three queries `OrganisationGroupBody` holds its spinner for. The group
-// scrolls to its target on one animation frame and never retries, and
-// `#organisation-login-policy` is an id *inside* that spinner — so on a cold
-// deep link the lookup would find nothing and the page would stay where it
-// was. `#organisation` itself is on the wrapper below and exists either way;
-// waiting costs it a frame and keeps one rule for both anchors.
+// The three queries `OrganisationGroupBody` holds its spinner for. Wait for
+// these preceding layout changes before scrolling to a card or the group.
+// AdvancedSettingsGroup also waits for React to commit the requested anchor.
 const ORGANISATION_LAYOUT_QUERY_KEYS = [
   PROVIDERS_QUERY_KEY,
   MAPPINGS_QUERY_KEY,
