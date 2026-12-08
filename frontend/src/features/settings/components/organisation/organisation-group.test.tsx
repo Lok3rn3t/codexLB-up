@@ -1170,10 +1170,9 @@ describe("OrganisationSettingsGroup", () => {
     });
 
     it("waits for the group's own queries before scrolling to the card", async () => {
-      // The card's anchor lives behind the group's spinner, and the scroll is
-      // one animation-frame lookup that never retries: a deep link that raced
-      // the providers, rules and roles requests used to find nothing and leave
-      // the operator at the top of the page.
+      // The card's anchor lives behind the group's spinner. Hold the layout
+      // queries to verify that scrolling waits for the providers, rules and
+      // roles before locating the requested card.
       let openGate: (() => void) | undefined;
       const gate = new Promise<void>((resolve) => {
         openGate = resolve;

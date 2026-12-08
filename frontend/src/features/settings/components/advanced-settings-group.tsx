@@ -64,6 +64,7 @@ export function AdvancedSettingsGroup({
   );
   const fetchingQueries = useIsFetching({ predicate: isLayoutQuery });
   const scrolledToIdRef = useRef<string | undefined>(undefined);
+  const groupRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open || !scrollToId) {
@@ -73,24 +74,47 @@ export function AdvancedSettingsGroup({
     if (scrolledToIdRef.current === scrollToId) {
       return;
     }
-    const frame = window.requestAnimationFrame(() => {
-      if (queryClient.isFetching({ predicate: isLayoutQuery }) > 0) {
+    let frame: number | undefined;
+    const scheduleScroll = () => {
+      if (frame !== undefined) {
         return;
       }
-      const target = document.getElementById(scrollToId);
-      if (!target) {
-        return;
-      }
-      target.scrollIntoView({ block: "start" });
-      scrolledToIdRef.current = scrollToId;
-    });
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined;
+        if (queryClient.isFetching({ predicate: isLayoutQuery }) > 0) {
+          return;
+        }
+        const target = document.getElementById(scrollToId);
+        if (!target) {
+          return;
+        }
+        target.scrollIntoView({ block: "start" });
+        scrolledToIdRef.current = scrollToId;
+        observer.disconnect();
+      });
+    };
+    // Query completion can precede React's DOM commit. Observe this group
+    // until its target mounts instead of losing the one-time scroll.
+    const observer = new MutationObserver(scheduleScroll);
+    if (groupRef.current) {
+      observer.observe(groupRef.current, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["id"],
+      });
+    }
+    scheduleScroll();
     return () => {
-      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+      if (frame !== undefined) {
+        window.cancelAnimationFrame(frame);
+      }
     };
   }, [fetchingQueries, isLayoutQuery, open, queryClient, scrollToId]);
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="rounded-xl border bg-card">
+    <Collapsible ref={groupRef} open={open} onOpenChange={setOpen} className="rounded-xl border bg-card">
       <CollapsibleTrigger
         aria-label={open ? t(labels.hide) : t(labels.show)}
         className="flex w-full items-center gap-3 rounded-xl p-5 text-left transition-colors hover:bg-muted/40"

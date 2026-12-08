@@ -46,9 +46,9 @@ def test_native_egress_lockfile_pins_compatible_release_versions() -> None:
 
     for name, version in (
         ("reqwest", "0.12.28"),
-        ("hyper", "1.13.0"),
+        ("hyper", "1.13.1"),
         ("hyper-util", "0.1.21"),
-        ("rustls", "0.23.46"),
+        ("rustls", "0.23.48"),
         ("tokio-rustls", "0.26.6"),
         ("hyper-rustls", "0.27.10"),
         ("aws-lc-rs", "1.19.0"),
