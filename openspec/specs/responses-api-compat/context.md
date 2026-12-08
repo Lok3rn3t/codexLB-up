@@ -377,3 +377,18 @@ Proxy injection inherits context coverage from the selected completion. Coverage
 ### Reconnect with complete client history
 
 A client can open a new socket on the same account and send the entire conversation without a parent ID. The direct WebSocket path compares the saved input prefix and a SHA-256 digest of the actual completed output. A portable match retains the entire input, including matched parallel tool results. For example, a user question, its verified assistant reply and the next question can go to the new socket together. A file citation, a partial history or a caller-supplied parent keeps its ownership constraints. The proxy records a digest and item count for this check. [WebSocket continuation](https://developers.openai.com/api/docs/guides/websocket-mode)
+
+### WebSocket message-size rejection
+
+An adapter can expose close code `1009` through either a close or an error
+message. The proxy reports `payload_too_large` at the existing terminal
+boundary. For example, a large first request receives HTTP 400 before public
+HTTP commitment, while an already-started response receives its terminal SSE
+error. The finalizer releases the request's reservation and response-create
+gate, allowing a smaller request to use the same account.
+
+A security-work retry may leave an earlier authorization error on its request
+state. If the replacement connection reports `1009`, its size rejection takes
+precedence. The error text describes a WebSocket message-size limit because
+adapters can also expose this code for local receive limits.
+[Upstream close-code fix](https://github.com/Soju06/codex-lb/pull/2539)
