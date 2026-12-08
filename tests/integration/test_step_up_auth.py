@@ -9,6 +9,7 @@ without an account are never gated.
 
 from __future__ import annotations
 
+from http.cookies import SimpleCookie
 from typing import Any
 
 import pyotp
@@ -85,7 +86,9 @@ async def _enrol_totp(client: AsyncClient, clock: _Clock, *, headers: dict[str, 
 
 
 def _su(client: AsyncClient) -> int | None:
-    state = get_dashboard_session_store().get(client.cookies.get(DASHBOARD_SESSION_COOKIE))
+    cookies = SimpleCookie()
+    cookies.load(client.build_request("GET", SESSION).headers["cookie"])
+    state = get_dashboard_session_store().get(cookies[DASHBOARD_SESSION_COOKIE].value)
     assert state is not None
     return state.step_up_verified_at
 

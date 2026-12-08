@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.27.1](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.0...v1.27.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **proxy:** handle WebSocket size rejections without replay ([#10](https://github.com/Lok3rn3t/codexLB-up/issues/10)) ([3fbea31](https://github.com/Lok3rn3t/codexLB-up/commit/3fbea31c9eab1316ebaad2af78d1a7f218b3b00a))
+
+
+### Documentation
+
+* **contributing:** explain how to contribute to codexLB-up ([#9](https://github.com/Lok3rn3t/codexLB-up/issues/9)) ([cf94149](https://github.com/Lok3rn3t/codexLB-up/commit/cf941498391f93be2f12c473b7d19d7afc004fbc))
+
 ## [1.24.0](https://github.com/Soju06/codex-lb/compare/v1.23.0...v1.24.0) (2026-08-26)
 
 

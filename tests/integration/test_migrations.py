@@ -1928,11 +1928,15 @@ async def test_quota_warmup_claim_expiry_migration_upgrade_and_downgrade(tmp_pat
         # its backfilled lease must still be in the future so a concurrent
         # pre-migration probe is not reclaimed (and duplicated) mid-flight.
         assert live_lease is not None
-        assert datetime.fromisoformat(str(live_lease)) > datetime.now(timezone.utc).replace(tzinfo=None)
+        live_lease_time = datetime.fromisoformat(str(live_lease))
+        assert live_lease_time.tzinfo is None
+        assert live_lease_time.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
         # A claim stamped long before the migration is already expired and
         # recoverable on the next scheduler sweep.
         assert stranded_lease is not None
-        assert datetime.fromisoformat(str(stranded_lease)) <= datetime.now(timezone.utc).replace(tzinfo=None)
+        stranded_lease_time = datetime.fromisoformat(str(stranded_lease))
+        assert stranded_lease_time.tzinfo is None
+        assert stranded_lease_time.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc)
 
         await to_thread.run_sync(lambda: command.downgrade(_build_alembic_config(db_url), parent_revision))
         async with engine.connect() as conn:

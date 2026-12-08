@@ -80,3 +80,9 @@ The product-boundary regression renders the real `/dashboard` App route with the
 ## Import multiple auth files
 
 Sequential imports reuse the existing single-file request and refresh hook. A batch of A, B, C that fails on B retains B and C for retry and never resubmits A. Selection and submission are disabled while a request is in flight. The API and OAuth flows remain unchanged.
+
+## Settings deep-link timing
+
+Query completion can precede React's DOM commit. For example, `/settings#organisation-scim` can finish loading while its card still has not replaced the group's loading placeholder. A single animation-frame lookup can miss the target permanently.
+
+The expanded settings group observes its own DOM until the requested target is available, retaining the existing layout-query gate. It schedules at most one frame at a time and disconnects after scrolling. Closing, unmounting, or changing the target cancels pending work. This avoids perpetual frame polling and ignores unrelated page mutations. There is no static layout change; tests cover delayed mounting, one-time scrolling, and cancellation.
