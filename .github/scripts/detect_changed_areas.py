@@ -18,6 +18,7 @@ except ModuleNotFoundError:
 
 FILTERS = {
     "frontend": [
+        ".node-version",
         "frontend/**",
         "Makefile",
         ".github/workflows/ci.yml",

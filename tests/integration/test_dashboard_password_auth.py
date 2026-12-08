@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from http.cookies import SimpleCookie
+
 import pytest
 from sqlalchemy import delete
 
@@ -727,7 +729,10 @@ async def test_guest_cookie_is_bound_to_the_generation_it_was_verified_against(a
     async with guest:
         login = await guest.post("/api/dashboard-auth/guest/login", json={})
         assert login.status_code == 200
-        state = get_dashboard_session_store().get(guest.cookies.get(DASHBOARD_SESSION_COOKIE))
+        # Decode cookie quoting before passing the token to the session store.
+        cookies = SimpleCookie()
+        cookies.load(login.headers["set-cookie"])
+        state = get_dashboard_session_store().get(cookies[DASHBOARD_SESSION_COOKIE].value)
         assert state is not None and state.guest_session_generation == seen["generation"]
 
         blocked = await guest.get("/api/settings")

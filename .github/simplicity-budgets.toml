@@ -78,6 +78,7 @@ allowed = [
   ".gitattributes",
   ".github",
   ".gitignore",
+  ".node-version",
   ".pre-commit-config.yaml",
   "AGENTS.md",
   "CHANGELOG.md",
