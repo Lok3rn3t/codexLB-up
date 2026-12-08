@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import time
+from http.cookies import SimpleCookie
 
 import pytest
 from fastapi import FastAPI
@@ -35,7 +36,9 @@ async def _stored_generation() -> int:
 
 
 def _cookie_generation(client: AsyncClient) -> int | None:
-    state = get_dashboard_session_store().get(client.cookies.get(DASHBOARD_SESSION_COOKIE))
+    cookies = SimpleCookie()
+    cookies.load(client.build_request("GET", "/api/dashboard-auth/session").headers["cookie"])
+    state = get_dashboard_session_store().get(cookies[DASHBOARD_SESSION_COOKIE].value)
     assert state is not None
     return state.guest_session_generation
 
