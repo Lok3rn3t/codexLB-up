@@ -196,20 +196,43 @@ describe("RecentRequestsTable", () => {
     const accountSeparator = screen.getByRole("separator", {
       name: "Resize Account column",
     });
-    fireEvent.pointerDown(accountSeparator, { pointerId: 7, clientX: 100 });
-    fireEvent.pointerMove(accountSeparator, { pointerId: 7, clientX: 164 });
-    fireEvent.pointerUp(accountSeparator, { pointerId: 7, clientX: 164 });
-
-    expect(onColumnWidthChange).toHaveBeenCalledWith("account", 224);
-    expect(onColumnWidthChange).not.toHaveBeenCalledWith("time", expect.any(Number));
-
-    onColumnWidthChange.mockClear();
-    fireEvent.pointerDown(accountSeparator, { pointerId: 8, clientX: 100 });
-    fireEvent.pointerMove(accountSeparator, { pointerId: 8, clientX: 10_000 });
-    expect(onColumnWidthChange).toHaveBeenLastCalledWith(
-      "account",
-      MAX_REQUEST_LOG_COLUMN_WIDTH,
+    // Synthetic pointer events do not register active native pointers in jsdom.
+    // Model capture on this handle while retaining capture/release assertions.
+    const capturedPointers = new Set<number>();
+    const capture = vi.spyOn(accountSeparator, "setPointerCapture").mockImplementation((pointerId) => {
+      capturedPointers.add(pointerId);
+    });
+    const hasCapture = vi.spyOn(accountSeparator, "hasPointerCapture").mockImplementation(
+      (pointerId) => capturedPointers.has(pointerId),
     );
+    const release = vi.spyOn(accountSeparator, "releasePointerCapture").mockImplementation((pointerId) => {
+      capturedPointers.delete(pointerId);
+    });
+
+    try {
+      fireEvent.pointerDown(accountSeparator, { pointerId: 7, clientX: 100 });
+      fireEvent.pointerMove(accountSeparator, { pointerId: 7, clientX: 164 });
+      fireEvent.pointerUp(accountSeparator, { pointerId: 7, clientX: 164 });
+
+      expect(onColumnWidthChange).toHaveBeenCalledWith("account", 224);
+      expect(onColumnWidthChange).not.toHaveBeenCalledWith("time", expect.any(Number));
+      expect(capture).toHaveBeenNthCalledWith(1, 7);
+      expect(release).toHaveBeenNthCalledWith(1, 7);
+      expect(capturedPointers.size).toBe(0);
+
+      onColumnWidthChange.mockClear();
+      fireEvent.pointerDown(accountSeparator, { pointerId: 8, clientX: 100 });
+      fireEvent.pointerMove(accountSeparator, { pointerId: 8, clientX: 10_000 });
+      fireEvent.pointerUp(accountSeparator, { pointerId: 8, clientX: 10_000 });
+      expect(onColumnWidthChange).toHaveBeenLastCalledWith("account", MAX_REQUEST_LOG_COLUMN_WIDTH);
+      expect(capture).toHaveBeenNthCalledWith(2, 8);
+      expect(release).toHaveBeenNthCalledWith(2, 8);
+      expect(capturedPointers.size).toBe(0);
+    } finally {
+      capture.mockRestore();
+      hasCapture.mockRestore();
+      release.mockRestore();
+    }
   });
 
   it("resizes with arrow keys within bounds and sums visible widths", () => {
