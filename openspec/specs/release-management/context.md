@@ -113,4 +113,8 @@ after the tag push, retrying the publisher verifies the existing tag's target.
 
 ## Dependency refresh for 1.27.2
 
-CI and release builds pull selected maintained base tags while retaining frozen application locks and the existing release gates. See the [dependency refresh context](../../changes/refresh-release-build-dependencies/context.md).
+CI and release builds pull selected maintained base tags while retaining frozen application locks and the existing release gates. See the [dependency refresh context](../../changes/archive/2026-12-10-refresh-release-build-dependencies/context.md).
+
+## Stable 1.27.2 publication
+
+See the [release decision and verification evidence](releases/1.27.2.md).

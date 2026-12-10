@@ -14,7 +14,6 @@
 - [x] 3.1 Run applicable replay, compact, streaming, bridge, lint, and type checks; record exact results and environmental limits.
 - [x] 3.2 Validate the change strictly and document upstream attribution, rollout examples, and the boundary for opaque or missing context.
 
-## Workflow follow-up
+## Verification
 
-- Verified requirements are synchronized with canonical specs. Archive after the remaining platform validation is recorded.
-- Confirm the user's actual client transport and live error before claiming their specific deployment is repaired.
+Current-head CI and review evidence is recorded in [verification.md](verification.md). The original live client deployment remains unconfirmed.

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.27.2](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.1...v1.27.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **models:** preserve declared collaboration namespace tools ([7b24a5a](https://github.com/Lok3rn3t/codexLB-up/commit/7b24a5a3df634327be98a1cfd5e1991fc1352b70))
+* **models:** preserve declared collaboration namespace tools ([#13](https://github.com/Lok3rn3t/codexLB-up/issues/13)) ([e01fe0c](https://github.com/Lok3rn3t/codexLB-up/commit/e01fe0c8d1d29d40b499fd6b7dbb8e6d62ebdc0e))
+* **proxy:** encode canonical thread affinity for owner forwarding ([841995b](https://github.com/Lok3rn3t/codexLB-up/commit/841995bbe6e3a33458256e13c2b0b00a138b1039))
+* **proxy:** encode canonical thread affinity for owner forwarding ([#15](https://github.com/Lok3rn3t/codexLB-up/issues/15)) ([3c8c10f](https://github.com/Lok3rn3t/codexLB-up/commit/3c8c10f4de2765fcc9323a42f7292817209ee959))
+* **proxy:** preserve context during safe quota handoff ([cc540d7](https://github.com/Lok3rn3t/codexLB-up/commit/cc540d74ac13442a20abe2282c049870d1ddf698))
+* **proxy:** preserve context during safe quota handoff ([#16](https://github.com/Lok3rn3t/codexLB-up/issues/16)) ([9484f1d](https://github.com/Lok3rn3t/codexLB-up/commit/9484f1d4238b7d0b86ce2f599a300e4da0f4ac25))
+* **proxy:** retain quota reset deadlines through settlement ([a7ccf12](https://github.com/Lok3rn3t/codexLB-up/commit/a7ccf12715b25e8614532e3271190571fd18241a))
+* **proxy:** retain quota reset deadlines through settlement ([#14](https://github.com/Lok3rn3t/codexLB-up/issues/14)) ([2f8942e](https://github.com/Lok3rn3t/codexLB-up/commit/2f8942e26dfdc5d22b95ab6eb97a4f9d55873e85))
+
 ## [1.27.1](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.0...v1.27.1) (2026-12-08)
 
 
