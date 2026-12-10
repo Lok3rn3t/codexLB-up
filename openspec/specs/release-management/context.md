@@ -110,3 +110,11 @@ at that tag. For example, the fork dispatches `v1.26.0-beta.3` with
 `skip_pypi=true`. Docker and Helm verification precede the public GitHub
 prerelease. The upstream dispatch continues to require PyPI. If dispatch fails
 after the tag push, retrying the publisher verifies the existing tag's target.
+
+## Dependency refresh for 1.27.2
+
+CI and release builds pull selected maintained base tags while retaining frozen application locks and the existing release gates. See the [dependency refresh context](../../changes/archive/2026-12-10-refresh-release-build-dependencies/context.md).
+
+## Stable 1.27.2 publication
+
+See the [release decision and verification evidence](releases/1.27.2.md).

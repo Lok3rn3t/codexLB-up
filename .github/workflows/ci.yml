@@ -344,7 +344,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
@@ -378,7 +378,7 @@ jobs:
       - name: Audit Rust dependencies and licenses
         uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda
         with:
-          rust-version: "1.100.0"
+          rust-version: "1.100.1"
           command: check
           arguments: --all-features
 
@@ -711,6 +711,7 @@ jobs:
         with:
           context: .
           file: Dockerfile
+          pull: true
           push: false
           load: true
           tags: codex-lb:ci
@@ -751,7 +752,7 @@ jobs:
 
       - name: Smoke-test the distroless runtime
         run: |
-          docker buildx build --load --file Dockerfile.distroless --tag codex-lb:ci-distroless .
+          docker buildx build --pull --load --file Dockerfile.distroless --tag codex-lb:ci-distroless .
           docker run --rm --entrypoint python codex-lb:ci-distroless -c \
             'import os, sqlite3, ssl, zstandard; from app.main import create_app; assert os.getuid() != 0; assert create_app()'
 

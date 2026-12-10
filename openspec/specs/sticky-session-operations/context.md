@@ -93,3 +93,9 @@ missing history nor makes that body portable to B. Real quota exhaustion still
 refuses the owned turn. The behavior requires no new setting or migration.
 
 Fork validation and provenance: [recover-owned-session-backoff](../../changes/archive/2026-11-16-recover-owned-session-backoff/context.md).
+
+## Encoded canonical thread affinity
+
+A canonical thread-only or process-and-thread key reaches its owner unchanged, including its leading line feed. Both key headers together, tampered signatures, or noncanonical encoding fail closed. Upgrade participating replicas together because older owners cannot interpret the new header.
+
+See [spec.md](spec.md) and the [change context](../../changes/archive/2026-12-10-encode-thread-owner-affinity/context.md).

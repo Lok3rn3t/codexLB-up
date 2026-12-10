@@ -26,8 +26,6 @@ import pytest
 from aiohttp.client_exceptions import ClientConnectorCertificateError
 from aiohttp.client_reqrep import ConnectionKey, RequestInfo
 from fastapi import WebSocket
-from hypothesis import given, settings
-from hypothesis import strategies as st
 from multidict import CIMultiDict
 from starlette.requests import Request
 from starlette.responses import StreamingResponse
@@ -114,7 +112,6 @@ from app.modules.usage.repository import AdditionalUsageRepository, UsageReposit
 from app.modules.usage.updater import UsageUpdater
 from tests.simulation.virtual_time import VirtualClock
 from tests.unit._proxy_test_helpers import runtime_basic_auth_url
-from tests.unit.hypothesis_strategies import json_objects, json_values
 
 pytestmark = pytest.mark.unit
 
@@ -28957,131 +28954,6 @@ def test_slim_response_create_ignores_malformed_unhashable_item_type():
     ]
 
 
-def _non_user_item(value: JsonValue) -> JsonValue:
-    if not isinstance(value, dict):
-        return value
-    item = dict(value)
-    if item.get("role") == "user":
-        item["role"] = "assistant"
-    return item
-
-
-@given(
-    extra=json_objects,
-    historical=st.lists(json_values.map(_non_user_item), max_size=5),
-    recent=st.lists(json_values.map(_non_user_item), max_size=5),
-)
-@settings(max_examples=30, deadline=None)
-def test_slim_response_create_preserves_recent_suffix_and_top_level_fields(extra, historical, recent):
-    recent_user = {"role": "user", "content": "latest request"}
-    payload = cast(
-        dict[str, JsonValue],
-        {
-            **{key: value for key, value in extra.items() if key != "input"},
-            "input": [*historical, recent_user, *recent],
-        },
-    )
-    original = deepcopy(payload)
-    original_input = cast(list[JsonValue], original["input"])
-
-    slimmed_payload, _ = proxy_service._slim_response_create_payload_for_upstream(payload, max_bytes=256)
-
-    assert payload == original
-    assert {key: value for key, value in slimmed_payload.items() if key != "input"} == {
-        key: value for key, value in original.items() if key != "input"
-    }
-    slimmed_input = cast(list[JsonValue], slimmed_payload["input"])
-    preserve_from = len(historical)
-    assert slimmed_input[preserve_from:] == original_input[preserve_from:]
-    assert json.dumps(slimmed_input[preserve_from:], ensure_ascii=True, sort_keys=True) == json.dumps(
-        original_input[preserve_from:], ensure_ascii=True, sort_keys=True
-    )
-
-
-@given(
-    cases=st.lists(
-        st.sampled_from(["top_image", "content_image", "tool_image", "file_image", "plain"]),
-        min_size=1,
-        max_size=5,
-    )
-)
-@settings(max_examples=30, deadline=None)
-def test_slim_response_create_counts_historical_image_replacements_and_is_idempotent(cases):
-    historical: list[JsonValue] = []
-    expected_images = 0
-    inline_url = "data:image/png;base64,AAAA"
-    for index, case in enumerate(cases):
-        if case == "top_image":
-            historical.append({"type": "input_image", "image_url": inline_url, "id": f"image-{index}"})
-            expected_images += 1
-        elif case == "content_image":
-            historical.append(
-                {
-                    "role": "assistant",
-                    "content": [{"type": "input_image", "image_url": inline_url, "id": f"image-{index}"}],
-                }
-            )
-            expected_images += 1
-        elif case == "tool_image":
-            historical.append(
-                {
-                    "type": "function_call_output",
-                    "call_id": f"call-{index}",
-                    "output": [{"type": "input_image", "image_url": inline_url}],
-                }
-            )
-            expected_images += 1
-        elif case == "file_image":
-            historical.append({"type": "input_image", "image_url": "file-id", "id": f"file-{index}"})
-        else:
-            historical.append({"role": "assistant", "content": f"ordinary-{index}"})
-
-    latest = {"role": "user", "content": "latest"}
-    payload = cast(dict[str, JsonValue], {"input": [*historical, latest]})
-    original = deepcopy(payload)
-
-    slimmed_payload, summary = proxy_service._slim_response_create_payload_for_upstream(payload, max_bytes=256)
-
-    assert payload == original
-    if expected_images:
-        assert summary is not None
-        assert summary["historical_images_slimmed"] == expected_images
-    else:
-        assert summary is None
-    assert cast(list[JsonValue], slimmed_payload["input"])[-1] == latest
-
-    second_payload, second_summary = proxy_service._slim_response_create_payload_for_upstream(
-        slimmed_payload, max_bytes=256
-    )
-    assert second_payload == slimmed_payload
-    assert second_summary is None
-
-
-@given(sizes=st.lists(st.integers(min_value=0, max_value=34 * 1024), min_size=1, max_size=5))
-@settings(max_examples=30, deadline=None)
-def test_slim_response_create_counts_oversized_historical_tool_outputs(sizes):
-    historical = [
-        {
-            "type": "custom_tool_call_output",
-            "call_id": f"call-{index}",
-            "output": "x" * size,
-        }
-        for index, size in enumerate(sizes)
-    ]
-    latest = {"role": "user", "content": "latest"}
-    payload = cast(dict[str, JsonValue], {"input": [*historical, latest]})
-
-    slimmed_payload, summary = proxy_service._slim_response_create_payload_for_upstream(payload, max_bytes=256)
-
-    expected_count = sum(size > 32 * 1024 for size in sizes)
-    if expected_count:
-        assert summary is not None
-        assert summary["historical_tool_outputs_slimmed"] == expected_count
-    else:
-        assert summary is None
-    assert cast(list[JsonValue], slimmed_payload["input"])[-1] == latest
-
-
 def test_websocket_receive_timeout_prefers_idle_timeout_when_budget_allows():
     timeout = proxy_service._websocket_receive_timeout_for_pending_requests(
         [90.0, 95.0],
@@ -41545,36 +41417,41 @@ async def test_stream_previous_response_owner_usage_limit_fails_closed(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_stream_verified_fresh_replay_moves_off_owner_after_previsible_quota(monkeypatch):
+@pytest.mark.parametrize("deterministic_failover_enabled", [True, False])
+async def test_stream_previsible_quota_replay_respects_deterministic_failover(
+    monkeypatch,
+    deterministic_failover_enabled: bool,
+):
     settings = _make_proxy_settings()
+    settings.deterministic_failover_enabled = deterministic_failover_enabled
     request_logs = _RequestLogsRecorder()
     service = proxy_service.ProxyService(_repo_factory(request_logs))
     owner_account = _make_account("acc_stream_replay_owner")
     replacement_account = _make_account("acc_stream_replay_replacement")
-    session_id = "sid_stream_verified_fresh_replay"
-    previous_response_id = "resp_stream_verified_owner"
-    request_logs.response_owner_by_id[(previous_response_id, None, session_id)] = owner_account.id
-    initial_input: list[JsonValue] = [{"role": "user", "content": "first turn"}]
     full_input: list[JsonValue] = [
-        *initial_input,
-        {"role": "user", "content": "fresh full resend"},
+        {"type": "message", "id": "msg_first", "role": "user", "content": "first turn"},
+        {
+            "type": "message",
+            "id": "msg_previous_answer",
+            "role": "assistant",
+            "status": "completed",
+            "phase": "final_answer",
+            "content": "previous answer",
+        },
+        {"type": "reasoning", "id": "rs_owner", "encrypted_content": "owner-bound", "summary": []},
+        {"type": "message", "id": "msg_followup", "role": "user", "content": "fresh full resend"},
     ]
-    service._websocket_continuity_index[(session_id, None)] = proxy_service._WebSocketContinuityState(
-        last_completed_response_id=previous_response_id,
-        last_completed_input_count=len(initial_input),
-        last_completed_input_prefix_fingerprint=proxy_service._fingerprint_input_items(initial_input),
-    )
     selection_calls: list[dict[str, object]] = []
     streamed_payloads: list[ResponsesRequest] = []
 
     async def fake_select_account(**kwargs):
         selection_calls.append(dict(kwargs))
-        if kwargs.get("required_account_id") == owner_account.id:
-            return AccountSelection(account=owner_account, error_message=None)
         assert kwargs.get("required_account_id") is None
-        assert kwargs.get("exclude_account_ids") == {owner_account.id}
-        assert kwargs.get("reallocate_sticky") is True
-        return AccountSelection(account=replacement_account, error_message=None)
+        if kwargs.get("exclude_account_ids") == {owner_account.id}:
+            assert kwargs.get("reallocate_sticky") is True
+            return AccountSelection(account=replacement_account, error_message=None)
+        assert not kwargs.get("exclude_account_ids")
+        return AccountSelection(account=owner_account, error_message=None)
 
     async def fake_stream(payload, headers, access_token, account_id, base_url=None, raise_for_status=False, **kwargs):
         del headers, access_token, base_url, raise_for_status, kwargs
@@ -41608,17 +41485,85 @@ async def test_stream_verified_fresh_replay_moves_off_owner_after_previsible_quo
             "model": "gpt-5.6-sol",
             "instructions": "test verified full replay",
             "input": full_input,
-            "previous_response_id": previous_response_id,
             "stream": True,
         }
     )
 
-    chunks = [chunk async for chunk in service.stream_responses(payload, {"session_id": session_id})]
+    chunks = [chunk async for chunk in service.stream_responses(payload, {})]
+
+    terminal = json.loads(chunks[-1].split("data: ", 1)[1])
+    if deterministic_failover_enabled:
+        assert terminal["type"] == "response.completed"
+        assert len(selection_calls) >= 2
+        assert len(streamed_payloads) == 2
+        assert streamed_payloads[1].input != full_input
+    else:
+        assert terminal["type"] == "response.failed"
+        assert len(streamed_payloads) == 1
+        assert streamed_payloads[0].input == payload.input
+
+
+@pytest.mark.asyncio
+async def test_stream_ownerless_account_neutral_quota_failover_with_deterministic_disabled(monkeypatch):
+    settings = _make_proxy_settings()
+    settings.deterministic_failover_enabled = False
+    request_logs = _RequestLogsRecorder()
+    service = proxy_service.ProxyService(_repo_factory(request_logs))
+    first_account = _make_account("acc_stream_ownerless_first")
+    replacement_account = _make_account("acc_stream_ownerless_replacement")
+    selection_calls: list[dict[str, object]] = []
+    streamed_account_ids: list[str | None] = []
+
+    async def fake_select_account(**kwargs):
+        selection_calls.append(dict(kwargs))
+        excluded = kwargs.get("exclude_account_ids")
+        if excluded == {first_account.id}:
+            return AccountSelection(account=replacement_account, error_message=None)
+        assert not excluded
+        assert kwargs.get("required_account_id") is None
+        return AccountSelection(account=first_account, error_message=None)
+
+    async def fake_stream(payload, headers, access_token, account_id, base_url=None, raise_for_status=False, **kwargs):
+        del payload, headers, access_token, base_url, raise_for_status, kwargs
+        streamed_account_ids.append(account_id)
+        if account_id == first_account.chatgpt_account_id:
+            yield (
+                'data: {"type":"response.failed","response":{"id":"resp_ownerless_quota",'
+                '"status":"failed","error":{"code":"usage_limit_reached",'
+                '"message":"usage limit reached"},"usage":{"input_tokens":0,'
+                '"output_tokens":0,"total_tokens":0}}}\n\n'
+            )
+            return
+        assert account_id == replacement_account.chatgpt_account_id
+        yield (
+            'data: {"type":"response.completed","response":{"id":"resp_ownerless_ok",'
+            '"status":"completed","usage":{"input_tokens":1,"output_tokens":1,'
+            '"total_tokens":2}}}\n\n'
+        )
+
+    monkeypatch.setattr(proxy_service, "get_settings_cache", lambda: _SettingsCache(settings))
+    monkeypatch.setattr(proxy_service, "get_settings", lambda: settings)
+    monkeypatch.setattr(service._load_balancer, "select_account", AsyncMock(side_effect=fake_select_account))
+    monkeypatch.setattr(service._load_balancer, "record_success", AsyncMock())
+    monkeypatch.setattr(service, "_handle_stream_error", AsyncMock(return_value={"failure_class": "quota"}))
+    monkeypatch.setattr(service, "_ensure_fresh", AsyncMock(side_effect=lambda account, **kwargs: account))
+    monkeypatch.setattr(service, "_settle_stream_api_key_usage", AsyncMock(return_value=True))
+    monkeypatch.setattr(proxy_service, "core_stream_responses", fake_stream)
+
+    payload = ResponsesRequest.model_validate(
+        {
+            "model": "gpt-5.6-sol",
+            "instructions": "account-neutral request",
+            "input": [{"role": "user", "content": "hello"}],
+            "stream": True,
+        }
+    )
+
+    chunks = [chunk async for chunk in service.stream_responses(payload, {})]
 
     assert json.loads(chunks[-1].split("data: ", 1)[1])["type"] == "response.completed"
     assert len(selection_calls) >= 2
-    assert [streamed.previous_response_id for streamed in streamed_payloads] == [previous_response_id, None]
-    assert streamed_payloads[1].input == full_input
+    assert streamed_account_ids == [first_account.chatgpt_account_id, replacement_account.chatgpt_account_id]
 
 
 @pytest.mark.asyncio

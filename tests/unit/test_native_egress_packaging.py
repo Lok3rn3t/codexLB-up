@@ -28,7 +28,7 @@ def test_python_adapter_matches_shared_native_handshake_fixture() -> None:
 def test_linux_container_builds_and_installs_locked_native_egress(dockerfile_name: str) -> None:
     dockerfile = (_REPO_ROOT / dockerfile_name).read_text(encoding="utf-8")
 
-    assert "FROM rust:1.100.0-slim-trixie AS native-egress-build" in dockerfile
+    assert "FROM rust:1.100.1-slim-trixie AS native-egress-build" in dockerfile
     assert "COPY Cargo.toml Cargo.lock ./" in dockerfile
     assert "COPY crates ./crates" in dockerfile
     assert "cargo build --release --locked --package codex-lb-egress-worker --bin codex-lb-native-egress" in dockerfile
@@ -47,7 +47,7 @@ def test_native_egress_lockfile_pins_compatible_release_versions() -> None:
     for name, version in (
         ("reqwest", "0.12.28"),
         ("hyper", "1.13.1"),
-        ("hyper-util", "0.1.21"),
+        ("hyper-util", "0.1.22"),
         ("rustls", "0.23.48"),
         ("tokio-rustls", "0.26.6"),
         ("hyper-rustls", "0.27.10"),
