@@ -392,3 +392,9 @@ state. If the replacement connection reports `1009`, its size rejection takes
 precedence. The error text describes a WebSocket message-size limit because
 adapters can also expose this code for local receive limits.
 [Upstream close-code fix](https://github.com/Soju06/codex-lb/pull/2539)
+
+## Declared multi-agent source capability
+
+A source model declaring multi_agent_version v2 retains collaboration tools and matching tool choices on both public Responses routes, including trailing slashes. Blank or non-string metadata does not opt in.
+
+See [spec.md](spec.md) and the [change context](../../changes/preserve-source-namespace-capability/context.md).
