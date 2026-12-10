@@ -647,7 +647,7 @@ wheels = [
 
 [[package]]
 name = "codexlb-up"
-version = "1.27.1"
+version = "1.27.2"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

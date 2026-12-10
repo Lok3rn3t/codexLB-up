@@ -98,4 +98,4 @@ Fork validation and provenance: [recover-owned-session-backoff](../../changes/ar
 
 A canonical thread-only or process-and-thread key reaches its owner unchanged, including its leading line feed. Both key headers together, tampered signatures, or noncanonical encoding fail closed. Upgrade participating replicas together because older owners cannot interpret the new header.
 
-See [spec.md](spec.md) and the [change context](../../changes/encode-thread-owner-affinity/context.md).
+See [spec.md](spec.md) and the [change context](../../changes/archive/2026-12-10-encode-thread-owner-affinity/context.md).

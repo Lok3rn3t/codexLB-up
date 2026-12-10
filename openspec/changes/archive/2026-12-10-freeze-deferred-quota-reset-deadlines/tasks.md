@@ -4,6 +4,6 @@
 - [x] Verify the corresponding regressions in the combined local candidate.
 - [x] Validate this change strictly and synchronize canonical requirements.
 
-## Release follow-up
+## Verification
 
-Record exact-head GitHub CI and review evidence before stable promotion; archive after verification. Local checks do not replace those gates.
+Current-head CI and review evidence is recorded in [verification.md](verification.md). The original live client deployment remains unconfirmed.

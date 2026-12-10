@@ -183,4 +183,4 @@ later failure.
 
 A 3600-second reset received at T and applied at T+600 still expires at T+3600. Elapsed or invalid hints use the existing metadata-free fallback; a future deadline cannot be extended by accumulated fallback backoff.
 
-See [spec.md](spec.md) and the [change context](../../changes/freeze-deferred-quota-reset-deadlines/context.md).
+See [spec.md](spec.md) and the [change context](../../changes/archive/2026-12-10-freeze-deferred-quota-reset-deadlines/context.md).
