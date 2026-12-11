@@ -1,6 +1,137 @@
 {
-  "source": "https://raw.githubusercontent.com/openai/codex/rust-v0.176.0/codex-rs/models-manager/models.json",
+  "source": "https://raw.githubusercontent.com/openai/codex/rust-v0.177.3/codex-rs/models-manager/models.json",
   "models": [
+    {
+      "slug": "gpt-6.3-astra",
+      "prefer_websockets": true,
+      "support_verbosity": true,
+      "default_verbosity": "low",
+      "apply_patch_tool_type": "freeform",
+      "web_search_tool_type": "text_and_image",
+      "input_modalities": [
+        "text",
+        "image",
+        "audio"
+      ],
+      "supports_image_detail_original": true,
+      "truncation_policy": {
+        "mode": "tokens",
+        "limit": 10000
+      },
+      "supports_parallel_tool_calls": true,
+      "tool_mode": "code_mode_only",
+      "multi_agent_version": "v2",
+      "multi_agent_reasoning_effort": "xhigh",
+      "multi_agent_tools_in_code_mode": null,
+      "code_mode_all_tools_schema": null,
+      "use_responses_lite": true,
+      "supports_reasoning_effort_updates": true,
+      "include_skills_usage_instructions": false,
+      "include_apps_usage_instructions": false,
+      "include_plugin_usage_instructions": false,
+      "guardian": null,
+      "node_repl_auto_review_required": true,
+      "node_repl_disabled": false,
+      "requires_sandboxed_review": false,
+      "allow_only_codex_cloud_agent_orchestrator": false,
+      "allow_only_chatgpt_workspace_executor": false,
+      "auto_review_model_override": null,
+      "model_specialty": null,
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "auto_compact_token_limit": null,
+      "comp_hash": "3000",
+      "default_reasoning_summary": "none",
+      "display_name": "GPT-6.3-Astra",
+      "description": "Our most capable and intuitive model.",
+      "default_reasoning_level": "low",
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "xhigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Maximum reasoning with automatic task delegation"
+        },
+        {
+          "effort": "persistent",
+          "description": "Keep working on long-running tasks"
+        }
+      ],
+      "shell_type": "shell_command",
+      "visibility": "list",
+      "minimal_client_version": "0.177.0",
+      "supported_in_api": true,
+      "availability_nux": null,
+      "upgrade": null,
+      "priority": 1,
+      "experimental_supported_tools": [
+        "request_user_input_async",
+        "send_message_to_user_async",
+        "clock",
+        "literature_search_query",
+        "multi_agent_v2_in_code_mode"
+      ],
+      "available_in_plans": [
+        "business",
+        "edu",
+        "edu_plus",
+        "edu_pro",
+        "education",
+        "ent26",
+        "enterprise",
+        "enterprise_cbp_automation",
+        "enterprise_cbp_trial",
+        "enterprise_cbp_usage_based",
+        "finserv",
+        "go",
+        "hc",
+        "hc_consumption",
+        "law",
+        "plus",
+        "pro",
+        "prolite",
+        "promax",
+        "quorum",
+        "rosalind_academic",
+        "sci",
+        "self_serve_business_prolite",
+        "self_serve_business_usage_based",
+        "team"
+      ],
+      "supports_search_tool": true,
+      "supports_experimental_context": false,
+      "default_service_tier": null,
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "2x speed, increased usage"
+        }
+      ],
+      "additional_speed_tiers": [
+        "fast"
+      ],
+      "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_summaries": true
+    },
     {
       "slug": "gpt-6.2-sol",
       "prefer_websockets": true,
@@ -74,7 +205,7 @@
       "supported_in_api": true,
       "availability_nux": null,
       "upgrade": null,
-      "priority": 1,
+      "priority": 2,
       "experimental_supported_tools": [
         "request_user_input_async",
         "send_message_to_user_async",
@@ -164,7 +295,7 @@
       "comp_hash": "3000",
       "default_reasoning_summary": "none",
       "display_name": "GPT-6.2-Astra",
-      "description": "Our most capable model for complex coding and professional work.",
+      "description": "Previous generation model for complex coding and professional work.",
       "default_reasoning_level": "low",
       "supported_reasoning_levels": [
         {
@@ -198,7 +329,7 @@
       "supported_in_api": true,
       "availability_nux": null,
       "upgrade": null,
-      "priority": 2,
+      "priority": 3,
       "experimental_supported_tools": [
         "request_user_input_async",
         "send_message_to_user_async",
@@ -320,7 +451,7 @@
       "supported_in_api": true,
       "availability_nux": null,
       "upgrade": null,
-      "priority": 5,
+      "priority": 6,
       "experimental_supported_tools": [
         "send_user_message_async",
         "clock"
@@ -440,7 +571,7 @@
         "message": "Maximize usage with GPT-6.1 Sol. Try it on complex work for near-Astra performance at a lower cost."
       },
       "upgrade": null,
-      "priority": 4,
+      "priority": 5,
       "experimental_supported_tools": [
         "send_user_message_async",
         "clock"
@@ -560,7 +691,7 @@
       "supported_in_api": true,
       "availability_nux": null,
       "upgrade": null,
-      "priority": 3,
+      "priority": 4,
       "experimental_supported_tools": [
         "send_user_message_async",
         "clock"
@@ -681,7 +812,7 @@
       "supported_in_api": true,
       "availability_nux": null,
       "upgrade": null,
-      "priority": 6,
+      "priority": 7,
       "experimental_supported_tools": [
         "send_user_message_async",
         "clock"
@@ -794,7 +925,7 @@
       "supported_in_api": true,
       "availability_nux": null,
       "upgrade": null,
-      "priority": 7,
+      "priority": 8,
       "experimental_supported_tools": [
         "send_user_message_async",
         "clock"
@@ -916,7 +1047,7 @@
         "migration_markdown": "Meet GPT-6 Sol\n\nOur latest Sol is more intelligent and more efficient so your usage limits go further. This model is a great daily driver for complex tasks, especially coding.\n",
         "retirement_at": null
       },
-      "priority": 8,
+      "priority": 9,
       "experimental_supported_tools": [],
       "available_in_plans": [
         "business",
@@ -1036,7 +1167,7 @@
         "migration_markdown": "Meet GPT-6 Sol\n\nOur latest Sol is more intelligent and more efficient so your usage limits go further. This model is a great daily driver for complex tasks, especially coding.\n",
         "retirement_at": null
       },
-      "priority": 9,
+      "priority": 10,
       "experimental_supported_tools": [],
       "available_in_plans": [
         "business",
@@ -1152,7 +1283,7 @@
         "migration_markdown": "Meet GPT-6 Luna\n\nOur latest Luna is significantly more efficient, so your usage limits go even further. Reach for it for any job that doesn't require frontier intelligence.\n",
         "retirement_at": null
       },
-      "priority": 10,
+      "priority": 11,
       "experimental_supported_tools": [],
       "available_in_plans": [
         "business",
@@ -1264,7 +1395,7 @@
         "migration_markdown": "Meet GPT-6 Sol\n\nOur latest Sol is more intelligent and more efficient so your usage limits go further. This model is a great daily driver for complex tasks, especially coding.\n",
         "retirement_at": null
       },
-      "priority": 13,
+      "priority": 14,
       "experimental_supported_tools": [],
       "available_in_plans": [
         "business",
