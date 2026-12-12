@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-11T23:47:36.142054+00:00",
+  "updated_at": "2026-12-12T22:31:30.264194+00:00",
   "sources": [
     "https://models.dev/api.json",
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
@@ -708,6 +708,18 @@
       "flex_long_context_output_per_1m": 0.375,
       "flex_long_context_cached_input_per_1m": 0.01
     },
+    "gpt-6-luna-healthcare": {
+      "input_per_1m": 0.1,
+      "output_per_1m": 0.5,
+      "cached_input_per_1m": 0.01,
+      "priority_input_per_1m": 0.2,
+      "priority_output_per_1m": 1.0,
+      "priority_cached_input_per_1m": 0.02,
+      "long_context_threshold_tokens": 272000.0,
+      "long_context_input_per_1m": 0.2,
+      "long_context_output_per_1m": 0.75,
+      "long_context_cached_input_per_1m": 0.02
+    },
     "gpt-6-rosalind": {
       "input_per_1m": 10.0,
       "output_per_1m": 50.0,
@@ -798,6 +810,18 @@
       "flex_long_context_input_per_1m": 1.0,
       "flex_long_context_output_per_1m": 3.75,
       "flex_long_context_cached_input_per_1m": 0.05
+    },
+    "gpt-6.1-terra-healthcare": {
+      "input_per_1m": 1.0,
+      "output_per_1m": 5.0,
+      "cached_input_per_1m": 0.05,
+      "priority_input_per_1m": 2.0,
+      "priority_output_per_1m": 10.0,
+      "priority_cached_input_per_1m": 0.1,
+      "long_context_threshold_tokens": 272000.0,
+      "long_context_input_per_1m": 2.0,
+      "long_context_output_per_1m": 7.5,
+      "long_context_cached_input_per_1m": 0.1
     },
     "gpt-6.2-astra": {
       "input_per_1m": 8.0,
@@ -890,6 +914,18 @@
       "priority_long_context_input_per_1m": 32.0,
       "priority_long_context_output_per_1m": 120.0,
       "priority_long_context_cached_input_per_1m": 1.6
+    },
+    "gpt-6.3-astra-healthcare": {
+      "input_per_1m": 8.0,
+      "output_per_1m": 40.0,
+      "cached_input_per_1m": 0.4,
+      "priority_input_per_1m": 16.0,
+      "priority_output_per_1m": 80.0,
+      "priority_cached_input_per_1m": 0.8,
+      "long_context_threshold_tokens": 272000.0,
+      "long_context_input_per_1m": 16.0,
+      "long_context_output_per_1m": 60.0,
+      "long_context_cached_input_per_1m": 0.8
     },
     "gpt-daybreak-blue-latest": {
       "input_per_1m": 5.0,
