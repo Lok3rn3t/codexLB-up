@@ -1258,6 +1258,8 @@ class _WebSocketRequestState:
     # continuity index/request-log lookup. Identifier syntax is never used as
     # an ownership signal, so ``None`` leaves configured source routing intact.
     previous_response_owner_account_id: str | None = None
+    # Keep a proven marker owner separate from soft routing preferences.
+    turn_state_owner_account_id: str | None = None
     response_create_gate_acquired: bool = False
     response_create_gate: asyncio.Semaphore | None = None
     response_create_admission: AdmissionLease | None = None
@@ -1336,6 +1338,7 @@ class _WebSocketRequestState:
     def reset_for_reattach(self) -> None:
         """Keep request intent, but discard observations from the retired transport."""
         self.response_create_sent_at = None
+        self.turn_state_owner_account_id = None
         if self.actual_service_tier is not None:
             self.actual_service_tier = None
             self.service_tier = self.requested_service_tier
