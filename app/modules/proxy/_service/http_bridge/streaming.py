@@ -3002,11 +3002,17 @@ class _HTTPBridgeStreamingMixin:
                         recovery_input = cast(list[JsonValue], recovery_payload.input)
                         recovery_anchor_input_count = len(recovery_input)
                         recovery_anchor_input_fingerprint = _fingerprint_input_items(recovery_input)
+                        recovery_suffix = recovery_input[durable_full_resend_anchor_count:]
+                        if (
+                            session.output_prefix is not None
+                            and durable_lookup.latest_response_id == session.last_completed_response_id
+                            and session.last_completed_response_account_id == session.account.id
+                        ):
+                            recovery_suffix = session.output_prefix.trim(
+                                durable_lookup.latest_response_id, recovery_suffix
+                            )
                         recovery_payload = recovery_payload.model_copy(
-                            update={
-                                "previous_response_id": durable_lookup.latest_response_id,
-                                "input": recovery_input[durable_full_resend_anchor_count:],
-                            }
+                            update={"previous_response_id": durable_lookup.latest_response_id, "input": recovery_suffix}
                         )
                         recovery_anchor_fence_response_id = durable_lookup.latest_response_id
                         assert recovery_anchor_fence_response_id is not None
@@ -3020,6 +3026,7 @@ class _HTTPBridgeStreamingMixin:
                         )
                         if durable_lookup.latest_response_id != session.last_completed_response_id:
                             session.last_pending_tool_calls = {}
+                            session.output_prefix = None
                         session.last_completed_response_id = durable_lookup.latest_response_id
                         session.last_completed_response_account_id = durable_lookup.account_id
                         session.last_completed_input_count = durable_full_resend_anchor_count
@@ -3144,6 +3151,7 @@ class _HTTPBridgeStreamingMixin:
                 # last completed response; a durable anchor pointing elsewhere
                 # must not trigger interrupted-output injection.
                 session.last_pending_tool_calls = {}
+                session.output_prefix = None
             session.last_completed_response_id = durable_lookup.latest_response_id
             # The durable anchor is owned by the durable session's account, which
             # may differ from this session's account after a failover. Record the
@@ -3354,12 +3362,20 @@ class _HTTPBridgeStreamingMixin:
                 store_context_trim_applied = True
                 store_context_original_count = len(incoming_input_list)
                 store_context_original_fingerprint = _fingerprint_input_items(incoming_input_list)
-                submit_payload = effective_payload.model_copy(update={"input": incoming_input_list[stored_count:]})
+                suffix = incoming_input_list[stored_count:]
+                if (
+                    proxy_injected_previous_response_id
+                    and session_anchor_account_owned
+                    and session.output_prefix is not None
+                    and effective_payload.previous_response_id == session.last_completed_response_id
+                ):
+                    suffix = session.output_prefix.trim(effective_payload.previous_response_id, suffix)
+                submit_payload = effective_payload.model_copy(update={"input": suffix})
                 logger.info(
                     "store_context_input_trimmed request_id=%s original_items=%s trimmed_to=%s previous_response_id=%s",
                     request_id,
                     store_context_original_count,
-                    store_context_original_count - stored_count,
+                    len(suffix),
                     effective_payload.previous_response_id,
                 )
             else:

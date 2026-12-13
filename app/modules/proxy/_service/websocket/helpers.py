@@ -715,6 +715,7 @@ def _retire_websocket_continuity_anchor(continuity_state: _WebSocketContinuitySt
     continuity_state.last_reasoning_turn = None
     continuity_state.last_reasoning_model = None
     continuity_state.last_completed_connection_id = None
+    continuity_state.output_prefix = None
     continuity_state.last_completed_output_count = 0
     continuity_state.last_completed_output_fingerprint = None
     continuity_state.last_completed_input_count = 0
@@ -892,6 +893,7 @@ def _record_websocket_continuity_completion(
     # is cleared rather than left stale when the completed turn cannot
     # provide one.
     continuity_state.last_completed_response_id = response_id
+    continuity_state.output_prefix = request_state.completed_outputs.finish(response_id, output)
     continuity_state.last_reasoning_turn = request_state.reasoning_turn
     continuity_state.last_reasoning_model = request_state.model
     completed_output = (

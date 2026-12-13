@@ -3467,11 +3467,11 @@ class _WebSocketMixin:
             original_input_item_count = len(original_input_items)
             original_input_fingerprint = _facade()._fingerprint_input_items(original_input_items)
             original_full_resend_payload = responses_payload
+            suffix = original_input_items[session_anchor.stored_input_item_count :]
+            if continuity_state is not None and continuity_state.output_prefix is not None:
+                suffix = continuity_state.output_prefix.trim(session_anchor.previous_response_id, suffix)
             responses_payload = responses_payload.model_copy(
-                update={
-                    "previous_response_id": session_anchor.previous_response_id,
-                    "input": original_input_items[session_anchor.stored_input_item_count :],
-                }
+                update={"previous_response_id": session_anchor.previous_response_id, "input": suffix}
             )
         if (
             continuity_state is not None
@@ -5715,8 +5715,10 @@ class _WebSocketMixin:
                 elapsed_ms = int((clock.monotonic() - request_state.started_at) * 1000)
                 if request_state.latency_first_upstream_event_ms is None:
                     request_state.latency_first_upstream_event_ms = elapsed_ms
-                if event_type == "response.created" and request_state.latency_response_created_ms is None:
-                    request_state.latency_response_created_ms = elapsed_ms
+                if event_type == "response.created":
+                    request_state.completed_outputs.clear()
+                    if request_state.latency_response_created_ms is None:
+                        request_state.latency_response_created_ms = elapsed_ms
                 if request_state.latency_first_token_ms is None:
                     ttft_visible_at = _facade()._ttft_event_visible_at(
                         event_type, payload, request_state.ttft_reasoning_deltas, now=clock.monotonic()
@@ -5744,6 +5746,8 @@ class _WebSocketMixin:
                     request_state.suppressed_duplicate_tool_call = True
                     upstream_control.suppress_downstream_event = True
                     return text
+                if event_type == "response.output_item.done" and payload is not None:
+                    request_state.completed_outputs.add(payload.get("item"))
                 if event_type in _facade()._TEXT_DELTA_EVENT_TYPES:
                     request_state.downstream_visible = True
                 if event_type in _MODEL_OUTPUT_EVENT_TYPES:

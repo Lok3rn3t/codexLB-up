@@ -472,3 +472,9 @@ Historical rows retain their original values. See [setup](../../../docs/client-s
 A client search can introduce a function used later in the same conversation. Preserve the query and its returned declarations as an ordered pair when the rest of the full request is independently replayable. A client may omit the default execution or completion fields. Explicit nulls, server execution, incomplete state, private references and mismatched IDs do not qualify. Remove upstream item IDs and retain the call IDs needed to pair the items.
 
 For example, a client may discover an echo function, receive its definition and continue after a completed assistant message. Only the function declaration travels with the conversation. A search carrying a live file handle or an MCP server binding prevents the transfer. A JSON Schema property named `file_id` describes a parameter and is valid within the function schema.
+
+### Repeated outputs after a verified input prefix
+
+Some clients send the prior input, the entire last answer and new input on every turn. Adding the matching response ID already restores that answer upstream. In the HTTP bridge and direct WebSocket paths, keep up to 128 SHA-256 digests of completed assistant messages and supported calls in memory with the live anchor. Prefer a populated terminal output array, falling back to completed item events. A retry or retired anchor drops this evidence. No extra transcript is persisted.
+
+For example, a repeated function call followed by its result needs only the result when the proxy injects the matching anchor. An edited call, a caller-supplied anchor, an opaque item or a new session without matching evidence cannot use this optimization. Stop at the first unmatched item. Keep the full input for subsequent prefix checks and any eligible fresh replay.
