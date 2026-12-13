@@ -2,11 +2,18 @@
 
 Pricing is refreshed once per hour from [models.dev](https://models.dev/api.json), with [LiteLLM](https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json) supplying additional OpenAI token rates. No SDK dependency or API key is needed. Models.dev publishes USD per million tokens; LiteLLM publishes USD per token. Only OpenAI text-output/chat entries are imported. Audio, images, and operator-configured external model sources keep their existing billing paths.
 
-Models.dev is preferred where present. Missing rate fields can be supplemented only when both sources agree on base/cached prices, the context threshold, and overlapping tier rates. Explicit context tiers are required: the legacy `context_over_200k` field is not enough to distinguish 200,000 from 272,000 tokens. Multiple thresholds are currently unsupported and are rejected instead of approximated. Cache-write token billing is outside this adapter: request logs currently retain input/output/cache-read usage, not separate cache-write counts.
+Models.dev is preferred where present. A secondary source may supply missing rates when base prices, cache reads and all overlapping fields agree. A base-only refresh preserves a known long-context threshold and its rates. Conflicting explicit thresholds remain separate. Explicit context tiers are required: the legacy `context_over_200k` field is not enough to distinguish 200,000 from 272,000 tokens. Multiple thresholds are currently unsupported and are rejected instead of approximated. Cache-write token billing is outside this adapter: request logs currently retain input/output/cache-read usage, not separate cache-write counts.
 
 The lookup order is the active validated catalog, the generated bundle, then the existing code defaults. Exact model IDs and dated snapshots precede legacy aliases. Unknown GPT-5 minor families stay unpriced rather than inheriting GPT-5 rates; this lets later catalog discovery repair their NULL costs. A partial refresh retains compatible last-good fields and models missing from the response. A full source outage retries after five minutes. The calculation path performs no network lookup.
 
 `pricing-cache.json` and `codex-version-cache.json` live inside the existing data directory. Writes use an atomic replace. Pricing snapshots include an update timestamp; a newer bundled snapshot wins over an older disk cache for overlapping models. Invalid cache files are ignored. Codex release versions are also restored on startup, with the configured fallback as the minimum persisted version. A stale source cannot downgrade an already resolved version. Stable GitHub release names/tags are preferred, with npm as the secondary source.
+
+## GPT-6.3 Astra in 1.27.3
+
+The prompt-free public snapshot follows the [Codex 0.177.4 catalog](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/models-manager/models.json).
+The catalog supplies discovery metadata. The separate client version cache tracks stable Codex releases. The dashboard application update check uses the fork's own release feed.
+
+The [rate table](../../../docs/distribution.md#gpt-63-astra) documents the Standard and Fast estimates used at release. The built-in defaults also cover dated snapshots when a bundled file is missing or corrupt. The threshold is strict and counts cached tokens. The [public API model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra) describes API limits, while Codex discovery follows the client catalog. A supported model ID does not confer account access.
 
 ## Backfill
 

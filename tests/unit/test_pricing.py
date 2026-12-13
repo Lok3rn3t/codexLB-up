@@ -37,6 +37,21 @@ def test_astra_ultrafast_cost_uses_published_token_rates(model, input_tokens, ca
     assert cost == pytest.approx(expected)
 
 
+@pytest.mark.parametrize("model", ["gpt-6.3-astra", "gpt-6.3-astra-2026-12-12", "gpt-6.3-astra-snapshot"])
+@pytest.mark.parametrize("tier,multiplier", [(None, 1), ("fast", 2), ("priority", 2)])
+@pytest.mark.parametrize("tokens,expected_usd", [(272_000, 5.416), (272_001, 8.832016)])
+def test_gpt_6_3_astra_rates_and_microdollars(model, tier, multiplier, tokens, expected_usd):
+    usage = UsageTokens(input_tokens=tokens, output_tokens=100_000, cached_input_tokens=100_000)
+    for prices in (DEFAULT_PRICING_MODELS, None):
+        resolved = get_pricing_for_model(model, prices)
+        assert resolved is not None
+        price = resolved[1]
+        expected = expected_usd * multiplier
+        assert calculate_cost_from_usage(usage, price, service_tier=tier) == pytest.approx(expected)
+        assert calculate_cost_microdollars_from_usage(usage, price, service_tier=tier) == round(expected * 1e6)
+        assert calculate_cost_from_usage(usage, price, service_tier="ultrafast") is None
+
+
 def test_resolve_model_alias_longest_match():
     aliases = {
         "gpt-5*": "gpt-5",

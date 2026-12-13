@@ -138,6 +138,26 @@ def test_unlisted_gpt5_family_stays_missing_until_pricing_arrives():
     assert get_pricing_for_model("gpt-5.99") == ("gpt-5.99", ModelPrice(17, 80))
 
 
+def test_partial_refresh_preserves_astra_context_and_fast_rates():
+    model = "gpt-6.3-astra"
+    bundled = catalog.decode_snapshot(json.loads(catalog.BUNDLE_PATH.read_text()))[model]
+    catalog.install_prices({model: ModelPrice(8, 40, 0.4)})
+    assert catalog.get_active_prices()[model] == bundled
+    assert bundled.priority_long_context_cached_input_per_1m == 1.6
+    changed = ModelPrice(9, 40, 0.4)
+    catalog.install_prices({model: changed})
+    assert catalog.get_active_prices()[model] == changed
+
+
+def test_invalid_bundle_falls_back_to_published_astra_prices(tmp_path, monkeypatch):
+    broken = tmp_path / "prices.json"
+    broken.write_text("{")
+    monkeypatch.setattr(catalog, "BUNDLE_PATH", broken)
+    price = catalog.get_active_prices()["gpt-6.3-astra"]
+    assert price.priority_input_per_1m == 16
+    assert price.long_context_output_per_1m == 60
+
+
 def test_partial_source_outage_retains_compatible_tier_prices():
     complete = ModelPrice(10, 50, 1, flex_input_per_1m=5, flex_output_per_1m=25)
     catalog.install_prices({"gpt-test": complete})

@@ -279,6 +279,29 @@ async def test_v1_models_uses_bootstrap_models_when_registry_not_populated(async
 
 
 @pytest.mark.asyncio
+async def test_gpt_6_3_astra_cold_start_catalogs(async_client):
+    registry = get_model_registry()
+    registry._snapshot = None
+    response = await async_client.get("/v1/models")
+    assert response.status_code == 200
+    [model] = [entry for entry in response.json()["data"] if entry["id"] == "gpt-6.3-astra"]
+    for section in ("metadata", "capabilities"):
+        assert model[section]["max_output_tokens"] == 128_000
+        assert model[section]["input_modalities"] == ["text", "image", "audio"]
+    assert model["metadata"]["input_context_window"] == 272_000
+    for path in ("/backend-api/codex/models", "/v1/models?client_version=0.177.4"):
+        response = await async_client.get(path)
+        assert response.status_code == 200
+        [entry] = [item for item in response.json()["models"] if item["slug"] == "gpt-6.3-astra"]
+        assert entry["context_window"] == 272_000
+        assert entry["max_context_window"] == 872_000
+        assert entry["additional_speed_tiers"] == ["fast"]
+        assert [tier["id"] for tier in entry["service_tiers"]] == ["priority"]
+        assert "max" in {level["effort"] for level in entry["supported_reasoning_levels"]}
+        assert entry["use_responses_lite"] is True
+
+
+@pytest.mark.asyncio
 async def test_backend_codex_models_uses_bootstrap_upstream_metadata(async_client):
     registry = get_model_registry()
     registry._snapshot = None

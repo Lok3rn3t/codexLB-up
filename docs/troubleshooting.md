@@ -16,6 +16,8 @@ OpenAI can keep an unpersisted response ID on the original WebSocket. On a new s
 
 ## Fast Mode, Ultrafast, and service tiers
 
+For `gpt-6.3-astra`, `max` selects reasoning effort and `default` denotes standard speed. The current Codex catalog lists Fast as its additional speed tier. See [Astra pricing and model limits](distribution.md#gpt-63-astra).
+
 Fast appears as `priority` in the request log. A row with **Requested priority** and an actual tier of `default` means the proxy requested Fast and the upstream service reported standard processing. An empty actual tier means the upstream service did not confirm a tier.
 
 Check **Settings → Advanced → Routing** for **Prohibit Fast Mode** and **Prohibit Ultrafast**. Each switch removes its tier even when an API key enforces it. Reconnect direct Codex WebSockets after changing either switch. [Service tier policy](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/fast-mode-policy/context.md)

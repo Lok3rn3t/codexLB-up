@@ -46,13 +46,17 @@ class MetadataRefreshScheduler:
         path = get_settings().data_dir / "pricing-cache.json"
         try:
             cached = json.loads(await asyncio.to_thread(path.read_text))
-            bundled = json.loads(BUNDLE_PATH.read_text())
             prices = decode_snapshot(cached)
-            if snapshot_updated_at(cached) < snapshot_updated_at(bundled):
-                prices = merge_catalogs(decode_snapshot(bundled), prices)
-            install_prices(prices)
         except (OSError, ValueError):
             get_active_prices()
+        else:
+            try:
+                bundled = json.loads(BUNDLE_PATH.read_text(encoding="utf-8"))
+                if snapshot_updated_at(cached) < snapshot_updated_at(bundled):
+                    prices = merge_catalogs(decode_snapshot(bundled), prices)
+            except (OSError, ValueError):
+                logger.warning("Cannot compare bundled prices. Keeping the last valid cache.", exc_info=True)
+            install_prices(prices)
         await get_codex_version_cache().restore(get_settings().data_dir / "codex-version-cache.json")
         self._stop.clear()
         self._task = asyncio.create_task(self._run_loop())
