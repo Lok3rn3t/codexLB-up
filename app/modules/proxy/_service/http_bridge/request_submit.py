@@ -1198,6 +1198,8 @@ class _HTTPBridgeRequestSubmitMixin:
                     _http_bridge_retry_circuit_suppression_message(block_reason, retry_after_seconds),
                 ),
                 retry_after_seconds=retry_after_seconds,
+                # Local refusal only describes this submission. Replay needs its own proof below.
+                local_pre_dispatch_refusal=True,
             )
             if _http_bridge_cooldown_suppression_is_replay_safe(request_state):
                 setattr(cooldown_error, _HTTP_BRIDGE_PRE_SUBMIT_FAILURE_ATTR, True)
@@ -2270,6 +2272,7 @@ class _HTTPBridgeRequestSubmitMixin:
                                     ),
                                 ),
                                 retry_after_seconds=suppressed_retry_after_seconds,
+                                local_pre_dispatch_refusal=True,
                             )
                     async with session.pending_lock:
                         session.pending_requests.append(request_state)

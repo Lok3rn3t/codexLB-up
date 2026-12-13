@@ -478,3 +478,9 @@ For example, a client may discover an echo function, receive its definition and 
 Some clients send the prior input, the entire last answer and new input on every turn. Adding the matching response ID already restores that answer upstream. In the HTTP bridge and direct WebSocket paths, keep up to 128 SHA-256 digests of completed assistant messages and supported calls in memory with the live anchor. Prefer a populated terminal output array, falling back to completed item events. A retry or retired anchor drops this evidence. No extra transcript is persisted.
 
 For example, a repeated function call followed by its result needs only the result when the proxy injects the matching anchor. An edited call, a caller-supplied anchor, an opaque item, a message containing file references or a new session without matching evidence cannot use this optimization. Stop at the first unmatched item. Keep the full input for subsequent prefix checks and any eligible fresh replay.
+
+## Retry refusals in native Codex streams
+
+The submission cooldown check runs before reconnect or send. A stale-anchor replay must also claim its captured retry generation before joining the pending queue. A refusal at either check is local to this submission. The timeout code alone cannot distinguish it from a disconnected upstream.
+
+For example, with 11.2 seconds of cooldown left, a blocked continuation receives HTTP 503 with `Retry-After: 12`. If the response has already started, the stream carries `retry: 12000` and a single `response.failed` event. The original upstream attempt may have run. This classification does not establish replay eligibility. A fresh request still needs the existing independent proof for HTTP fallback.

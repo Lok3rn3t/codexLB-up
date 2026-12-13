@@ -1,0 +1,3 @@
+- [x] 1. Reproduce both refusals through a native ASGI client and verify that no upstream frame is sent.
+- [x] 2. Preserve the local refusal classification without changing fallback markers, status or delay.
+- [x] 3. Verify pre-commit and committed streams, internal forwarding, eligible fallback and transport errors. Update the client guidance and validate the specification.

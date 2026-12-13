@@ -17591,6 +17591,76 @@ def _denied_anchor_turn_inputs() -> tuple[list[dict[str, Any]], list[dict[str, A
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("committed", [False, True])
+@pytest.mark.parametrize("generation_lost", [False, True], ids=["cooldown", "stale-anchor"])
+async def test_native_codex_receives_bridge_retry_refusal(
+    async_client, app_instance, monkeypatch, committed: bool, generation_lost: bool
+) -> None:
+    """Exercise the real submission and native delivery paths with a blocked continuation."""
+    from app.modules.proxy import api as proxy_api_module
+
+    _install_bridge_settings(monkeypatch, enabled=True)
+    if committed:
+        # Hand the pending first item to the response stream regardless of scheduler timing.
+        monkeypatch.setattr(proxy_api_module, "_wait_for_first_stream_probe", AsyncMock(return_value=False))
+    else:
+        monkeypatch.setattr(proxy_api_module, "_HTTP_BRIDGE_STARTUP_ERROR_PROBE_SECONDS", 5.0)
+    account_id = await _import_account(async_client, "acc_retry_refusal", "retry-refusal@example.com")
+    upstream = _DeniesAnchoredTurnUpstreamWebSocket()
+    _install_denied_anchor_bridge_fakes(monkeypatch, account=await _get_account(account_id), upstream=upstream)
+
+    service = proxy_module.ProxyService
+    submit = service._submit_http_bridge_request_with_handoff
+    block = AsyncMock(return_value=(11.2, "cooldown"))
+    monkeypatch.setattr(service, "_http_bridge_precreated_retry_allowed", AsyncMock(return_value=generation_lost))
+    if generation_lost:
+        monkeypatch.setattr(service, "_claim_http_bridge_retry_circuit_generation", AsyncMock(return_value=False))
+        monkeypatch.setattr(service, "_http_bridge_claim_miss_shows_remote_probe", AsyncMock(return_value=False))
+        monkeypatch.setattr(service, "_http_bridge_precreated_retry_block_for_key", block)
+    else:
+        monkeypatch.setattr(service, "_http_bridge_precreated_retry_block", block)
+
+    pending_counts: list[int] = []
+
+    async def submit_continuation(self, session, *, request_state, **kwargs):
+        if generation_lost:
+            request_state.verified_stale_anchor_replay = True
+            request_state.verified_stale_anchor_retry_circuit_generation_captured = True
+            request_state.verified_stale_anchor_retry_circuit_key = session.key
+        else:
+            request_state.hard_continuity_anchor = True
+        try:
+            await submit(self, session, request_state=request_state, **kwargs)
+        finally:
+            pending_counts.append(len(session.pending_requests))
+
+    monkeypatch.setattr(service, "_submit_http_bridge_request_with_handoff", submit_continuation)
+    async with _client_reporting_committed_stream_failures(app_instance) as client:
+        result = await client.post(
+            "/backend-api/codex/responses",
+            json={"model": "gpt-5.1", "instructions": "Return OK.", "input": _denied_anchor_turn_inputs()[0]},
+            headers={"session_id": "native-retry-refusal", "user-agent": "codex_exec/0.177.4"},
+        )
+
+    block.assert_awaited_once()
+    assert pending_counts == [0]
+    assert not upstream.sent_text
+    if not committed:
+        assert result.status_code == 503
+        assert result.headers["retry-after"] == "12"
+        assert result.json()["error"]["code"] == "upstream_request_timeout"
+        return
+    assert result.status_code == 200
+    assert "retry: 12000" in result.text
+    events = [json.loads(line[6:]) for line in result.text.splitlines() if line.startswith("data: {")]
+    failures = [event for event in events if event.get("type") == "response.failed"]
+    assert len(failures) == 1
+    assert failures[0]["response"]["error"]["code"] == "upstream_request_timeout"
+    assert result.text.rstrip().endswith("data: [DONE]")
+    assert "_codex_lb_synthetic_transport_failure" not in result.text
+
+
+@pytest.mark.asyncio
 async def test_native_codex_http_bridge_denied_anchor_refusal_returns_502_before_commit(
     async_client,
     app_instance,
