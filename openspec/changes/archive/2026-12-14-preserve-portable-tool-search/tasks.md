@@ -1,0 +1,3 @@
+- [x] 1. Verify the existing projection and boundary checks for HTTP and WebSocket recovery.
+- [x] 2. Cover complete pairs, unpaired and misordered calls, malformed tools, private file or MCP state and missing boundaries.
+- [x] 3. Verify a fresh replay retains a usable declaration and preserves current client input.

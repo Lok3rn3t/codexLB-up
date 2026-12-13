@@ -466,3 +466,9 @@ requested service tier and returned service tier. A developer marker is a displa
 It grants no access. A signed owner hop can recover only what remains observable in the
 authorized request and key. A plain `xhigh` that arrives without evidence stays unlabeled.
 Historical rows retain their original values. See [setup](../../../docs/client-setup.md#ultra-and-persistent-on-gpt-63-astra).
+
+## Portable tool search during recovery
+
+A client search can introduce a function used later in the same conversation. Preserve the query and its returned declarations as an ordered pair when the rest of the full request is independently replayable. A client may omit the default execution or completion fields. Explicit nulls, server execution, incomplete state, private references and mismatched IDs do not qualify. Remove upstream item IDs and retain the call IDs needed to pair the items.
+
+For example, a client may discover an echo function, receive its definition and continue after a completed assistant message. Only the function declaration travels with the conversation. A search carrying a live file handle or an MCP server binding prevents the transfer. A JSON Schema property named `file_id` describes a parameter and is valid within the function schema.

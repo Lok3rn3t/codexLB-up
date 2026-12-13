@@ -14963,6 +14963,7 @@ async def test_v1_responses_http_bridge_rebinds_after_upstream_previous_response
     "replay_case",
     [
         "account-neutral",
+        "portable-tool-search",
         "forwarded-account-neutral",
         "owner-bound-tool-history",
         "forwarded-owner-bound-tool-history",
@@ -14995,6 +14996,7 @@ async def test_backend_responses_http_bridge_replays_verified_full_resend_after_
     _install_bridge_settings(monkeypatch, enabled=True)
     account_neutral = replay_case in {
         "account-neutral",
+        "portable-tool-search",
         "forwarded-account-neutral",
         "pending-tool-manifest",
         "account-neutral-newer-circuit-before-submit",
@@ -15255,8 +15257,20 @@ async def test_backend_responses_http_bridge_replays_verified_full_resend_after_
 
         monkeypatch.setattr(service._durable_bridge, "lookup_request_targets", lookup_pending_tool_manifest)
 
+    search_history = []
+    if replay_case == "portable-tool-search":
+        common = {"call_id": "search_1", "status": "completed", "execution": "client"}
+        search_history = [
+            {"type": "tool_search_call", **common, "arguments": {"query": "echo"}},
+            {
+                "type": "tool_search_output",
+                **common,
+                "tools": [{"type": "function", "name": "echo", "parameters": {"type": "object"}}],
+            },
+        ]
     full_resend = [
         *historical_input,
+        *search_history,
         *(
             []
             if not owner_bound_replay
