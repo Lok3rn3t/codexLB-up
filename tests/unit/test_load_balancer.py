@@ -1316,6 +1316,30 @@ def test_select_account_reset_drain_skips_exhausted_nearest_reset_account():
     assert result.account.account_id == "next"
 
 
+@pytest.mark.parametrize("soon_seconds,later_seconds", [(2 * 3600, 20 * 3600), (3599, 3600)])
+def test_select_account_reset_drain_prefers_earlier_hour_over_more_remaining_quota(soon_seconds, later_seconds):
+    now = 1_700_000_000.0
+    states = [
+        AccountState(
+            "later-high-left",
+            AccountStatus.ACTIVE,
+            used_percent=10.0,
+            secondary_used_percent=10.0,
+            secondary_reset_at=int(now + later_seconds),
+        ),
+        AccountState(
+            "soon-low-left",
+            AccountStatus.ACTIVE,
+            used_percent=90.0,
+            secondary_used_percent=90.0,
+            secondary_reset_at=int(now + soon_seconds),
+        ),
+    ]
+    result = select_account(states, now=now, routing_strategy="reset_drain")
+    assert result.account is not None
+    assert result.account.account_id == "soon-low-left"
+
+
 def test_select_account_reset_drain_drains_highest_remaining_inside_same_reset_bucket():
     now = 1_700_000_000.0
     reset_at = int(now + 300)
@@ -1340,7 +1364,7 @@ def test_select_account_reset_drain_drains_highest_remaining_inside_same_reset_b
     assert result.account.account_id == "high-left"
 
 
-def test_select_account_reset_drain_uses_bucket_before_exact_reset_time():
+def test_select_account_reset_drain_uses_hour_bucket_before_exact_reset_time():
     now = 1_700_000_000.0
     states = [
         AccountState(
@@ -1376,6 +1400,30 @@ def test_select_account_reset_drain_falls_back_to_primary_reset_when_weekly_unkn
     result = select_account(states, now=now, routing_strategy="reset_drain")
     assert result.account is not None
     assert result.account.account_id == "soon-primary"
+
+
+@pytest.mark.parametrize("reset_offset", [None, 0, -1])
+def test_select_account_reset_drain_prefers_future_reset_over_unknown_or_expired_reset(reset_offset):
+    now = 1_700_000_000.0
+    states = [
+        AccountState(
+            "unknown-high-left",
+            AccountStatus.ACTIVE,
+            used_percent=10.0,
+            secondary_used_percent=10.0,
+            secondary_reset_at=None if reset_offset is None else int(now + reset_offset),
+        ),
+        AccountState(
+            "known-low-left",
+            AccountStatus.ACTIVE,
+            used_percent=90.0,
+            secondary_used_percent=90.0,
+            secondary_reset_at=int(now + 20 * 3600),
+        ),
+    ]
+    result = select_account(states, now=now, routing_strategy="reset_drain")
+    assert result.account is not None
+    assert result.account.account_id == "known-low-left"
 
 
 def test_handle_rate_limit_sets_reset_at_from_message(monkeypatch):
@@ -2349,8 +2397,43 @@ def test_state_from_account_keeps_raw_usage_evidence_separate_from_pressure(monk
         runtime=RuntimeState(inflight_streams=1),
     )
 
-    assert state.used_percent == 100.0
+    assert state.used_percent == 99.9
     assert state.priority_used_percent == 98.0
+
+
+@pytest.mark.parametrize(
+    ("measured", "tokens", "weight", "expected"),
+    [
+        (20.0, 10_240, 1.0, 21.0),
+        (20.0, 16_384, 1.0, 21.6),
+        (20.0, 10_240, 0.0, 20.0),
+        (20.0, 5_120, 2.0, 21.0),
+        (99.0, 102_400, 1.0, 99.9),
+        (99.95, 10_240, 1.0, 99.95),
+        (100.0, 10_240, 1.0, 100.0),
+    ],
+)
+@pytest.mark.parametrize("plan", ["plus", "pro"])
+def test_lease_pressure_uses_token_budget_without_changing_usage(measured, tokens, weight, expected, plan):
+    now = 1_700_000_000
+    primary, secondary = [
+        _make_test_usage(
+            window=window, used_percent=measured, reset_at=now + 3600, recorded_at=_epoch_to_naive_utc(now)
+        )
+        for window in ("primary", "secondary")
+    ]
+    state = _state_from_account(
+        account=_make_test_account(plan_type=plan),
+        primary_entry=primary,
+        secondary_entry=secondary,
+        runtime=RuntimeState(leased_tokens=tokens),
+        routing_tunables=RoutingTunables(lease_token_weight=weight),
+        now=now,
+        soft_drain_enabled=False,
+    )
+    assert state.used_percent == state.secondary_used_percent == pytest.approx(expected)
+    assert primary.used_percent == secondary.used_percent == measured
+    assert state.status == AccountStatus.ACTIVE
 
 
 def test_state_from_account_preserves_pressure_for_active_routing(monkeypatch):

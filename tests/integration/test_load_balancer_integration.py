@@ -37,6 +37,49 @@ async def _repo_factory() -> AsyncGenerator[ProxyRepositories]:
 
 
 @pytest.mark.asyncio
+async def test_active_stream_leases_keep_weekly_capacity_distinguishable(db_setup):
+    now = utcnow()
+    reset_at = int(now.replace(tzinfo=timezone.utc).timestamp()) + 48 * 3600
+    encryptor = TokenEncryptor()
+    balancer = LoadBalancer(_repo_factory)
+    leases = []
+    try:
+        async with SessionLocal() as session:
+            for account_id, used in (("a-busy", 94.0), ("z-free", 20.0)):
+                await AccountsRepository(session).upsert(
+                    Account(
+                        id=account_id,
+                        email=f"{account_id}@example.com",
+                        plan_type="plus",
+                        access_token_encrypted=encryptor.encrypt("access"),
+                        refresh_token_encrypted=encryptor.encrypt("refresh"),
+                        id_token_encrypted=encryptor.encrypt("id"),
+                        last_refresh=now,
+                        status=AccountStatus.ACTIVE,
+                    )
+                )
+                await UsageRepository(session).add_entry(
+                    account_id=account_id,
+                    used_percent=used,
+                    window="secondary",
+                    reset_at=reset_at,
+                    window_minutes=10080,
+                    recorded_at=now,
+                )
+                lease = await balancer.acquire_account_lease(account_id, kind="stream", estimated_tokens=10_240)
+                assert lease is not None
+                leases.append(lease)
+        selection = await balancer.select_account(
+            routing_strategy="relative_availability", relative_availability_top_k=1
+        )
+        assert selection.account is not None
+        assert selection.account.id == "z-free"
+    finally:
+        for lease in leases:
+            await balancer.release_account_lease(lease)
+
+
+@pytest.mark.asyncio
 async def test_load_balancer_deprioritizes_secondary_usage_without_persisting_quota_exceeded(db_setup):
     encryptor = TokenEncryptor()
     now = utcnow()

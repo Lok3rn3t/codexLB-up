@@ -1,0 +1,3 @@
+- [x] 1. Cover warm lease admission on both sides of the startup limit.
+- [x] 2. Repair leased-token weighting and hourly reset ordering with request-path tests.
+- [x] 3. Validate bridge, selection and routing behavior and update operator guidance.
