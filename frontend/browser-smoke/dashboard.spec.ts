@@ -1,7 +1,8 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { AuthSessionSchema } from "../src/features/auth/schemas";
 import { DashboardProjectionsSchema } from "../src/features/dashboard/schemas";
+import { RuntimeVersionSchema } from "../src/features/runtime/schemas";
 import {
   createAccountSummary,
   createDashboardAuthSession,
@@ -11,7 +12,6 @@ import {
   createRequestLogEntry,
   createRequestLogFilterOptions,
   createRequestLogsResponse,
-  createTelemetryConsent,
 } from "../src/test/mocks/factories";
 
 const REQUIRED_API_PATHS = [
@@ -20,7 +20,7 @@ const REQUIRED_API_PATHS = [
   "/api/dashboard/projections",
   "/api/request-logs/options",
   "/api/request-logs",
-  "/api/settings/telemetry",
+  "/api/runtime/version",
 ] as const;
 
 async function installMobileContainmentFixtures(page: Page, accounts = [
@@ -43,7 +43,6 @@ async function installMobileContainmentFixtures(page: Page, accounts = [
     "/api/dashboard/projections": createDashboardProjections(),
     "/api/request-logs/options": createRequestLogFilterOptions({ accountIds: accounts.map((account) => account.accountId) }),
     "/api/request-logs": createRequestLogsResponse([createRequestLogEntry({ accountId: "acc_primary", requestId: "req_mobile_containment" })], 1, false),
-    "/api/settings/telemetry": createTelemetryConsent({ state: "enabled", source: "persisted", active: true }),
     "/api/settings": createDashboardSettings(),
     "/api/accounts": { accounts },
   };
@@ -62,28 +61,16 @@ async function installMobileContainmentFixtures(page: Page, accounts = [
   });
 }
 
-async function acceptTelemetryConsent(page: Page, consentDialog: Locator): Promise<void> {
-  const consentDecision = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/settings/telemetry" && response.request().method() === "PUT",
-  );
-  await consentDialog.getByRole("button", { name: "Keep enabled" }).click();
-  expect((await consentDecision).ok()).toBe(true);
-  await expect(consentDialog).toBeHidden();
-}
-
-async function acceptTelemetryConsentIfShown(page: Page): Promise<void> {
+async function expectNoTelemetryControls(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
-  const consentDialog = page.getByRole("dialog", { name: "Anonymous telemetry" });
-  if (await consentDialog.isVisible()) {
-    await acceptTelemetryConsent(page, consentDialog);
-  }
+  await expect(page.getByRole("dialog", { name: "Anonymous telemetry" })).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Enable anonymous telemetry" })).toHaveCount(0);
 }
 
 async function openLongSettingsPage(page: Page, scrollTop: number): Promise<void> {
   await page.goto("/settings", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  await acceptTelemetryConsentIfShown(page);
+  await expectNoTelemetryControls(page);
 
   const advancedTrigger = page.getByRole("button", { name: "Show advanced settings" });
   await advancedTrigger.click();
@@ -136,6 +123,11 @@ test("the built dashboard accepts real backend responses", async ({ page }) => {
   page.on("pageerror", (error) => {
     pageErrors.push(error.message);
   });
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/settings/telemetry") {
+      apiFailures.push("The dashboard requested anonymous telemetry consent");
+    }
+  });
   page.on("requestfailed", (request) => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/api/")) {
@@ -175,22 +167,21 @@ test("the built dashboard accepts real backend responses", async ({ page }) => {
   }
   DashboardProjectionsSchema.parse(await projectionsResponse.json());
 
-  // First run against an empty database resolves telemetry consent as
-  // undecided/default, so the informed-consent dialog must appear before
-  // anything else. Exercise it as a first-class scenario: verify the exact
-  // transmitted envelope is rendered, then keep telemetry enabled to unblock
-  // the dashboard underneath.
-  const consentDialog = page.getByRole("dialog", { name: "Anonymous telemetry" });
-  await expect(consentDialog).toBeVisible();
-  await expect(consentDialog.getByText('"instance_id"').first()).toBeVisible();
-  await acceptTelemetryConsent(page, consentDialog);
+  const versionResponse = requiredResponses.find(
+    (response) => new URL(response.url()).pathname === "/api/runtime/version",
+  );
+  if (!versionResponse) {
+    throw new Error("Runtime version response was not captured");
+  }
+  const version = RuntimeVersionSchema.parse(await versionResponse.json());
+  expect(version.releaseUrl).toBe("https://github.com/Lok3rn3t/codexLB-up/releases/latest");
 
   await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
   await expect(page.getByText("No accounts connected yet", { exact: true })).toBeVisible();
   await expect(page.getByText("No requests yet", { exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 
-  await page.waitForLoadState("networkidle");
+  await expectNoTelemetryControls(page);
   expect(apiFailures).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
@@ -390,11 +381,7 @@ test("the API key create dialog stays inside supported viewports", async ({ page
 
   await page.goto("/apis", { waitUntil: "networkidle" });
 
-  const consentDialog = page.getByRole("dialog", { name: "Anonymous telemetry" });
-  if (await consentDialog.isVisible()) {
-    await consentDialog.getByRole("button", { name: "Keep enabled" }).click();
-    await expect(consentDialog).toBeHidden();
-  }
+  await expectNoTelemetryControls(page);
 
   await expect(page.getByRole("heading", { name: "APIs", exact: true })).toBeVisible();
   const openDialogButton = page.getByRole("button", { name: "Create API Key" });
@@ -502,7 +489,7 @@ test("the model source dialogs stay inside supported viewports", async ({ page }
 
   await page.goto("/settings", { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-  await acceptTelemetryConsentIfShown(page);
+  await expectNoTelemetryControls(page);
 
   await page.getByRole("button", { name: "Show advanced settings" }).click();
   await expect(page.getByRole("heading", { name: "Model sources", exact: true })).toBeVisible();
@@ -591,7 +578,7 @@ test("the model source edit dialog keeps Save visible in compact viewports", asy
   const source = await created.json() as { id: string };
   try {
     await page.goto("/settings", { waitUntil: "domcontentloaded" });
-    await acceptTelemetryConsentIfShown(page);
+    await expectNoTelemetryControls(page);
     await page.getByRole("button", { name: "Show advanced settings" }).click();
     for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 1440, height: 900 }]) {
       await page.setViewportSize(size);
