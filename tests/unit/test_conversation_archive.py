@@ -425,6 +425,7 @@ def test_archive_uses_hourly_gzip_files(monkeypatch, tmp_path):
     assert "T" in path.name
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits are required")
 def test_archive_files_are_operator_only_even_with_permissive_umask(monkeypatch, tmp_path):
     archive_dir = tmp_path / "archive"
     monkeypatch.setattr(
@@ -449,9 +450,32 @@ def test_archive_files_are_operator_only_even_with_permissive_umask(monkeypatch,
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits are required")
+def test_append_record_skips_redundant_chmod_and_repairs_drift(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    path = tmp_path / "archive" / "records.jsonl.gz"
+    conversation_archive._append_record(path, {"id": 1})
+
+    def unexpected_chmod(*args: object, **kwargs: object) -> None:
+        pytest.fail("Repeated append should not rewrite correct permissions")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "chmod", unexpected_chmod)
+        patch.setattr(os, "fchmod", unexpected_chmod)
+        conversation_archive._append_record(path, {"id": 2})
+
+    path.parent.chmod(0o1700)
+    path.chmod(0o644)
+    conversation_archive._append_record(path, {"id": 3})
+
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert _archive_records(path.parent) == [{"id": 1}, {"id": 2}, {"id": 3}]
+
+
 def test_archive_path_expands_user_home(monkeypatch, tmp_path):
     archive_dir = tmp_path / "archive"
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr(
         conversation_archive,
         "get_settings",
@@ -859,6 +883,7 @@ def test_archive_service_expands_user_home(monkeypatch, tmp_path):
         fh.write(json.dumps({"timestamp": "2026-04-29T10:00:00+00:00"}) + "\n")
 
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr(
         conversation_archive_service,
         "get_settings",
