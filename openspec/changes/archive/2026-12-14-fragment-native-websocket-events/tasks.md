@@ -1,0 +1,4 @@
+- [x] 1. Pin the handshake and capability, legacy client behavior and message boundaries.
+- [x] 2. Reject malformed, mixed and oversized fragments without delivering a prefix or an extra credit.
+- [x] 3. Exercise UTF-8, binary data, cancellation, controls and concurrent exchanges against a compiled helper.
+- [x] 4. Sync the operator notes and transport contract.

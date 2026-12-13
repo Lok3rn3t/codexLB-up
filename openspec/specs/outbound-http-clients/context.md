@@ -196,3 +196,9 @@ The prior 64-message adapter queue erased buffered response events on overflow. 
 Python and the bundled helper negotiate `websocket_receive_credit_v1`; a new adapter rejects an older helper before dispatch. Receive serialization and cancellation deferral prevent duplicate credits. An ambiguous write failure terminates that socket and is classified as account-neutral `helper_write`, since it concerns local IPC rather than the account's upstream connection.
 
 This fork deliberately omits the upstream patch's raw exception and close-reason diagnostics. Failure messages and logs contain only allowlisted phases, numeric close codes and socket-lifetime data-event/payload-byte counters. Unknown phases become `unknown`. Payload counters exclude IPC metadata and control frames. For example, a helper exception containing a credential must not make that text visible to either the API client or the diagnostic log. Reproducing queue overflow does not establish that it caused every historical production disconnect.
+
+## Native WebSocket IPC fragments
+
+A 13 MiB payload of quotation marks expands to over 26 MiB when sent in a JSON line. The IPC reader is shared and has a 24 MiB line budget. Text fragments of at most 3 MiB accommodate sixfold escaping. Binary fragments of at most 16 MiB fit after base64 encoding. Both leave room for the event envelope. Rust keeps interpreted Responses under its existing smaller limit.
+
+A client enables `ipc_fragments` for each socket after checking the worker capability. Events with `more: true` belong to the same message until a final event of the same kind. Acknowledgements may interleave. The original raw limit, receive credit and delivery accounting apply once per complete message. A partial failure discards the buffer. For package upgrades, replace the worker and adapter together.
