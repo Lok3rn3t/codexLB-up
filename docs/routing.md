@@ -71,6 +71,12 @@ An expired refresh token can leave usable access. The proxy skips proactive refr
 
 When enabled and several accounts are otherwise eligible, selection is restricted to the accounts whose selected quota window (5h or weekly) resets soonest. Weekly resets are compared in whole-day buckets; when the selected window has no known reset time, the other window is used as a fallback. The preference applies to the `Capacity weighted`, `Usage weighted`, and `Fill first` strategies; the fixed-order and draw-based strategies (`Round robin`, `Relative availability`, `Sequential drain`, `Reset drain`, `Single account`) ignore it.
 
+### Reading request timings
+
+For a direct HTTP stream, the queue covers the time before the current attempt wins admission. First upstream event measures the wait for the first JSON event from the provider. Response created measures the wait for `response.created`. Both start at admission and exclude keepalives and synthetic failures. A missing event leaves its measurement empty.
+
+For example, after a 500 ms queue wait the provider may send a lifecycle event at 250 ms, create the response at 400 ms and send its first token at 900 ms. The three upstream measurements overlap. Add the queue time once to estimate the total wait for a given event. See the [request timing contract](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/proxy-runtime-observability/spec.md).
+
 ### Relative latency weighting
 
 The `Capacity weighted` and `Relative availability` strategies also discount accounts that are slower than their siblings, down to half of their normal weight, using two replica-local signals measured from the last hour of successful, unqueued, single-attempt turns:

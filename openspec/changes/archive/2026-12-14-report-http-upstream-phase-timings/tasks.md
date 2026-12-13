@@ -1,0 +1,3 @@
+- [x] 1. Cover raw and normalized frames, retry boundaries, delayed admission, synthetic failures and late or absent response creation.
+- [x] 2. Run focused route, time-to-first-token, transport and log tests. Check stream relay optimizations and cohort measurements.
+- [x] 3. Check the timing seams, lint, types, OpenSpec and documentation.
