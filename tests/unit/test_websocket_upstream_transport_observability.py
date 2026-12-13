@@ -14,6 +14,7 @@ import pytest
 
 from app.core.crypto import TokenEncryptor
 from app.core.openai.parsing import parse_sse_event_payload
+from app.core.openai.reasoning import ReasoningTurn
 from app.modules.api_keys.service import ApiKeyData
 from app.modules.proxy._service import observability as proxy_observability_module
 from app.modules.proxy._service.support import (
@@ -224,6 +225,7 @@ async def test_websocket_finalizer_records_bridge_upstream_transport_and_metric(
             "cached_input_tokens": None,
             "reasoning_tokens": None,
             "reasoning_effort": None,
+            "reasoning_mode": None,
             "transport": "http",
             "upstream_transport": "websocket",
             "service_tier": None,
@@ -329,9 +331,10 @@ async def test_websocket_connect_failure_records_bridge_upstream_transport_and_m
     request_state = _WebSocketRequestState(
         request_id="ws_bridge_failure",
         request_log_id="resp_bridge_failure",
-        model="gpt-5.1",
+        model="gpt-6.3-astra",
         service_tier=None,
-        reasoning_effort=None,
+        reasoning_effort="xhigh",
+        reasoning_turn=ReasoningTurn("xhigh", "ultra"),
         api_key_reservation=None,
         started_at=time.monotonic(),
         transport=_REQUEST_TRANSPORT_HTTP,
@@ -353,7 +356,7 @@ async def test_websocket_connect_failure_records_bridge_upstream_transport_and_m
             "api_key": None,
             "request_id": "resp_bridge_failure",
             "archive_request_id": None,
-            "model": "gpt-5.1",
+            "model": "gpt-6.3-astra",
             "latency_ms": service.request_log_calls[0]["latency_ms"],
             "status": "error",
             "error_code": "upstream_unavailable",
@@ -361,7 +364,8 @@ async def test_websocket_connect_failure_records_bridge_upstream_transport_and_m
             "failure_phase": None,
             "failure_detail": None,
             "upstream_error_code": None,
-            "reasoning_effort": None,
+            "reasoning_effort": "xhigh",
+            "reasoning_mode": "ultra",
             "transport": "http",
             "upstream_transport": "websocket",
             "service_tier": None,
@@ -405,9 +409,10 @@ async def test_fail_pending_websocket_requests_records_bridge_upstream_transport
         request_id="ws_bridge_pending_failure",
         request_log_id="resp_bridge_pending_failure_log",
         response_id="resp_bridge_pending_failure",
-        model="gpt-5.1",
+        model="gpt-6.3-astra",
         service_tier=None,
-        reasoning_effort=None,
+        reasoning_effort="disabled",
+        reasoning_turn=ReasoningTurn("disabled", "persistent"),
         api_key_reservation=None,
         started_at=time.monotonic(),
         transport=_REQUEST_TRANSPORT_HTTP,
@@ -431,7 +436,7 @@ async def test_fail_pending_websocket_requests_records_bridge_upstream_transport
             "api_key": None,
             "request_id": "resp_bridge_pending_failure",
             "archive_request_id": None,
-            "model": "gpt-5.1",
+            "model": "gpt-6.3-astra",
             "latency_ms": service.request_log_calls[0]["latency_ms"],
             "status": "error",
             "error_code": "stream_incomplete",
@@ -439,7 +444,8 @@ async def test_fail_pending_websocket_requests_records_bridge_upstream_transport
             "failure_phase": None,
             "failure_detail": None,
             "upstream_error_code": None,
-            "reasoning_effort": None,
+            "reasoning_effort": "disabled",
+            "reasoning_mode": "persistent",
             "transport": "http",
             "upstream_transport": "websocket",
             "service_tier": None,

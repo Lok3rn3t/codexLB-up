@@ -2568,8 +2568,9 @@ async def test_model_source_persists_conversation_id_without_changing_useragent_
     monkeypatch.setattr(proxy_api, "RequestLogsRepository", _RequestLogs)
     monkeypatch.setattr(proxy_api, "resolve_request_client_host", lambda _request: "203.0.113.8")
 
+    request = Request({"type": "http", "headers": [(b"user-agent", b"codex/1.2"), (b"thread-id", b"conv-source")]})
     await proxy_api._log_source_chat_completion(
-        cast(Request, SimpleNamespace(headers={"User-Agent": "codex/1.2", "thread-id": "conv-source"})),
+        request,
         source=cast(ModelSource, SimpleNamespace(id="source-conversation", kind="openai_compatible")),
         api_key=None,
         model="gpt-5.1",
@@ -2577,7 +2578,10 @@ async def test_model_source_persists_conversation_id_without_changing_useragent_
     )
 
     assert calls[0]["conversation_id"] == "conv-source"
+    assert calls[0]["useragent"] == "codex/1.2"
     assert calls[0].get("useragent_group") is None
+    assert calls[0]["reasoning_effort"] is None
+    assert calls[0]["reasoning_mode"] is None
 
 
 def test_build_upstream_headers_overrides_auth():
