@@ -252,6 +252,8 @@ export const RequestLogSchema = z.object({
   latencyMs: z.number().nullable(),
   latencyFirstTokenMs: z.number().nullable().optional().default(null),
   latencyQueueMs: z.number().nullable().optional().default(null),
+  latencyFirstUpstreamEventMs: z.number().nullish(),
+  latencyResponseCreatedMs: z.number().nullish(),
 });
 
 export const RequestLogsResponseSchema = z.object({
@@ -284,6 +286,8 @@ export const RequestLogFilterOptionsSchema = z.object({
 
 const RequestLogTimeframeSchema = z.enum(["all", "1h", "24h", "7d"]);
 export type RequestLogTimeframe = z.infer<typeof RequestLogTimeframeSchema>;
+export const TierStatusSchema = z.enum(["matched", "different", "unconfirmed"]);
+export type TierStatus = z.infer<typeof TierStatusSchema>;
 
 export const FilterStateSchema = z.object({
   search: z.string(),
@@ -292,6 +296,7 @@ export const FilterStateSchema = z.object({
   apiKeyIds: z.array(z.string()),
   modelOptions: z.array(z.string()),
   statuses: z.array(z.string()),
+  tierStatus: TierStatusSchema.optional().catch(undefined),
   conversationId: z.string().nullable().optional().default(null),
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative(),

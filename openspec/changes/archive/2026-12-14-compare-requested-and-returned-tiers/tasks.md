@@ -1,0 +1,3 @@
+- [x] 1. Test filtered history, cache separation, pagination, limits, deleted rows, conversation costs, option facets, aliases and missing values on SQLite and PostgreSQL.
+- [x] 2. Verify the request table, timing fields, URL restoration, reset and full API queries. Capture before and after with synthetic requests.
+- [x] 3. Update operator documentation, run static and frontend checks and validate OpenSpec.

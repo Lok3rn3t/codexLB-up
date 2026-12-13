@@ -90,7 +90,7 @@ describe("useRequestLogs", () => {
       const queryClient = createTestQueryClient();
       const wrapper = createWrapper(
         queryClient,
-        "/dashboard?timeframe=24h&search=quota&accountId=acc_primary&apiKeyId=key_1&modelOption=gpt-5.1:::high&status=ok&limit=10&offset=20",
+        "/dashboard?timeframe=24h&search=quota&accountId=acc_primary&apiKeyId=key_1&modelOption=gpt-5.1:::high&status=ok&tierStatus=different&limit=10&offset=20",
       );
       const { result } = renderHook(() => useRequestLogs(), { wrapper });
 
@@ -109,6 +109,7 @@ describe("useRequestLogs", () => {
       expect(optionCalls).toHaveLength(2);
       for (const params of [...listCalls, ...optionCalls]) {
         expect(params.get("timeframe")).toBe("24h");
+        expect(params.get("tierStatus")).toBe("different");
         expect(params.has("since")).toBe(false);
       }
       for (const params of listCalls) {
@@ -615,5 +616,22 @@ describe("requestLogFiltersApplied", () => {
     expect(requestLogFiltersApplied({ ...defaults, search: "rate" })).toBe(true);
     expect(requestLogFiltersApplied({ ...defaults, conversationId: "conv-1" })).toBe(true);
     expect(requestLogFiltersApplied({ ...defaults, statuses: ["error"] })).toBe(true);
+    expect(requestLogFiltersApplied({ ...defaults, tierStatus: "different" })).toBe(true);
   });
+});
+
+it("restores and clears the service tier filter without losing other parameters", async () => {
+  let search = "";
+  const wrapper = createWrapper(createTestQueryClient(), "/dashboard?tierStatus=unconfirmed&keep=1", (value) => {
+    search = value;
+  });
+  const { result } = renderHook(() => useRequestLogs({ enabled: false }), { wrapper });
+  expect(result.current.filters.tierStatus).toBe("unconfirmed");
+  act(() => result.current.updateFilters({ tierStatus: "matched", offset: 0 }));
+  expect(new URLSearchParams(search).get("tierStatus")).toBe("matched");
+  expect(result.current.facetFilters.tierStatus).toBe("matched");
+  act(() => result.current.updateFilters({ tierStatus: undefined }));
+  expect(result.current.filters.tierStatus).toBeUndefined();
+  expect(new URLSearchParams(search).has("tierStatus")).toBe(false);
+  expect(new URLSearchParams(search).get("keep")).toBe("1");
 });
