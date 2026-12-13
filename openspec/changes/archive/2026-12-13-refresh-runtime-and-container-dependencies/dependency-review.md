@@ -36,7 +36,7 @@ Bun 1.4.5 updated 33 packages including transitive dependencies. A frozen instal
 
 ## Rust
 
-Cargo updated ten packages compatible with Rust 1.100 and removed `fs_extra`. Checked the locked metadata with Rust 1.100.1. The existing native handshake and the container worker build remain mandatory.
+Cargo updated ten packages compatible with Rust 1.100 and removed `fs_extra`. Checked the locked metadata with Rust 1.100.1. The existing native handshake and the container worker build remain mandatory. rustls 0.23.49 deprecated the implicit client builder. Native WebSocket connections now use the installed provider with an AWS-LC fallback, the same safe protocol versions and the native root store. Incompatible protocol settings propagate as TLS errors.
 
 | Crate | From | To |
 | --- | --- | --- |

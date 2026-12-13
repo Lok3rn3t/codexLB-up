@@ -404,8 +404,13 @@ fn native_tls_config() -> Result<Arc<ClientConfig>, WebSocketError> {
             "native certificate store is empty",
         )));
     }
+    let provider = rustls::crypto::CryptoProvider::get_default()
+        .cloned()
+        .unwrap_or_else(|| rustls::crypto::aws_lc_rs::default_provider().into());
     Ok(Arc::new(
-        ClientConfig::builder()
+        ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(TlsError::from)?
             .with_root_certificates(roots)
             .with_no_client_auth(),
     ))

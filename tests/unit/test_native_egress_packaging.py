@@ -73,6 +73,9 @@ def test_native_helper_source_supports_persistent_multiplexed_protocol() -> None
     assert "Cancel {" in protocol
     assert "struct ClientPool" in http
     assert "DeflateConfig::default()" in websocket
+    assert "ClientConfig::builder_with_provider(provider)" in websocket
+    assert ".with_safe_default_protocol_versions()" in websocket
+    assert ".with_root_certificates(roots)" in websocket
     assert "is_tls_verification_failure" in websocket
     assert "rustls::Error::InvalidCertificate" in websocket
     assert "tasks.spawn" in runtime
