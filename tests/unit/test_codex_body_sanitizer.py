@@ -448,6 +448,33 @@ def test_the_discriminators_the_predicates_read_are_byte_identical() -> None:
     assert [sorted(item) for item in rebuilt["input"]] == [sorted(item) for item in body["input"]]
 
 
+def test_discovered_tool_capture_synthesizes_queries_and_declarations_without_breaking_pairs() -> None:
+    pair = {"execution": "client", "status": "completed", "call_id": "private_search_42"}
+    arguments = {"query": _HOME, "limit": 3}
+    tool = {"type": "function", "name": "private_ledger", "description": _SKILLS, "defer_loading": True}
+    body = {
+        "input": [
+            {"type": "tool_search_call", **pair, "arguments": arguments},
+            {
+                "type": "tool_search_output",
+                **pair,
+                "tools": [{"type": "namespace", "name": "private_namespace", "tools": [tool]}],
+            },
+        ]
+    }
+    rebuilt, _ = sanitize_body(body)
+    call, result = rebuilt["input"]
+    assert call["call_id"] == result["call_id"] != pair["call_id"]
+    assert is_synthetic_text(call["arguments"]["query"])
+    assert call["arguments"]["limit"] == 3
+    assert result["tools"][0]["tools"][0]["defer_loading"] is True
+    assert surviving_captured_strings(body, rebuilt) == []
+    assert sanitize_body(rebuilt)[0] == rebuilt
+    arguments["unreviewed"] = _HOME
+    with pytest.raises(UnsanitisableBodyError):
+        sanitize_body(body)
+
+
 def test_the_declaration_shapes_that_cause_the_declines_are_preserved_exactly() -> None:
     """``tool_search.execution`` and the real ``web_search`` fields are the evidence."""
 

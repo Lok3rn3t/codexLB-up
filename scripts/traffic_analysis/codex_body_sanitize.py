@@ -863,6 +863,7 @@ _TOOL: _Switch = _Switch(
                 "description": _Text(),
                 "parameters": _SCHEMA,
                 "strict": _Scalar(),
+                "defer_loading": _Scalar(),
             }
         ),
         "custom": _Obj(
@@ -870,6 +871,7 @@ _TOOL: _Switch = _Switch(
                 "type": _Enum(frozenset({"custom"})),
                 "name": _KnownLabel(CODEX_TOOL_NAMES),
                 "description": _Text(),
+                "defer_loading": _Scalar(),
                 "format": _Obj(
                     {
                         "type": _Enum(CUSTOM_TOOL_FORMAT_TYPES),
@@ -954,6 +956,16 @@ _INPUT_ITEM = _Switch(
                 "id": _Ident("at", strippable=True),
                 "tools": _Arr(_TOOL),
             }
+        ),
+        "tool_search_call": _tool_call(
+            "tool_search_call",
+            {
+                "execution": _Enum(TOOL_SEARCH_EXECUTIONS),
+                "arguments": _Obj({"query": _Text(), "limit": _Scalar()}),
+            },
+        ),
+        "tool_search_output": _tool_call(
+            "tool_search_output", {"execution": _Enum(TOOL_SEARCH_EXECUTIONS), "tools": _Arr(_TOOL)}
         ),
         "function_call": _tool_call("function_call", {"name": _KnownLabel(CODEX_TOOL_NAMES), "arguments": _Text()}),
         "function_call_output": _tool_call("function_call_output", {"output": _OUTPUT}),
