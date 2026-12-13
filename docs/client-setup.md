@@ -214,6 +214,12 @@ this value is configured; there is no environment variable for it.
 
 `auto` is the default and uses native WebSockets for native Codex headers or models that prefer them.
 
+If the [HTTP bridge refuses a retry](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/context.md#retry-refusals-in-native-codex-streams)
+during cooldown or after another turn has claimed recovery, respect the HTTP 503
+`Retry-After` delay in seconds. A stream that has already started signals
+`response.failed` with an SSE `retry` value in milliseconds. Check whether the
+original turn completed before resubmitting work with side effects.
+
 Note: Codex itself does not currently expose a stable documented
 `wire_api = "websocket"` or WebSocket-only provider mode.
 `supports_websockets = true` enables WebSocket attempts but does not disable

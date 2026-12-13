@@ -1402,6 +1402,7 @@ async def test_http_bridge_falls_back_on_replay_safe_cooldown_suppression(
             "upstream_request_timeout",
             "HTTP responses session bridge is cooling down after repeated upstream timeouts; retry shortly.",
         )
+        exc.local_pre_dispatch_refusal = True
         setattr(exc, http_bridge_streaming_module._HTTP_BRIDGE_PRE_SUBMIT_FAILURE_ATTR, True)
         setattr(exc, http_bridge_streaming_module._HTTP_BRIDGE_COOLDOWN_SUPPRESSION_ATTR, True)
         raise exc
@@ -1430,11 +1431,13 @@ async def test_http_bridge_untagged_cooldown_suppression_propagates(
     service = _bridge_service(monkeypatch, dashboard_transport="default")
 
     async def cooling_bridge(*_args: object, **_kwargs: object):
-        raise _proxy_error(
+        exc = _proxy_error(
             503,
             "upstream_request_timeout",
             "HTTP responses session bridge is cooling down after repeated upstream timeouts; retry shortly.",
         )
+        exc.local_pre_dispatch_refusal = True
+        raise exc
         yield ""
 
     async def fallback_must_not_run(*_args: object, **_kwargs: object):
@@ -1519,6 +1522,7 @@ async def test_http_bridge_marked_cooldown_suppression_still_falls_back(
             "upstream_request_timeout",
             "HTTP responses session bridge is cooling down after repeated upstream timeouts; retry shortly.",
         )
+        exc.local_pre_dispatch_refusal = True
         setattr(exc, http_bridge_streaming_module._HTTP_BRIDGE_PRE_SUBMIT_FAILURE_ATTR, True)
         setattr(exc, http_bridge_streaming_module._HTTP_BRIDGE_COOLDOWN_SUPPRESSION_ATTR, True)
         raise exc
