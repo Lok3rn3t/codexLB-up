@@ -1,0 +1,3 @@
+- [x] 1. Cover source selection, combined tier and status filters, pagination, aggregate costs, soft deletion and API permissions.
+- [x] 2. Verify source option queries against realistic SQLite and PostgreSQL fixtures and check migration upgrade, downgrade, replay and drift.
+- [x] 3. Update diagnostic guidance and stable context. Run focused regression and OpenSpec checks.

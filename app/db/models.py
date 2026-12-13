@@ -2952,6 +2952,13 @@ Index(
     sqlite_where=text("deleted_at IS NULL"),
 )
 Index(
+    "idx_logs_live_model_source",
+    RequestLog.model_source_id,
+    RequestLog.status,
+    postgresql_where=text("deleted_at IS NULL"),
+    sqlite_where=text("deleted_at IS NULL"),
+)
+Index(
     "idx_logs_live_model_effort",
     RequestLog.model,
     RequestLog.reasoning_effort,

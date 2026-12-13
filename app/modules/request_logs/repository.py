@@ -34,6 +34,7 @@ from app.db.models import (
     Account,
     AccountUsageRollupState,
     ApiKey,
+    ModelSource,
     RequestDemandQuarterRollup,
     RequestKind,
     RequestLog,
@@ -59,7 +60,7 @@ from app.modules.accounts.usage_time_rollup_read import (
     read_hourly_window,
     sum_demand_window,
 )
-from app.modules.request_logs.types import TierStatus
+from app.modules.request_logs.types import SUBSCRIPTION_POOL, TierStatus
 from app.modules.shared.usage import token_usage_coverage_columns
 
 
@@ -100,9 +101,9 @@ def _naive_utc(value: datetime) -> datetime:
 class _DemandCountParams:
     """Listing filters that map losslessly onto demand-rollup dimensions.
 
-    Built only when the listing carries no free-text search and no
-    error-code splits — the demand grain has no error_code dimension, and
-    search reaches related tables. Everything else (time bounds, accounts,
+    Raw counts are required for error code, tier comparison and source
+    filters, which have no demand dimensions. Free-text search also reaches
+    related tables. Everything else (time bounds, accounts,
     api keys, model/effort pairs, statuses, soft-delete exclusion) is a
     demand dimension, so the folded window can be counted from the rollup.
     """
@@ -1307,6 +1308,7 @@ class RequestLogsRepository:
         error_codes_excluding: list[str] | None = None,
         *,
         tier_status: TierStatus | None = None,
+        upstreams: list[str] | None = None,
         cache_mode: str = "since",
         timeframe: str | None = None,
         include_sensitive_metadata: bool = True,
@@ -1326,6 +1328,7 @@ class RequestLogsRepository:
             models=models,
             reasoning_efforts=reasoning_efforts,
             tier_status=tier_status,
+            upstreams=upstreams,
             include_success=include_success,
             include_cancelled=include_cancelled,
             include_error_other=include_error_other,
@@ -1353,8 +1356,14 @@ class RequestLogsRepository:
             return RequestLogsResult(logs=logs, total=total, aggregated_cost_usd=aggregated_cost_usd)
 
         demand_params: _DemandCountParams | None = None
-        # Demand rollups do not retain both requested and returned tiers.
-        if search is None and tier_status is None and not error_codes_in and not error_codes_excluding:
+        # Demand rollups omit model source IDs and the requested/returned tier pair.
+        if (
+            search is None
+            and tier_status is None
+            and not upstreams
+            and not error_codes_in
+            and not error_codes_excluding
+        ):
             demand_params = _DemandCountParams(
                 since=since,
                 until=until,
@@ -1383,6 +1392,7 @@ class RequestLogsRepository:
             tuple(models or ()),
             tuple(reasoning_efforts or ()),
             tier_status,
+            tuple(sorted(set(upstreams or ()))),
             include_success,
             include_cancelled,
             include_error_other,
@@ -1532,6 +1542,7 @@ class RequestLogsRepository:
         models: list[str] | None = None,
         reasoning_efforts: list[str] | None = None,
         tier_status: TierStatus | None = None,
+        upstreams: list[str] | None = None,
     ) -> tuple[list[str], list[tuple[str, str | None]], list[str], list[tuple[str, str | None]]]:
         filters = self._build_filters(
             since=since,
@@ -1542,6 +1553,7 @@ class RequestLogsRepository:
             models=models,
             reasoning_efforts=reasoning_efforts,
             tier_status=tier_status,
+            upstreams=upstreams,
             include_success=True,
             include_cancelled=True,
             include_error_other=True,
@@ -1558,6 +1570,7 @@ class RequestLogsRepository:
             models=models,
             reasoning_efforts=reasoning_efforts,
             tier_status=tier_status,
+            upstreams=upstreams,
             include_success=True,
             include_cancelled=True,
             include_error_other=True,
@@ -1567,7 +1580,7 @@ class RequestLogsRepository:
         )
 
         unfiltered = not any(
-            (since, until, account_ids, api_key_ids, model_options, models, reasoning_efforts, tier_status)
+            (since, until, account_ids, api_key_ids, model_options, models, reasoning_efforts, tier_status, upstreams)
         )
         if unfiltered:
             # PostgreSQL has no loose index scan: with no user filters each
@@ -1615,6 +1628,67 @@ class RequestLogsRepository:
         api_key_ids = [row[0] for row in api_key_rows.all() if row[0]]
         status_values = [(row[0], row[1]) for row in status_rows.all() if row[0]]
         return account_ids, model_options, api_key_ids, status_values
+
+    async def list_visible_upstreams(
+        self,
+        *,
+        since: datetime | None,
+        until: datetime | None,
+        account_ids: list[str] | None,
+        api_key_ids: list[str] | None,
+        model_options: list[tuple[str, str | None]] | None,
+        models: list[str] | None,
+        reasoning_efforts: list[str] | None,
+        tier_status: TierStatus | None,
+        include_success: bool,
+        include_cancelled: bool,
+        include_error_other: bool,
+        error_codes_in: list[str] | None,
+        error_codes_excluding: list[str] | None,
+    ) -> tuple[bool, list[str]]:
+        """Ignore the current upstream selection so more choices remain available."""
+        filters = self._build_filters(
+            since=since,
+            until=until,
+            account_ids=account_ids,
+            api_key_ids=api_key_ids,
+            model_options=model_options,
+            models=models,
+            reasoning_efforts=reasoning_efforts,
+            tier_status=tier_status,
+            include_success=include_success,
+            include_cancelled=include_cancelled,
+            include_error_other=include_error_other,
+            error_codes_in=error_codes_in,
+            error_codes_excluding=error_codes_excluding,
+            exclude_soft_deleted=True,
+        )
+        constrained = any(
+            (since, until, account_ids, api_key_ids, model_options, models, reasoning_efforts, tier_status)
+        )
+        all_statuses = include_success and include_cancelled and include_error_other
+        if not constrained and all_statuses and not error_codes_in and not error_codes_excluding:
+            sources = await self._distinct_skip_scan(RequestLog.model_source_id, filters.conditions)
+            # MIN skips NULLs. A single matching row establishes pool visibility.
+            pool = (
+                select(RequestLog.status)
+                .where(*filters.conditions, RequestLog.model_source_id.is_(None))
+                .order_by(RequestLog.status)
+                .limit(1)
+            )
+            return (await self._session.scalar(pool)) is not None, [item for item in sources if item]
+        values = (
+            await self._session.scalars(select(RequestLog.model_source_id).where(*filters.conditions).distinct())
+        ).all()
+        return None in values, [item for item in values if item]
+
+    async def source_labels(self, source_ids: list[str]) -> dict[str, tuple[str, str]]:
+        if not source_ids:
+            return {}
+        result = await self._session.execute(
+            select(ModelSource.id, ModelSource.name, ModelSource.kind).where(ModelSource.id.in_(source_ids))
+        )
+        return {source_id: (name, kind) for source_id, name, kind in result}
 
     async def _distinct_skip_scan(
         self,
@@ -1701,6 +1775,7 @@ class RequestLogsRepository:
         models: list[str] | None = None,
         reasoning_efforts: list[str] | None = None,
         tier_status: TierStatus | None = None,
+        upstreams: list[str] | None = None,
         include_success: bool = True,
         include_cancelled: bool = True,
         include_error_other: bool = True,
@@ -1724,6 +1799,14 @@ class RequestLogsRepository:
             conditions.append(RequestLog.account_id.in_(account_ids))
         if api_key_ids:
             conditions.append(RequestLog.api_key_id.in_(api_key_ids))
+        if upstreams:
+            alternatives: list[ColumnElement[bool]] = []
+            if SUBSCRIPTION_POOL in upstreams:
+                alternatives.append(RequestLog.model_source_id.is_(None))
+            source_ids = [item for item in upstreams if item != SUBSCRIPTION_POOL]
+            if source_ids:
+                alternatives.append(RequestLog.model_source_id.in_(source_ids))
+            conditions.append(or_(*alternatives))
         if tier_status is not None:
             requested = _normalized_service_tier(RequestLog.requested_service_tier)
             returned = _normalized_service_tier(RequestLog.actual_service_tier)

@@ -136,6 +136,59 @@ async def test_options_avoid_repeated_live_cohort_scans(
             {"model": "model-b", "reasoningEffort": "high"},
         ],
         "statuses": ["ok", "rate_limit"],
+        "upstreams": [{"id": "subscription_pool", "displayName": None, "modelSourceKind": None, "isDeleted": False}],
     }
     record_property("sqlite_vm_operations", operations)
     assert 0 < operations < 20_000, f"Unfiltered options executed {operations:,} SQLite VM operations"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("analyze", [False, True])
+async def test_source_probes_skip_deleted_pool_and_external_cohorts(db_setup: bool, analyze: bool) -> None:
+    """Measure the source facet separately, including the absence of live pool rows."""
+    from app.modules.request_logs.repository import RequestLogsRepository
+
+    async with SessionLocal() as session:
+        await session.execute(
+            text(
+                "WITH RECURSIVE nums(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM nums WHERE n < 20000) "
+                "INSERT INTO request_logs (request_id, requested_at, model, status, model_source_id, deleted_at) "
+                "SELECT 'facet-' || n, CURRENT_TIMESTAMP, 'model', 'success', "
+                "CASE WHEN n < 8000 THEN NULL WHEN n < 12000 THEN 'old' ELSE 'current' END, "
+                "CASE WHEN n < 12000 THEN CURRENT_TIMESTAMP END FROM nums"
+            )
+        )
+        if analyze:
+            await session.execute(text("ANALYZE request_logs"))
+        await session.commit()
+        operations = 0
+
+        def progress() -> int:
+            nonlocal operations
+            operations += 100
+            return 0
+
+        raw = await (await session.connection()).get_raw_connection()
+        driver = raw.driver_connection
+        assert driver is not None
+        await driver.set_progress_handler(progress, 100)
+        try:
+            pool, sources = await RequestLogsRepository(session).list_visible_upstreams(
+                since=None,
+                until=None,
+                account_ids=None,
+                api_key_ids=None,
+                model_options=None,
+                models=None,
+                reasoning_efforts=None,
+                tier_status=None,
+                include_success=True,
+                include_cancelled=True,
+                include_error_other=True,
+                error_codes_in=None,
+                error_codes_excluding=None,
+            )
+        finally:
+            await driver.set_progress_handler(None, 0)
+        assert not pool and sources == ["current"]
+        assert 0 < operations < 10_000, f"Source probes used {operations:,} VM instructions"

@@ -646,6 +646,7 @@ async def test_run_startup_migrations_drops_accounts_email_unique_with_non_casca
             assert "idx_logs_source_requested_at" in request_log_index_names
             assert "idx_logs_live_api_key" in request_log_index_names
             assert "idx_logs_live_model_effort" in request_log_index_names
+            assert "idx_logs_live_model_source" in request_log_index_names
             assert "idx_logs_live_status_error" in request_log_index_names
             warmup_table_exists = (
                 await session.execute(
@@ -3160,8 +3161,9 @@ async def test_request_logs_live_facet_index_migration_repairs_invalid_leftover_
             ).fetchall()
         }
 
-    assert validity == dict.fromkeys(_LIVE_FACET_INDEXES, True)
-    assert set(indexdefs) == _LIVE_FACET_INDEXES
+    indexes_at_head = _LIVE_FACET_INDEXES | {"idx_logs_live_model_source"}
+    assert validity == dict.fromkeys(indexes_at_head, True)
+    assert set(indexdefs) == indexes_at_head
     assert "(model, reasoning_effort)" in indexdefs[index_name]  # rebuilt, not the accepted decoy
     assert "(api_key_id)" in indexdefs[precreated_index_name]  # kept by IF NOT EXISTS
     assert all("WHERE (deleted_at IS NULL)" in indexdef for indexdef in indexdefs.values())
