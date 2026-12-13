@@ -114,3 +114,7 @@ shows the LB-to-provider transport. `codex_lb_http_bridge_routing_total` separat
 `codex_lb_http_bridge_connections_total{event="reuse"}` measures actual connection
 reuse; admission counts are not successful-connection counts. Existing TTFT and
 queue latency metrics should be compared alongside reuse when measuring benefits.
+
+## Tool discovery during recovery
+
+When a full conversation qualifies for safe recovery, the proxy keeps completed client tool searches and their returned function or custom tool definitions together. A missing result, an out-of-order call, a hosted tool or a private account reference blocks transfer. This preserves the tools a client discovered earlier in a long session. The [Responses contract](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/spec.md) describes the ownership and history checks.
