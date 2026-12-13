@@ -1984,7 +1984,7 @@ class _HTTPBridgeMixin(
         selection_affinity: _AffinityPolicy | None = None,
         dashboard_settings: DashboardSettings | None = None,
     ) -> None:
-        request_state.response_create_sent_at = None
+        request_state.reset_for_reattach()
         goal_restart = request_state.affinity_policy.abandon_unavailable_legacy_owner
         if selection_affinity is None and goal_restart:
             selection_affinity = request_state.affinity_policy

@@ -32,8 +32,9 @@ from app.modules.api_keys.service import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy._service.support import _call_with_supported_optional_kwargs, _request_log_client_fields
 from app.modules.proxy.helpers import _header_account_id, _normalize_error_code, _parse_openai_error
 from app.modules.proxy.request_policy import (
-    apply_prohibit_fast_mode,
+    apply_service_tier_policy,
     normalize_upstream_model_alias,
+    service_tier_policy_from_settings,
     validate_model_access,
 )
 
@@ -242,7 +243,7 @@ class _WarmupMixin:
         # warmup submission task inherits the dashboard breaker gate.
         bind_resilience_toggles(dashboard_settings)
         configured_model = dashboard_settings.warmup_model
-        prohibit_fast_mode = dashboard_settings.prohibit_fast_mode
+        tier_policy = service_tier_policy_from_settings(dashboard_settings)
         effective_model = api_key.enforced_model if api_key and api_key.enforced_model else configured_model
         validate_model_access(api_key, effective_model)
         filtered_headers = filter_inbound_headers(headers)
@@ -257,7 +258,7 @@ class _WarmupMixin:
                         api_key=api_key,
                         headers=filtered_headers,
                         warmup_model=effective_model,
-                        prohibit_fast_mode=prohibit_fast_mode,
+                        **tier_policy,
                     )
 
         submission_results = await asyncio.gather(*(_submit_account_warmup(account) for account in accounts_to_submit))
@@ -311,6 +312,7 @@ class _WarmupMixin:
         headers: Mapping[str, str],
         warmup_model: str,
         prohibit_fast_mode: bool,
+        prohibit_ultrafast_mode: bool = False,
     ) -> _WarmupSubmitResult:
         started_at = time.monotonic()
         useragent, useragent_group, conversation_id = _request_log_client_fields(headers)
@@ -353,9 +355,10 @@ class _WarmupMixin:
                 store=False,
             )
             normalize_upstream_model_alias(payload)
-            apply_prohibit_fast_mode(
+            apply_service_tier_policy(
                 payload,
                 prohibit_fast_mode=prohibit_fast_mode,
+                prohibit_ultrafast_mode=prohibit_ultrafast_mode,
                 request_id=request_id,
             )
             response = await _call_with_supported_optional_kwargs(

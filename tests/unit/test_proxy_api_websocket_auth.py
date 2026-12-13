@@ -394,8 +394,9 @@ async def test_stream_responses_prefers_forwarded_downstream_turn_state(monkeypa
     payload = ResponsesRequest.model_validate({"model": "gpt-5.4", "instructions": "hi", "input": "hi"})
     captured: dict[str, object] = {}
 
-    def fake_apply_api_key_enforcement(_payload, _api_key, *, prohibit_fast_mode=False):
+    def fake_apply_api_key_enforcement(_payload, _api_key, *, prohibit_fast_mode=False, prohibit_ultrafast_mode=False):
         assert prohibit_fast_mode is False
+        assert prohibit_ultrafast_mode is False
         return proxy_request_policy.ApiKeyEnforcementResult(False, None)
 
     def fake_validate_model_access(_api_key, _model):
@@ -540,7 +541,8 @@ async def test_stream_responses_preserves_forwarded_effective_service_tier(monke
 
 
 @pytest.mark.asyncio
-async def test_stream_responses_prohibits_forwarded_priority_service_tier_once(monkeypatch):
+@pytest.mark.parametrize("tier", ["priority", "ultrafast"])
+async def test_stream_responses_prohibits_forwarded_service_tier_once(monkeypatch, tier: str):
     request = Request(
         {
             "type": "http",
@@ -554,7 +556,7 @@ async def test_stream_responses_prohibits_forwarded_priority_service_tier_once(m
         model="gpt-5.6-sol",
         instructions="hi",
         input="hi",
-        service_tier="priority",
+        service_tier=tier,
     )
     observed: dict[str, object] = {}
     enforcement_prohibit_values: list[bool] = []
@@ -608,7 +610,8 @@ async def test_stream_responses_prohibits_forwarded_priority_service_tier_once(m
         skip_limit_enforcement=True,
         include_rate_limit_headers=False,
         forwarded_request=True,
-        prohibit_fast_mode=True,
+        prohibit_fast_mode=tier == "priority",
+        prohibit_ultrafast_mode=tier == "ultrafast",
     )
 
     assert response.status_code == 200
@@ -636,8 +639,9 @@ async def test_stream_responses_does_not_release_forwarded_reservation_on_intern
         model="gpt-5.4",
     )
 
-    def fake_apply_api_key_enforcement(_payload, _api_key, *, prohibit_fast_mode=False):
+    def fake_apply_api_key_enforcement(_payload, _api_key, *, prohibit_fast_mode=False, prohibit_ultrafast_mode=False):
         assert prohibit_fast_mode is False
+        assert prohibit_ultrafast_mode is False
         return proxy_request_policy.ApiKeyEnforcementResult(False, None)
 
     def fake_validate_model_access(_api_key, _model):

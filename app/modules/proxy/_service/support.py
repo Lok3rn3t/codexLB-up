@@ -1258,6 +1258,7 @@ class _WebSocketRequestState:
     account_response_create_lease: AccountLease | None = None
     account_response_create_release: Callable[[AccountLease | None], Coroutine[Any, Any, None]] | None = None
     websocket_stream_lease: AccountLease | None = None
+    catalog_omission_quota_admission: CatalogOmissionQuotaAdmission | None = None
     affinity_policy: _AffinityPolicy = field(default_factory=_AffinityPolicy)
     affinity_observation: AffinityObservation | None = None
     thread_affinity_last_touch_at: float = field(default_factory=time.monotonic)
@@ -1324,6 +1325,13 @@ class _WebSocketRequestState:
     account_capacity_wait_retry_after_seconds: float | None = None
     capacity_startup_wait_event: asyncio.Event | None = None
     capacity_startup_ready_event: asyncio.Event | None = None
+
+    def reset_for_reattach(self) -> None:
+        """Keep request intent, but discard observations from the retired transport."""
+        self.response_create_sent_at = None
+        if self.actual_service_tier is not None:
+            self.actual_service_tier = None
+            self.service_tier = self.requested_service_tier
 
 
 @dataclass(frozen=True, slots=True)
@@ -1489,13 +1497,28 @@ def _http_bridge_session_supports_service_tier(
     request_model: str | None,
     request_service_tier: str | None,
 ) -> bool:
+    return _account_supports_service_tier(
+        session.account,
+        request_model=request_model,
+        request_service_tier=request_service_tier,
+        catalog_omission_quota_admission=session.catalog_omission_quota_admission,
+    )
+
+
+def _account_supports_service_tier(
+    account: Account,
+    *,
+    request_model: str | None,
+    request_service_tier: str | None,
+    catalog_omission_quota_admission: CatalogOmissionQuotaAdmission | None,
+) -> bool:
     if request_model is None:
         return True
 
     registry = get_model_registry()
     # Mirror select_account: only apply model-account filtering when the model has
     # registry plan-presence. An operator-mapped but unadvertised slug yields an
-    # authoritative-empty account catalog, which must not deny bridge session reuse.
+    # authoritative-empty account catalog, which must not deny socket reuse.
     # Explicitly suppressed catalog slugs must, however, not allow reuse because
     # they intentionally block account selection even when the catalog is empty.
     plan_types_for_model = getattr(registry, "plan_types_for_model", None)
@@ -1511,27 +1534,24 @@ def _http_bridge_session_supports_service_tier(
     get_snapshot = getattr(registry, "get_snapshot", None)
     if callable(get_snapshot):
         snapshot = get_snapshot()
-        current_account_plan_is_authoritative = snapshot is not None and session.account.id in snapshot.account_plans
+        current_account_plan_is_authoritative = snapshot is not None and account.id in snapshot.account_plans
         account_indexes_cover_owner = current_account_plan_is_authoritative
         if current_account_plan_is_authoritative:
-            current_account_plan = snapshot.account_plans[session.account.id]
+            current_account_plan = snapshot.account_plans[account.id]
     account_ids_for_model = getattr(registry, "account_ids_for_model", None)
     model_account_ids = (
         account_ids_for_model(request_model)
         if callable(account_ids_for_model) and account_indexes_cover_owner
         else None
     )
-    model_catalog_omits_account = model_account_ids is not None and session.account.id not in model_account_ids
-    quota_admission_matches = (
-        session.catalog_omission_quota_admission is not None
-        and session.catalog_omission_quota_admission.matches(
-            requested_model=request_model,
-            service_tier=request_service_tier,
-        )
+    model_catalog_omits_account = model_account_ids is not None and account.id not in model_account_ids
+    quota_admission_matches = catalog_omission_quota_admission is not None and catalog_omission_quota_admission.matches(
+        requested_model=request_model,
+        service_tier=request_service_tier,
     )
     if model_catalog_omits_account and not quota_admission_matches:
         return False
-    # Keep bridge reuse aligned with account selection: clients commonly send
+    # Keep socket reuse aligned with account selection: clients commonly send
     # these omit-equivalent values explicitly, but neither selects a specific
     # service tier.
     normalized_service_tier = request_service_tier.strip().lower() if request_service_tier is not None else None
@@ -1544,18 +1564,18 @@ def _http_bridge_session_supports_service_tier(
             else None
         )
         if allowed_account_ids is not None and not model_catalog_omits_account:
-            return session.account.id in allowed_account_ids
+            return account.id in allowed_account_ids
 
         allowed_plans = registry.plan_types_for_model_service_tier(request_model, request_service_tier)
     if allowed_plans is None:
         return True
     if current_account_plan_is_authoritative:
         account_plan = current_account_plan
-    elif session.catalog_omission_quota_admission is not None:
+    elif catalog_omission_quota_admission is not None:
         # Quota admission proves model support, not the owner's current plan eligibility.
         return False
     else:
-        account_plan = session.account.plan_type
+        account_plan = account.plan_type
     return account_plan_matches_allowed(account_plan, allowed_plans)
 
 
@@ -1586,6 +1606,7 @@ class _WebSocketContinuityAnchor:
 @dataclass(slots=True)
 class _WebSocketUpstreamControl:
     connection_id: str = field(default_factory=lambda: uuid4().hex)
+    catalog_omission_quota_admission: CatalogOmissionQuotaAdmission | None = None
     completed_response_delivered: bool = False
     reconnect_requested: bool = False
     retire_after_drain: bool = False

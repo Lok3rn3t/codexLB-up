@@ -18389,7 +18389,11 @@ async def test_owner_forward_delivers_thread_selection_key_to_owner_route(
 
     monkeypatch.setattr(proxy_api, "_stream_responses", fake_stream_responses)
     monkeypatch.setattr(proxy_api, "_validate_internal_bridge_api_key", AsyncMock(return_value=(None, None)))
-    monkeypatch.setattr(proxy_api, "_prohibit_fast_mode_enabled", AsyncMock(return_value=False))
+    monkeypatch.setattr(
+        proxy_api,
+        "_get_service_tier_policy",
+        AsyncMock(return_value={"prohibit_fast_mode": False, "prohibit_ultrafast_mode": False}),
+    )
     monkeypatch.setattr(
         proxy_api,
         "get_settings",

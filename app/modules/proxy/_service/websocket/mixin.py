@@ -341,6 +341,7 @@ from app.modules.proxy._service.support import (
     _UPSTREAM_WEBSOCKET_PAYLOAD_TOO_LARGE_MESSAGE,
     _WEBSOCKET_FULL_REPLAY_WAIT_POLL_SECONDS,  # noqa: F401
     _account_capacity_wait_payload,
+    _account_supports_service_tier,
     _clear_websocket_precreated_replay_fallback,
     _clear_websocket_request_error_overrides,
     _DownstreamWebSocketActivity,
@@ -502,7 +503,11 @@ from app.modules.proxy.http_bridge_forwarding import (
 from app.modules.proxy.http_bridge_forwarding import (
     OwnerForwardRelayFailure as OwnerForwardRelayFailure,
 )
-from app.modules.proxy.load_balancer import AccountLease, effective_account_concurrency_caps
+from app.modules.proxy.load_balancer import (
+    AccountLease,
+    _effective_model_service_tier,
+    effective_account_concurrency_caps,
+)
 from app.modules.proxy.request_policy import (
     apply_api_key_enforcement,
     apply_enforced_service_tier_model_fallback,
@@ -512,6 +517,7 @@ from app.modules.proxy.request_policy import (
     openai_invalid_payload_error,
     openai_validation_error,
     responses_source_route_excluded,
+    service_tier_policy_from_settings,
     validate_model_access,
     validate_top_level_compaction_trigger_input_shape,
 )
@@ -582,6 +588,31 @@ def _log_websocket_persist_conflict(context: str, exc: RefreshError, account_id:
             exc.code,
             account_id,
         )
+
+
+def _websocket_service_tier_requires_reselection(
+    request_state: _WebSocketRequestState,
+    account: Account,
+    upstream_control: _WebSocketUpstreamControl,
+) -> bool:
+    tier = _effective_model_service_tier(request_state.requested_service_tier)
+    if (
+        tier is None
+        or request_state.hard_continuity_anchor
+        or request_state.preferred_account_id is not None
+        or request_state.affinity_policy.require_unambiguous_account
+    ):
+        return False
+    if _account_supports_service_tier(
+        account,
+        request_model=request_state.model,
+        request_service_tier=tier,
+        catalog_omission_quota_admission=upstream_control.catalog_omission_quota_admission,
+    ):
+        return False
+    # Only a self-contained frame can leave this socket. Normal selection
+    # still resolves sticky ownership and quota admission for the new request.
+    return _websocket_accepted_replay_can_switch_account(request_state)
 
 
 async def _reject_websocket_owner_switch_blocked(
@@ -1511,7 +1542,7 @@ class _WebSocketMixin:
         prefer_earlier_reset = settings.prefer_earlier_reset_accounts
         sticky_threads_enabled = settings.sticky_threads_enabled
         openai_cache_affinity_max_age_seconds = settings.openai_cache_affinity_max_age_seconds
-        prohibit_fast_mode = bool(getattr(settings, "prohibit_fast_mode", False))
+        tier_policy = service_tier_policy_from_settings(settings)
         routing_strategy = _facade()._routing_strategy(settings)
         pending_requests: deque[_WebSocketRequestState] = deque()
         pending_lock = anyio.Lock()
@@ -1677,7 +1708,7 @@ class _WebSocketMixin:
                     # This state now belongs to a fresh transport attempt. The
                     # next reader may classify a close as post-send replayable
                     # only after this attempt reaches its own send boundary.
-                    request_state.response_create_sent_at = None
+                    request_state.reset_for_reattach()
                     request_state.request_stage = "reattach"
                     request_affinity = request_state.affinity_policy
                     text_data = request_state.request_text
@@ -1852,7 +1883,7 @@ class _WebSocketMixin:
                                     openai_cache_affinity=openai_cache_affinity,
                                     sticky_threads_enabled=sticky_threads_enabled,
                                     openai_cache_affinity_max_age_seconds=openai_cache_affinity_max_age_seconds,
-                                    prohibit_fast_mode=prohibit_fast_mode,
+                                    **tier_policy,
                                     api_key=api_key,
                                     continuity_state=continuity_state,
                                     upstream_connection_id=upstream_control.connection_id
@@ -1896,7 +1927,7 @@ class _WebSocketMixin:
                                         openai_cache_affinity=openai_cache_affinity,
                                         sticky_threads_enabled=sticky_threads_enabled,
                                         openai_cache_affinity_max_age_seconds=openai_cache_affinity_max_age_seconds,
-                                        prohibit_fast_mode=prohibit_fast_mode,
+                                        **tier_policy,
                                         api_key=api_key,
                                         continuity_state=continuity_state,
                                         upstream_connection_id=upstream_control.connection_id
@@ -2258,19 +2289,27 @@ class _WebSocketMixin:
                     request_state is not None
                     and upstream is not None
                     and account is not None
-                    and request_state.affinity_policy.abandon_unavailable_legacy_owner
+                    and (
+                        request_state.affinity_policy.abandon_unavailable_legacy_owner
+                        or (
+                            upstream_control is not None
+                            and _websocket_service_tier_requires_reselection(request_state, account, upstream_control)
+                        )
+                    )
                 ):
-                    # Reusing the existing socket would bypass sticky
-                    # selection, so the unavailable raw owner would never be
-                    # compared, tombstoned, or replaced. A restart is movable
-                    # only before dispatch and cannot retire a socket that
-                    # still owns another response.
+                    # Socket reuse bypasses selection. Re-enter it for a goal
+                    # restart or an unsupported tier without disrupting siblings.
                     async with pending_lock:
-                        restart_switch_blocked = _websocket_owner_switch_has_other_pending_requests(
+                        switch_blocked = _websocket_owner_switch_has_other_pending_requests(
                             request_state,
                             pending_requests,
                         )
-                    if restart_switch_blocked:
+                    if switch_blocked:
+                        reason = (
+                            "Goal restart"
+                            if request_state.affinity_policy.abandon_unavailable_legacy_owner
+                            else "Service tier change"
+                        )
                         await _reject_websocket_owner_switch_blocked(
                             proxy,
                             websocket,
@@ -2282,7 +2321,7 @@ class _WebSocketMixin:
                             downstream_activity=downstream_activity,
                             error_code="stream_incomplete",
                             error_message=(
-                                "Goal restart cannot switch accounts while another response is still streaming; "
+                                f"{reason} cannot switch accounts while another response is still streaming; "
                                 "retry after the terminal frame."
                             ),
                         )
@@ -2679,7 +2718,9 @@ class _WebSocketMixin:
                     upstream_account_id = account.id
                     upstream_requires_security_work_authorized = request_state.require_security_work_authorized
                     upstream_turn_state = _facade()._upstream_turn_state_from_socket(upstream) or upstream_turn_state
-                    upstream_control = _WebSocketUpstreamControl()
+                    upstream_control = _WebSocketUpstreamControl(
+                        catalog_omission_quota_admission=request_state.catalog_omission_quota_admission,
+                    )
                     upstream_reader = scheduler_for(proxy).create_task(
                         proxy._relay_upstream_websocket_messages(
                             websocket,
@@ -3202,6 +3243,7 @@ class _WebSocketMixin:
         openai_cache_affinity_max_age_seconds: int,
         api_key: ApiKeyData | None,
         prohibit_fast_mode: bool = False,
+        prohibit_ultrafast_mode: bool = False,
         continuity_state: "_WebSocketContinuityState | None" = None,
         upstream_connection_id: str | None = None,
         useragent: str | None = None,
@@ -3243,6 +3285,7 @@ class _WebSocketMixin:
             responses_payload,
             refreshed_api_key,
             prohibit_fast_mode=prohibit_fast_mode,
+            prohibit_ultrafast_mode=prohibit_ultrafast_mode,
         ).service_tier_was_enforced
         if prohibit_fast_mode and model_alias_requests_fast_mode(raw_source_model):
             raw_source_model = responses_payload.model
@@ -4131,6 +4174,7 @@ class _WebSocketMixin:
             return None
         if account:
             request_state.websocket_stream_lease = selection.lease
+            request_state.catalog_omission_quota_admission = selection.catalog_omission_quota_admission
             return account
         durable_capability_pool_missing = bool(
             require_security_work_authorized

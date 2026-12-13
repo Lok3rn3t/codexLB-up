@@ -1765,8 +1765,10 @@ async def test_cancelled_buffered_stream_logs_disconnect(async_client, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_source_chat_completion_prohibits_explicit_priority_service_tier(
+@pytest.mark.parametrize("tier", ["priority", "ultrafast"])
+async def test_source_chat_completion_prohibits_explicit_service_tier(
     monkeypatch: pytest.MonkeyPatch,
+    tier: str,
 ) -> None:
     from starlette.requests import Request
 
@@ -1819,7 +1821,7 @@ async def test_source_chat_completion_prohibits_explicit_priority_service_tier(
         {
             "model": "source-model",
             "messages": [{"role": "user", "content": "hello"}],
-            "service_tier": "priority",
+            "service_tier": tier,
             "stream": False,
         }
     )
@@ -1832,7 +1834,8 @@ async def test_source_chat_completion_prohibits_explicit_priority_service_tier(
         api_key=None,
         reservation=None,
         rate_limit_headers={},
-        prohibit_fast_mode=True,
+        prohibit_fast_mode=tier == "priority",
+        prohibit_ultrafast_mode=tier == "ultrafast",
     )
 
     assert response.status_code == 200

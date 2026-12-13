@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict
 
 from pydantic import ValidationError
 
@@ -250,6 +250,19 @@ def normalize_source_reasoning_aliases(payload: dict[str, JsonValue]) -> None:
         payload["thinking"] = preserved_thinking
 
 
+class ServiceTierPolicy(TypedDict):
+    prohibit_fast_mode: bool
+    prohibit_ultrafast_mode: bool
+
+
+def service_tier_policy_from_settings(settings: object) -> ServiceTierPolicy:
+    """Read both controls from the same dashboard snapshot."""
+    return ServiceTierPolicy(
+        prohibit_fast_mode=bool(getattr(settings, "prohibit_fast_mode", False)),
+        prohibit_ultrafast_mode=bool(getattr(settings, "prohibit_ultrafast_mode", False)),
+    )
+
+
 class ApiKeyEnforcementResult(NamedTuple):
     """What :func:`apply_api_key_enforcement` observed while mutating the payload.
 
@@ -270,6 +283,7 @@ def apply_api_key_enforcement(
     *,
     registry: ModelRegistry | None = None,
     prohibit_fast_mode: bool = False,
+    prohibit_ultrafast_mode: bool = False,
 ) -> ApiKeyEnforcementResult:
     """Apply API-key policy and report whether it supplied the service tier.
 
@@ -286,7 +300,9 @@ def apply_api_key_enforcement(
     if api_key is None:
         _materialize_provider_reasoning_effort(payload, provider_reasoning_effort)
         pre_normalization_effort = normalize_unsupported_reasoning_effort(payload, registry=registry)
-        apply_prohibit_fast_mode(payload, prohibit_fast_mode=prohibit_fast_mode)
+        apply_service_tier_policy(
+            payload, prohibit_fast_mode=prohibit_fast_mode, prohibit_ultrafast_mode=prohibit_ultrafast_mode
+        )
         return ApiKeyEnforcementResult(False, pre_normalization_effort)
 
     if api_key.enforced_model:
@@ -372,26 +388,34 @@ def apply_api_key_enforcement(
                 api_key.enforced_service_tier,
                 effective_service_tier,
             )
-    apply_prohibit_fast_mode(payload, prohibit_fast_mode=prohibit_fast_mode)
+    apply_service_tier_policy(
+        payload, prohibit_fast_mode=prohibit_fast_mode, prohibit_ultrafast_mode=prohibit_ultrafast_mode
+    )
     return ApiKeyEnforcementResult(service_tier_was_enforced, pre_normalization_effort)
 
 
-def apply_prohibit_fast_mode(
+def apply_service_tier_policy(
     payload: ResponsesRequest | ResponsesCompactRequest | dict[str, JsonValue],
     *,
     prohibit_fast_mode: bool,
+    prohibit_ultrafast_mode: bool,
     request_id: str | None = None,
 ) -> bool:
-    """Remove a resolved priority tier when the global policy prohibits it."""
+    """Omit only tiers blocked by the operator, after all tier overrides."""
+    if not (prohibit_fast_mode or prohibit_ultrafast_mode):
+        return False
     raw_service_tier = payload.get("service_tier") if isinstance(payload, dict) else payload.service_tier
-    service_tier = raw_service_tier if isinstance(raw_service_tier, str) else None
-    if not prohibit_fast_mode or service_tier is None or canonical_service_tier_value(service_tier) != "priority":
+    if not isinstance(raw_service_tier, str):
+        return False
+    tier = canonical_service_tier_value(raw_service_tier)
+    if not ((tier == "priority" and prohibit_fast_mode) or (tier == "ultrafast" and prohibit_ultrafast_mode)):
         return False
 
     logger.info(
-        "fast_mode_service_tier_prohibited request_id=%s stripped_service_tier=%s",
+        "%s_mode_service_tier_prohibited request_id=%s stripped_service_tier=%s",
+        "fast" if tier == "priority" else "ultrafast",
         request_id or get_request_id(),
-        service_tier,
+        raw_service_tier,
     )
     if isinstance(payload, dict):
         payload.pop("service_tier", None)

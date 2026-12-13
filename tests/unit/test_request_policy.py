@@ -121,7 +121,8 @@ def test_fast_mode_prohibition_strips_explicit_priority_service_tier(
     assert "stripped_service_tier=priority" in caplog.text
 
 
-def test_fast_mode_prohibition_overrides_api_key_enforced_priority() -> None:
+@pytest.mark.parametrize("tier", ["priority", "ultrafast"])
+def test_service_tier_prohibition_overrides_api_key_enforcement(tier: str) -> None:
     request = ResponsesRequest.model_validate(
         {
             "model": "gpt-5.6-sol",
@@ -133,15 +134,17 @@ def test_fast_mode_prohibition_overrides_api_key_enforced_priority() -> None:
     api_key = cast(
         ApiKeyData,
         SimpleNamespace(
-            id="key-enforced-priority",
+            id="key-enforced-tier",
             enforced_model=None,
             enforced_reasoning_effort=None,
-            enforced_service_tier="priority",
+            enforced_service_tier=tier,
             allowed_reasoning_efforts=None,
         ),
     )
 
-    result = apply_api_key_enforcement(request, api_key, prohibit_fast_mode=True)
+    result = apply_api_key_enforcement(
+        request, api_key, prohibit_fast_mode=tier == "priority", prohibit_ultrafast_mode=tier == "ultrafast"
+    )
 
     assert result.service_tier_was_enforced is False
     assert request.service_tier is None

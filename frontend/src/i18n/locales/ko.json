@@ -1569,6 +1569,8 @@
   "settings.routing.additionalQuota.title": "Additional quota routing policies",
   "settings.routing.description": "요청이 Accounts 사이에 분배되는 방식을 제어합니다.",
   "settings.routing.fastMode.ariaLabel": "Fast Mode 금지",
+  "settings.routing.ultrafastMode.label": "Prohibit Ultrafast",
+  "settings.routing.ultrafastMode.description": "Remove Ultrafast from requests, including API key overrides. Fast is controlled separately.",
   "settings.routing.fastMode.description": "적합한 Codex Fast Mode model alias를 priority tier 없이 OpenAI로 보냅니다.",
   "settings.routing.fastMode.label": "Fast Mode 금지",
   "settings.routing.httpDownstream.description": "브라우저와 SSE caller가 persistent upstream session을 사용하는 방식을 선택합니다.",

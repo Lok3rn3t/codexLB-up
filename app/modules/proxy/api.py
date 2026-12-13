@@ -299,10 +299,11 @@ from app.modules.proxy.images_observability import (
     record_images_route_observability,
 )
 from app.modules.proxy.request_policy import (
+    ServiceTierPolicy,
     apply_api_key_enforcement,
     apply_api_key_enforcement_to_chat_payload,
     apply_enforced_service_tier_model_fallback,
-    apply_prohibit_fast_mode,
+    apply_service_tier_policy,
     enforce_strict_function_tools_format,
     enforce_strict_text_format,
     model_alias_requests_fast_mode,
@@ -315,6 +316,7 @@ from app.modules.proxy.request_policy import (
     responses_source_route_excluded,
     restore_source_reasoning_effort,
     sanitize_source_chat_payload,
+    service_tier_policy_from_settings,
     strip_terminal_compaction_trigger_input,
     validate_model_access,
     validate_top_level_compaction_trigger_input_shape,
@@ -1180,11 +1182,11 @@ async def responses(
     backend_non_streaming_requested = responses_payload.stream is False
     raw_source_model = _effective_optional_model_for_api_key(api_key, responses_payload.model)
     (
-        prohibit_fast_mode,
+        tier_policy,
         service_tier_was_enforced,
         pre_normalization_effort,
-    ) = await _apply_api_key_enforcement_with_fast_mode_policy(responses_payload, api_key)
-    if prohibit_fast_mode and _is_fast_mode_model_alias(raw_source_model):
+    ) = await _apply_api_key_enforcement_with_tier_policy(responses_payload, api_key)
+    if tier_policy["prohibit_fast_mode"] and _is_fast_mode_model_alias(raw_source_model):
         raw_source_model = responses_payload.model
     validate_model_access(api_key, responses_payload.model)
     try:
@@ -1261,7 +1263,7 @@ async def responses(
             openai_cache_affinity=True,
             prefer_http_bridge=True,
             api_key_policy_already_applied=True,
-            prohibit_fast_mode=prohibit_fast_mode,
+            **tier_policy,
             # The Codex CLI consumes codex.* vendor events and the upstream's
             # native event ordering, while OpenAI SDK clients pointed at this
             # compatibility route need the same SSE contract enforcement as /v1.
@@ -1279,7 +1281,7 @@ async def responses(
             prefer_http_bridge=False,
             api_key_policy_already_applied=True,
             preserve_upstream_stream_mode=True,
-            prohibit_fast_mode=prohibit_fast_mode,
+            **tier_policy,
         )
     return _mark_subscription_prompt_cache_fallback(response, responses_payload)
 
@@ -1385,11 +1387,11 @@ async def v1_responses(
         return _logged_error_json_response(request, 400, error)
     raw_source_model = _effective_optional_model_for_api_key(api_key, responses_payload.model)
     (
-        prohibit_fast_mode,
+        tier_policy,
         service_tier_was_enforced,
         pre_normalization_effort,
-    ) = await _apply_api_key_enforcement_with_fast_mode_policy(responses_payload, api_key)
-    if prohibit_fast_mode and _is_fast_mode_model_alias(raw_source_model):
+    ) = await _apply_api_key_enforcement_with_tier_policy(responses_payload, api_key)
+    if tier_policy["prohibit_fast_mode"] and _is_fast_mode_model_alias(raw_source_model):
         raw_source_model = responses_payload.model
     validate_model_access(api_key, responses_payload.model)
     try:
@@ -1465,7 +1467,7 @@ async def v1_responses(
             openai_cache_affinity=True,
             prefer_http_bridge=True,
             api_key_policy_already_applied=True,
-            prohibit_fast_mode=prohibit_fast_mode,
+            **tier_policy,
         )
     else:
         response = await _collect_responses(
@@ -1477,7 +1479,7 @@ async def v1_responses(
             openai_cache_affinity=True,
             prefer_http_bridge=True,
             api_key_policy_already_applied=True,
-            prohibit_fast_mode=prohibit_fast_mode,
+            **tier_policy,
         )
     return _mark_subscription_prompt_cache_fallback(response, responses_payload)
 
@@ -1563,7 +1565,7 @@ async def internal_bridge_responses(
         # before the origin ever sees the stream. Forward verbatim and let
         # the origin run its own normalization.
         enforce_openai_sdk_contract=False,
-        prohibit_fast_mode=await _prohibit_fast_mode_enabled(),
+        **await _get_service_tier_policy(),
     )
 
 
@@ -2244,26 +2246,21 @@ async def _hide_upstream_quota_for_api_key_clients(api_key: ApiKeyData | None) -
     return bool(getattr(settings, "hide_upstream_quota_from_api_keys", False))
 
 
-async def _apply_api_key_enforcement_with_fast_mode_policy(
+async def _apply_api_key_enforcement_with_tier_policy(
     payload: ResponsesRequest | ResponsesCompactRequest,
     api_key: ApiKeyData | None,
-) -> tuple[bool, bool, str | None]:
-    prohibit_fast_mode = await _prohibit_fast_mode_enabled()
-    enforcement = apply_api_key_enforcement(
-        payload,
-        api_key,
-        prohibit_fast_mode=prohibit_fast_mode,
-    )
+) -> tuple[ServiceTierPolicy, bool, str | None]:
+    tier_policy = await _get_service_tier_policy()
+    enforcement = apply_api_key_enforcement(payload, api_key, **tier_policy)
     return (
-        prohibit_fast_mode,
+        tier_policy,
         enforcement.service_tier_was_enforced,
         enforcement.pre_normalization_reasoning_effort,
     )
 
 
-async def _prohibit_fast_mode_enabled() -> bool:
-    settings = await get_settings_cache().get()
-    return bool(getattr(settings, "prohibit_fast_mode", False))
+async def _get_service_tier_policy() -> ServiceTierPolicy:
+    return service_tier_policy_from_settings(await get_settings_cache().get())
 
 
 def _is_fast_mode_model_alias(model: str | None) -> bool:
@@ -4474,10 +4471,10 @@ async def v1_chat_completions(
     # here is only ever forwarded to a subscription. This endpoint does
     # source-route, but that branch forwards the untouched original chat
     # payload, so there is nothing for a restore to undo.
-    prohibit_fast_mode, service_tier_was_enforced, _ = await _apply_api_key_enforcement_with_fast_mode_policy(
+    tier_policy, service_tier_was_enforced, _ = await _apply_api_key_enforcement_with_tier_policy(
         responses_payload, api_key
     )
-    if prohibit_fast_mode and _is_fast_mode_model_alias(effective_model):
+    if tier_policy["prohibit_fast_mode"] and _is_fast_mode_model_alias(effective_model):
         effective_model = responses_payload.model
     validate_model_access(api_key, responses_payload.model)
     source_route_attempted = not responses_shaped_payload and payload.messages is not None
@@ -4544,7 +4541,7 @@ async def v1_chat_completions(
             ),
             reservation=reservation,
             rate_limit_headers=rate_limit_headers,
-            prohibit_fast_mode=prohibit_fast_mode,
+            **tier_policy,
         )
     responses_payload.stream = True
     if bridge_active:
@@ -5555,6 +5552,7 @@ async def _source_chat_completion_response(
     reservation: ApiKeyUsageReservationData | None,
     rate_limit_headers: Mapping[str, str],
     prohibit_fast_mode: bool = False,
+    prohibit_ultrafast_mode: bool = False,
 ) -> Response:
     source_payload = payload.model_dump(mode="json", exclude_none=True)
     source_payload["model"] = model
@@ -5565,7 +5563,9 @@ async def _source_chat_completion_response(
         allowed_reasoning_effort=allowed_reasoning_effort,
         materialize_allowed_reasoning_effort=allowed_reasoning_effort is not None,
     )
-    apply_prohibit_fast_mode(source_payload, prohibit_fast_mode=prohibit_fast_mode)
+    apply_service_tier_policy(
+        source_payload, prohibit_fast_mode=prohibit_fast_mode, prohibit_ultrafast_mode=prohibit_ultrafast_mode
+    )
     sanitize_source_chat_payload(
         source_payload,
         allow_reasoning=source_model_supports_reasoning(source, model),
@@ -6330,6 +6330,7 @@ async def _stream_responses(
     native_codex_heartbeat: bool = False,
     api_key_policy_already_applied: bool = False,
     prohibit_fast_mode: bool = False,
+    prohibit_ultrafast_mode: bool = False,
 ) -> Response:
     # Owner-forwarded payloads have already passed API-key enforcement,
     # account-catalog fallback, reservation, and signing on the origin
@@ -6345,6 +6346,7 @@ async def _stream_responses(
             # A forwarded payload carries the origin's signed effective tier.
             # Restore that tier below, then apply the global policy once.
             prohibit_fast_mode=prohibit_fast_mode and not forwarded_request,
+            prohibit_ultrafast_mode=prohibit_ultrafast_mode and not forwarded_request,
         ).service_tier_was_enforced
     if forwarded_request:
         payload.service_tier = forwarded_effective_service_tier
@@ -6353,7 +6355,9 @@ async def _stream_responses(
             payload,
             service_tier_was_enforced=service_tier_was_enforced,
         )
-    apply_prohibit_fast_mode(payload, prohibit_fast_mode=prohibit_fast_mode)
+    apply_service_tier_policy(
+        payload, prohibit_fast_mode=prohibit_fast_mode, prohibit_ultrafast_mode=prohibit_ultrafast_mode
+    )
     validate_model_access(api_key, payload.model)
     compact_payload: ResponsesCompactRequest | None = None
     if codex_session_affinity:
@@ -6798,6 +6802,7 @@ async def _collect_responses(
     api_key_policy_already_applied: bool = False,
     preserve_upstream_stream_mode: bool = False,
     prohibit_fast_mode: bool = False,
+    prohibit_ultrafast_mode: bool = False,
 ) -> Response:
     service_tier_was_enforced = False
     if not api_key_policy_already_applied:
@@ -6807,6 +6812,7 @@ async def _collect_responses(
             payload,
             api_key,
             prohibit_fast_mode=prohibit_fast_mode,
+            prohibit_ultrafast_mode=prohibit_ultrafast_mode,
         ).service_tier_was_enforced
     apply_enforced_service_tier_model_fallback(
         payload,
@@ -6983,7 +6989,7 @@ async def responses_compact(
         api_key,
         codex_session_affinity=True,
         openai_cache_affinity=True,
-        prohibit_fast_mode=await _prohibit_fast_mode_enabled(),
+        **await _get_service_tier_policy(),
     )
 
 
@@ -7015,7 +7021,7 @@ async def v1_responses_compact(
         api_key,
         codex_session_affinity=False,
         openai_cache_affinity=True,
-        prohibit_fast_mode=await _prohibit_fast_mode_enabled(),
+        **await _get_service_tier_policy(),
     )
 
 
@@ -7027,6 +7033,7 @@ async def _compact_responses(
     codex_session_affinity: bool = False,
     openai_cache_affinity: bool = False,
     prohibit_fast_mode: bool = False,
+    prohibit_ultrafast_mode: bool = False,
 ) -> JSONResponse:
     # The replaced effort is discarded: this path is subscription-only, so the
     # rewrite that works around the backend hang must stick.
@@ -7034,6 +7041,7 @@ async def _compact_responses(
         payload,
         api_key,
         prohibit_fast_mode=prohibit_fast_mode,
+        prohibit_ultrafast_mode=prohibit_ultrafast_mode,
     ).service_tier_was_enforced
     apply_enforced_service_tier_model_fallback(
         payload,

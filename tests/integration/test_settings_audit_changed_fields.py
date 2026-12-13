@@ -41,6 +41,7 @@ def _default_put_body() -> dict[str, Any]:
         ("stickyThreadsEnabled", False, "sticky_threads_enabled"),
         ("upstreamStreamTransport", "websocket", "upstream_stream_transport"),
         ("prohibitFastMode", True, "prohibit_fast_mode"),
+        ("prohibitUltrafastMode", True, "prohibit_ultrafast_mode"),
         ("preferEarlierResetAccounts", False, "prefer_earlier_reset_accounts"),
         ("showResetCreditBadges", False, "show_reset_credit_badges"),
         (

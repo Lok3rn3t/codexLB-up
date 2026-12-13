@@ -52,6 +52,7 @@ async def test_settings_api_get_and_update(async_client):
     assert payload["stickyThreadsEnabled"] is True
     assert payload["upstreamStreamTransport"] == "auto"
     assert payload["prohibitFastMode"] is False
+    assert payload["prohibitUltrafastMode"] is False
     # A fresh settings row seeds NULL overrides: the effective value inherits
     # the environment and the override is reported as absent.
     assert payload["proxyAccountResponseCreateLimit"] == 4
@@ -107,6 +108,7 @@ async def test_settings_api_get_and_update(async_client):
             "stickyThreadsEnabled": False,
             "upstreamStreamTransport": "websocket",
             "prohibitFastMode": True,
+            "prohibitUltrafastMode": True,
             "proxyAccountResponseCreateLimit": 12,
             "proxyAccountStreamLimit": 24,
             "proxyAccountStreamRecoveryReserve": 3,
@@ -152,6 +154,7 @@ async def test_settings_api_get_and_update(async_client):
     assert updated["stickyThreadsEnabled"] is False
     assert updated["upstreamStreamTransport"] == "websocket"
     assert updated["prohibitFastMode"] is True
+    assert updated["prohibitUltrafastMode"] is True
     assert updated["proxyAccountResponseCreateLimit"] == 12
     assert updated["proxyAccountResponseCreateLimitOverride"] == 12
     assert updated["proxyAccountStreamLimit"] == 24
@@ -201,6 +204,7 @@ async def test_settings_api_get_and_update(async_client):
     assert payload["stickyThreadsEnabled"] is False
     assert payload["upstreamStreamTransport"] == "websocket"
     assert payload["prohibitFastMode"] is True
+    assert payload["prohibitUltrafastMode"] is True
     assert payload["proxyAccountResponseCreateLimit"] == 12
     assert payload["proxyAccountResponseCreateLimitOverride"] == 12
     assert payload["proxyAccountStreamLimit"] == 24

@@ -421,6 +421,22 @@ describe("RoutingSettings", () => {
     });
   });
 
+  it("saves the Ultrafast prohibition independently of Fast Mode", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const settings = { ...BASE_SETTINGS, prohibitFastMode: true, prohibitUltrafastMode: false };
+    render(<RoutingSettings settings={settings} busy={false} onSave={onSave} />);
+
+    expect(screen.getByRole("switch", { name: "Prohibit Fast Mode" })).toBeChecked();
+    await user.click(screen.getByRole("switch", { name: "Prohibit Ultrafast" }));
+
+    expect(onSave).toHaveBeenCalledWith({
+      ...BASE_UPDATE_PAYLOAD,
+      prohibitFastMode: true,
+      prohibitUltrafastMode: true,
+    });
+  });
+
   it("shows relative availability controls only for that strategy", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);

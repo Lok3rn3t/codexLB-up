@@ -1390,6 +1390,8 @@
   "settings.routing.fastMode.label": "禁用快速模式",
   "settings.routing.fastMode.description": "将带有 Codex 快速模式的模型别名发送到 OpenAI，但不使用优先级服务层。",
   "settings.routing.fastMode.ariaLabel": "禁用快速模式",
+  "settings.routing.ultrafastMode.label": "Prohibit Ultrafast",
+  "settings.routing.ultrafastMode.description": "Remove Ultrafast from requests, including API key overrides. Fast is controlled separately.",
   "settings.routing.httpDownstream.label": "HTTP 客户端路由",
   "settings.routing.httpDownstream.description": "选择浏览器和 SSE 调用方如何使用持久上游会话。",
   "settings.routing.httpDownstream.policies.smart": "会话感知",

@@ -3,7 +3,9 @@
 ## Purpose
 
 Define Responses API compatibility contracts so Codex, OpenCode, and OpenAI-style clients preserve expected behavior.
+
 ## Requirements
+
 ### Requirement: Use prompt_cache_key as OpenAI cache affinity
 For OpenAI-style `/v1/responses`, `/v1/responses/compact`, and chat-completions requests mapped onto Responses, the service MUST treat a non-empty `prompt_cache_key` as the bounded upstream account affinity key for prompt-cache correctness even when a `session_id` header is present. OpenAI-style route wiring MUST NOT upgrade those requests to durable `CODEX_SESSION` affinity by default. This affinity MUST apply even when dashboard `sticky_threads_enabled` is disabled, the service MUST continue forwarding the same `prompt_cache_key` upstream unchanged, and the stored affinity MUST expire after the configured freshness window so older keys can rebalance. The freshness window MUST come from dashboard settings so operators can adjust it without restart.
 
@@ -1245,6 +1247,7 @@ A client-supplied `previous_response_id` payload counts as a full resend only wh
 - **AND** the follow-up input restates that delta and adds new items
 - **THEN** the service MUST NOT retain an anchorless replay body for that request
 - **AND** if upstream emits `previous_response_not_found` before assigning a response id, the downstream client receives the route-specific retryable continuity failure rather than a fresh turn that omits the earlier context
+
 ### Requirement: Parameterless invalid previous-response errors use continuity recovery
 
 When an upstream Responses WebSocket rejects an anchored request with `type = "invalid_request_error"`, no `code` or `param`, and the normalized message ``Invalid `previous_response_id``` with or without one trailing period, the service MUST classify the frame as a previous-response continuity miss. It MUST apply the same replay, masking, ownership, and account-health rules as the canonical `previous_response_not_found` error and MUST NOT relay the raw invalid-request frame downstream. A different named parameter or any other trailing punctuation MUST NOT match this error shape.
@@ -10995,7 +10998,6 @@ replay limits, or the ban on replay after visible response output.
 - **WHEN** its durable owner is unavailable
 - **THEN** no alternate account receives the request
 
-
 ### Requirement: Idle upstream loss invalidates the Codex downstream transport
 When an ordinary Codex WebSocket upstream ends after completed work and there are no pending or replay-owned requests, the proxy MUST close the downstream with reconnect code 1012 and retire only the continuity anchor belonging to that physical upstream. It MUST NOT silently attach a later delta to a new physical upstream. Durable account ownership MUST remain unchanged. Active request termination and public OpenAI-compatible WebSocket behavior MUST retain their existing contracts.
 
@@ -11206,3 +11208,55 @@ The HTTP bridge SHALL NOT classify output-only tool input as a full resend based
 - **WHEN** a 4095-character user string becomes a structured input message
 - **THEN** it remains a short continuation
 - **AND** a 4096-character string retains the existing full-resend classification
+
+### Requirement: Direct WebSocket reuse respects requested service tiers
+
+For an independent Responses `response.create` with a specific service tier,
+the proxy MUST check the open upstream account against the current model and
+tier eligibility rules before reuse. A tier change alone MUST NOT override
+account ownership, interrupt pending work or force an eligible socket to close.
+
+#### Scenario: Only another account supports Fast
+
+- **WHEN** a direct WebSocket finishes a standard request on account A
+- **AND** a new independent request asks for `fast` and only account B is eligible for `priority`
+- **THEN** the proxy selects B and forwards `priority` without A's turn state
+
+#### Scenario: The existing account supports Fast
+
+- **WHEN** the current account is eligible for the requested tier
+- **THEN** the proxy MUST NOT reconnect solely because the requested tier changed
+
+#### Scenario: No eligible account supports Fast
+
+- **WHEN** the open account cannot serve an independent priority request
+- **AND** normal selection finds no account supporting the model at that tier
+- **THEN** the proxy returns the usual selection error without forwarding the request on the old socket
+
+#### Scenario: A continuation requires the existing owner
+
+- **WHEN** a follow-up requires the open account to preserve continuity
+- **THEN** a different account advertising the requested tier MUST NOT cause an owner switch
+
+#### Scenario: Another request still uses the socket
+
+- **WHEN** a tier requires switching accounts while another request is pending
+- **THEN** the proxy returns a `response.failed` event with `stream_incomplete` for the new request
+- **AND** the pending response retains its upstream connection
+
+### Requirement: WebSocket service tier observations belong to one upstream attempt
+
+Direct and HTTP-bridged Responses WebSockets MUST preserve the requested tier
+across transparent retries. Only tier observations from the attempt being
+settled MAY determine its actual and billable tiers.
+
+#### Scenario: A replacement attempt omits its tier
+
+- **WHEN** a priority request receives `default` before an upstream failure
+- **AND** the replacement succeeds without reporting a tier
+- **THEN** the request log records requested `priority`, actual null and billable `priority`
+
+#### Scenario: A single attempt reports a tier before completion
+
+- **WHEN** the settling attempt reports `default` and later omits the tier at completion
+- **THEN** the proxy records `default` as both actual and billable

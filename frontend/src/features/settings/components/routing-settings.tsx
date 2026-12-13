@@ -569,6 +569,19 @@ export function RoutingSettings({
 
           <div className="flex items-center justify-between gap-4 p-3">
             <div>
+              <p className="text-sm font-medium">{t("settings.routing.ultrafastMode.label")}</p>
+              <p className="text-xs text-muted-foreground">{t("settings.routing.ultrafastMode.description")}</p>
+            </div>
+            <Switch
+              checked={settings.prohibitUltrafastMode}
+              disabled={busy}
+              onCheckedChange={(prohibitUltrafastMode) => save({ prohibitUltrafastMode })}
+              aria-label={t("settings.routing.ultrafastMode.label")}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-4 p-3">
+            <div>
               <p className="text-sm font-medium">{t("settings.routing.httpDownstream.label")}</p>
               <p className="text-xs text-muted-foreground">
                 {t("settings.routing.httpDownstream.description")}

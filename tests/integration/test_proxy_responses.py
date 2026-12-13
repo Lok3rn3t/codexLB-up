@@ -219,7 +219,10 @@ async def test_backend_responses_prohibits_fast_model_alias_priority_tier(async_
 
 @pytest.mark.parametrize("path", ["/backend-api/codex/responses", "/v1/responses"])
 @pytest.mark.asyncio
-async def test_responses_prohibit_explicit_priority_service_tier(async_client, monkeypatch, path: str):
+@pytest.mark.parametrize(
+    ("tier", "setting"), [("priority", "prohibitFastMode"), ("ultrafast", "prohibitUltrafastMode")]
+)
+async def test_responses_prohibit_explicit_service_tier(async_client, monkeypatch, path: str, tier: str, setting: str):
     raw_account_id = f"acc_prohibit_explicit_{path.rsplit('/', 2)[-2]}"
     auth_json = _make_auth_json(raw_account_id, f"{raw_account_id}@example.com")
     response = await async_client.post(
@@ -227,7 +230,7 @@ async def test_responses_prohibit_explicit_priority_service_tier(async_client, m
         files={"auth_json": ("auth.json", json.dumps(auth_json), "application/json")},
     )
     assert response.status_code == 200
-    response = await async_client.put("/api/settings", json={"prohibitFastMode": True})
+    response = await async_client.put("/api/settings", json={setting: True})
     assert response.status_code == 200
 
     seen_payload: dict[str, object] = {}
@@ -250,7 +253,7 @@ async def test_responses_prohibit_explicit_priority_service_tier(async_client, m
             "instructions": "",
             "input": [],
             "stream": True,
-            "service_tier": "priority",
+            "service_tier": tier,
         },
     ) as response:
         assert response.status_code == 200
@@ -264,7 +267,12 @@ async def test_responses_prohibit_explicit_priority_service_tier(async_client, m
     ["/backend-api/codex/responses/compact", "/v1/responses/compact"],
 )
 @pytest.mark.asyncio
-async def test_compact_responses_prohibits_explicit_priority_service_tier(async_client, monkeypatch, path: str):
+@pytest.mark.parametrize(
+    ("tier", "setting"), [("priority", "prohibitFastMode"), ("ultrafast", "prohibitUltrafastMode")]
+)
+async def test_compact_responses_prohibits_explicit_service_tier(
+    async_client, monkeypatch, path: str, tier: str, setting: str
+):
     raw_account_id = f"acc_prohibit_compact_{path.rsplit('/', 3)[-3]}"
     auth_json = _make_auth_json(raw_account_id, f"{raw_account_id}@example.com")
     response = await async_client.post(
@@ -272,7 +280,7 @@ async def test_compact_responses_prohibits_explicit_priority_service_tier(async_
         files={"auth_json": ("auth.json", json.dumps(auth_json), "application/json")},
     )
     assert response.status_code == 200
-    response = await async_client.put("/api/settings", json={"prohibitFastMode": True})
+    response = await async_client.put("/api/settings", json={setting: True})
     assert response.status_code == 200
 
     seen_payload: dict[str, object] = {}
@@ -299,7 +307,7 @@ async def test_compact_responses_prohibits_explicit_priority_service_tier(async_
             "model": "gpt-5.6-sol",
             "instructions": "",
             "input": [],
-            "service_tier": "priority",
+            "service_tier": tier,
         },
     )
 
@@ -308,7 +316,12 @@ async def test_compact_responses_prohibits_explicit_priority_service_tier(async_
 
 
 @pytest.mark.asyncio
-async def test_chat_completions_conversion_prohibits_explicit_priority_service_tier(async_client, monkeypatch):
+@pytest.mark.parametrize(
+    ("tier", "setting"), [("priority", "prohibitFastMode"), ("ultrafast", "prohibitUltrafastMode")]
+)
+async def test_chat_completions_conversion_prohibits_explicit_service_tier(
+    async_client, monkeypatch, tier: str, setting: str
+):
     raw_account_id = "acc_prohibit_chat_priority"
     auth_json = _make_auth_json(raw_account_id, "prohibit-chat-priority@example.com")
     response = await async_client.post(
@@ -316,7 +329,7 @@ async def test_chat_completions_conversion_prohibits_explicit_priority_service_t
         files={"auth_json": ("auth.json", json.dumps(auth_json), "application/json")},
     )
     assert response.status_code == 200
-    response = await async_client.put("/api/settings", json={"prohibitFastMode": True})
+    response = await async_client.put("/api/settings", json={setting: True})
     assert response.status_code == 200
 
     seen_payload: dict[str, object] = {}
@@ -338,7 +351,7 @@ async def test_chat_completions_conversion_prohibits_explicit_priority_service_t
             "model": "gpt-5.6-sol",
             "messages": [{"role": "user", "content": "hello"}],
             "stream": True,
-            "service_tier": "priority",
+            "service_tier": tier,
         },
     ) as response:
         assert response.status_code == 200

@@ -195,6 +195,7 @@ def _dashboard_settings_response(settings, *, principal: DashboardPrincipal) -> 
         sticky_threads_enabled=settings.sticky_threads_enabled,
         upstream_stream_transport=settings.upstream_stream_transport,
         prohibit_fast_mode=settings.prohibit_fast_mode,
+        prohibit_ultrafast_mode=settings.prohibit_ultrafast_mode,
         http_downstream_transport_policy=settings.http_downstream_transport_policy,
         thread_cache_identity_mode=settings.thread_cache_identity_mode,
         thread_cache_identity_mode_override=settings.thread_cache_identity_mode_override,
@@ -1155,6 +1156,11 @@ async def update_settings(
                 prohibit_fast_mode=(
                     payload.prohibit_fast_mode if payload.prohibit_fast_mode is not None else current.prohibit_fast_mode
                 ),
+                prohibit_ultrafast_mode=(
+                    payload.prohibit_ultrafast_mode
+                    if payload.prohibit_ultrafast_mode is not None
+                    else current.prohibit_ultrafast_mode
+                ),
                 http_downstream_transport_policy=(
                     payload.http_downstream_transport_policy or current.http_downstream_transport_policy
                 ),
@@ -1522,6 +1528,7 @@ async def update_settings(
             "sticky_threads_enabled",
             "upstream_stream_transport",
             "prohibit_fast_mode",
+            "prohibit_ultrafast_mode",
             "http_downstream_transport_policy",
             "thread_cache_identity_mode",
             "proxy_account_response_create_limit",

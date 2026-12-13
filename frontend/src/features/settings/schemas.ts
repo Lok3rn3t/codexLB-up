@@ -69,6 +69,7 @@ export const DashboardSettingsSchema = z
     upstreamStreamTransport:
       UpstreamStreamTransportSchema.optional().default("auto"),
     prohibitFastMode: z.boolean().optional().default(false),
+    prohibitUltrafastMode: z.boolean().optional().default(false),
     httpDownstreamTransportPolicy:
       HttpDownstreamTransportPolicySchema.optional().default("smart"),
     upstreamProxyRoutingEnabled: z.boolean().optional().default(false),
@@ -262,6 +263,7 @@ export const SettingsUpdateRequestSchema = z
     stickyThreadsEnabled: z.boolean().optional(),
     upstreamStreamTransport: UpstreamStreamTransportSchema.optional(),
     prohibitFastMode: z.boolean().optional(),
+    prohibitUltrafastMode: z.boolean().optional(),
     httpDownstreamTransportPolicy: HttpDownstreamTransportPolicySchema.optional(),
     upstreamProxyRoutingEnabled: z.boolean().optional(),
     upstreamProxyDefaultPoolId: z.string().nullable().optional(),

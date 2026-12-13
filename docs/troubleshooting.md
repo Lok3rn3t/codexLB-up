@@ -16,6 +16,10 @@ OpenAI can keep an unpersisted response ID on the original WebSocket. On a new s
 
 ## Fast Mode, Ultrafast, and service tiers
 
+Fast appears as `priority` in the request log. A row with **Requested priority** and an actual tier of `default` means the proxy requested Fast and the upstream service reported standard processing. An empty actual tier means the upstream service did not confirm a tier.
+
+Check **Settings → Advanced → Routing** for **Prohibit Fast Mode** and **Prohibit Ultrafast**. Each switch removes its tier even when an API key enforces it. Reconnect direct Codex WebSockets after changing either switch. [Service tier policy](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/fast-mode-policy/context.md)
+
 Check the actual service tier in the request log. Ultrafast requires an eligible account. For GPT-6.2 Astra and Sol, USD estimates use 3× Standard through February 28, 2027 Pacific time and 6× starting March 1. Inputs above 272,000 tokens use the long-context rates for the entire request. Subscription allowances and credits have their own schedule. [API pricing](https://developers.openai.com/api/docs/pricing) · [Codex subscription usage](https://learn.chatgpt.com/docs/pricing?codex-pricing-speed=ultrafast) · [Responses compatibility](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/context.md#ultrafast-processing)
 
 ## Old Codex sessions missing after migrating

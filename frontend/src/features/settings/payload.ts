@@ -21,6 +21,7 @@ export function buildSettingsUpdateRequest(
     stickyThreadsEnabled: settings.stickyThreadsEnabled,
     upstreamStreamTransport: settings.upstreamStreamTransport,
     prohibitFastMode: settings.prohibitFastMode,
+    prohibitUltrafastMode: settings.prohibitUltrafastMode,
     httpDownstreamTransportPolicy: settings.httpDownstreamTransportPolicy,
     preferEarlierResetAccounts: settings.preferEarlierResetAccounts,
     preferEarlierResetWindow: settings.preferEarlierResetWindow,

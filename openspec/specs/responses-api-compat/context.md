@@ -53,17 +53,29 @@ codex-lb accepts the OpenAI/Codex `service_tier` field on Responses and Chat
 Completions compatible routes. The legacy `fast` spelling is accepted as an
 alias and is forwarded upstream as the canonical `priority` tier.
 
-Fast Mode is request-level intent, not a local speed guarantee. The upstream
-Codex backend decides the actual tier for each completed response. codex-lb
-therefore records three separate values in request logs:
+The upstream Codex backend decides the actual tier for each response.
+The request log keeps three separate values.
 
-- `requestedServiceTier`: what the client or API key asked for, after alias
-  normalization.
-- `actualServiceTier`: what upstream reported in the completed response, when
-  upstream included it.
-- `serviceTier`: the effective billable tier. This uses `actualServiceTier`
-  when present and falls back to `requestedServiceTier` only when upstream omits
-  the actual tier.
+- `requestedServiceTier` records the selected tier after normalization and request policy.
+- `actualServiceTier` records the last tier reported by the upstream attempt
+  being settled. This can come from an earlier event in that attempt.
+- `serviceTier` is the effective billable tier. It falls back to
+  `requestedServiceTier` when the upstream attempt omits the actual tier.
+
+For example, a direct or HTTP-bridged WebSocket may retry a priority request
+after account A reports `default` and fails before output. If account B succeeds
+without reporting a tier, the log for B has a null actual tier and uses
+`priority` for pricing. If B reports `default` in `response.created` and omits the
+tier in `response.completed`, the log uses `default` for both fields.
+
+Before reusing a direct WebSocket for an independent request with a specific
+tier, the proxy checks the current account against the model catalog using
+the same eligibility rules as the HTTP bridge. For example, when only B can
+serve Fast, a standard request on A can be followed by a priority request on B.
+An eligible socket stays open even if its initial routing hint differs.
+Requests anchored to a previous response, file or turn keep their owner.
+If switching would interrupt a pending response, retry the new request after
+the pending response finishes.
 
 If a request is sent with `service_tier: "fast"` or `service_tier: "priority"`
 and the completed row shows `requestedServiceTier: "priority"` but
@@ -111,14 +123,14 @@ After completion, verify that the response reports
 `service_tier: "ultrafast"`. Request logs retain `ultrafast` in the requested,
 actual, and effective billable tier fields when upstream confirms it.
 
-### Operator Fast Mode prohibition
+### Operator controls for Fast and Ultrafast
 
-Operators can enable the Routing setting `prohibitFastMode` when qualified
-Codex harness model aliases such as `gpt-5.6-sol-xhigh-fast` must run at the
-normal OpenAI tier. The alias still supplies its canonical model and reasoning
-effort, but does not derive `service_tier: "priority"`. This policy does not
-rewrite an explicit client tier or an API-key-enforced tier; see
-`openspec/specs/fast-mode-policy/context.md` for scope and operating notes.
+In Settings → Advanced → Routing, `prohibitFastMode` removes priority from
+supported model aliases, explicit requests and API-key overrides.
+`prohibitUltrafastMode` independently removes `ultrafast`. Both default to off.
+The proxy omits a blocked `service_tier` field. Direct Codex WebSockets retain
+the settings from the start of the connection. Reconnect to apply changes.
+See the [policy examples](../fast-mode-policy/context.md) for all four combinations.
 
 API keys can also force the tier for traffic that uses that key. Set the key's
 enforced service tier to `priority` or `fast`; both values are stored and
@@ -127,8 +139,7 @@ returned as `priority`.
 To verify a completed Fast Mode request:
 
 1. `Transport` should be `WS` if you are verifying the websocket Codex path.
-2. `requestedServiceTier` should be `priority` when the client requested Fast
-   Mode or the API key enforced it.
+2. `requestedServiceTier` should be `priority` when Fast Mode survives request policy.
 3. `actualServiceTier` is the upstream result. `default` means upstream did not
    grant priority for that response.
 
