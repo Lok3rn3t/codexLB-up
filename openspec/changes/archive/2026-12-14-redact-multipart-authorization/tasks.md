@@ -1,0 +1,3 @@
+- [x] 1. Cover both formatters, exception traces, structured fields, repeated passes and long whitespace runs with synthetic credentials.
+- [x] 2. Preserve recognized token context, protect malformed values and retain line boundaries.
+- [x] 3. Run the logging regressions and rerun the independent authorization probes.

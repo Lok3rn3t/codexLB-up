@@ -3,7 +3,9 @@
 ## Purpose
 
 Define proxy observability contracts so runtime failures, routing decisions, and admission rejections remain diagnosable.
+
 ## Requirements
+
 ### Requirement: Proxy 4xx/5xx responses are logged with error detail
 When the proxy returns a 4xx or 5xx response for a proxied request, the system MUST log the request id, method, path, status code, error code, and error message to the console. For local admission rejections, the log MUST also include the rejection stage or lane.
 
@@ -1206,9 +1208,10 @@ MUST be applied independently to each CR/LF-delimited line of rendered log
 text. A match MUST NOT consume CR or LF or any text from a following line.
 Unterminated JSON secret values MUST be redacted through the end of the
 current line. A Bearer credential MUST treat a glued `:` tail on the same
-line as credential material. Same-line comma and ampersand separators MUST
-keep their existing truncation behavior. Records below WARNING MUST still
-skip these keyed patterns.
+line as credential material. Delimiters after a recognized Basic or Bearer
+token MUST retain their existing behavior. Multipart and malformed schemes
+MUST follow the multipart redaction requirement. Records below WARNING
+MUST still skip these keyed patterns.
 
 #### Scenario: Authorization does not swallow the next traceback line
 
@@ -1390,3 +1393,16 @@ The system MUST provide a single migration head when the published affinity hist
 - **WHEN** only the merge revision is downgraded and then upgraded again
 - **THEN** both parent histories MUST remain applied and all schema and data MUST be preserved
 - **AND** the earlier credential projection MUST NOT run again
+
+### Requirement: Multipart authorization credentials stay out of rendered logs
+
+For warning and higher records, the system MUST mask an unstructured authorization value with an unknown or malformed scheme through the end of the current line. It MUST preserve subsequent lines. Quoted structured values MUST hide the complete credential within their own field. A placeholder supplied in raw input MUST NOT certify adjacent text as safe.
+
+#### Scenario: A signed header contains multiple parameters
+- **WHEN** a warning includes a Digest or AWS signature value with multiple parameters
+- **THEN** text and JSON output hide every credential parameter, including values after a comma or ampersand
+- **AND** the next traceback line remains visible
+
+#### Scenario: A valid Basic header has a trailing status field
+- **WHEN** a valid Basic credential is followed by a comma and a diagnostic field
+- **THEN** both formatters remove the credential and retain the diagnostic field
