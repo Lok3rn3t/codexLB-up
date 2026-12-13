@@ -79,7 +79,7 @@ by default, a configurable ceiling of 872,000 and reasoning effort up to
 `max`. The compatibility API reports up to 128,000 output tokens. Live
 account availability and API key restrictions still apply.
 
-For [Ultra and Persistent](client-setup.md#ultra-and-persistent-on-gpt-63-astra), use a compatible Codex client.
+For [Ultra and Persistent](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.4/docs/client-setup.md#ultra-and-persistent-on-gpt-63-astra), use a compatible Codex client.
 On Astra, Ultra uses `xhigh` and can delegate work. Persistent uses the Codex
 `disabled` effort sentinel and a client-managed time budget. Check the live model
 catalog and reconnect after upgrading, especially if you pin a local catalog.
