@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { AccountDiagnostic } from "@/features/accounts/components/account-diagnostic";
 import { usePermission } from "@/features/auth/hooks/use-auth";
 import type {
   AccountRoutingPolicy,
@@ -40,6 +41,7 @@ export type AccountActionsProps = {
   onExportAuth: (accountId: string) => void;
   onResetCredit: (accountId: string) => void;
   showResetCreditExpiryBadge?: boolean;
+  speedPolicy?: { prohibitFastMode: boolean; prohibitUltrafastMode: boolean };
   onSecurityWorkAuthorizedChange: (accountId: string, enabled: boolean) => void;
   onLimitWarmupChange: (accountId: string, enabled: boolean) => void;
   onRoutingPolicyChange: (
@@ -59,6 +61,7 @@ export function AccountActions({
   onReauth,
   onExportAuth,
   onResetCredit,
+  speedPolicy,
   showResetCreditExpiryBadge = true,
   onSecurityWorkAuthorizedChange,
   onLimitWarmupChange,
@@ -190,6 +193,15 @@ export function AccountActions({
           <Activity className="h-3.5 w-3.5" />
           {t("accounts.actions.forceProbe")}
         </Button>
+
+        {!readOnly && account.status === "active" ? (
+          <AccountDiagnostic
+            key={account.accountId}
+            account={account}
+            disabled={busy}
+            speedPolicy={speedPolicy}
+          />
+        ) : null}
 
         <Button
           type="button"

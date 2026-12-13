@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { usePrivacyStore } from "@/hooks/use-privacy";
-import { AccountActions } from "@/features/accounts/components/account-actions";
+import { AccountActions, type AccountActionsProps } from "@/features/accounts/components/account-actions";
 import { AccountProxyBinding } from "@/features/accounts/components/account-proxy-binding";
 import { AccountTokenInfo } from "@/features/accounts/components/account-token-info";
 import { AccountUsagePanel } from "@/features/accounts/components/account-usage-panel";
@@ -40,6 +40,7 @@ export type AccountDetailProps = {
   onExportAuth: (accountId: string) => void;
   onResetCredit: (accountId: string) => void;
   showResetCreditExpiryBadge?: boolean;
+  speedPolicy?: AccountActionsProps["speedPolicy"];
   onLimitWarmupChange: (accountId: string, enabled: boolean) => void;
   onRoutingPolicyChange: (
     accountId: string,
@@ -68,6 +69,7 @@ export function AccountDetail({
   onReauth,
   onExportAuth,
   onResetCredit,
+  speedPolicy,
   showResetCreditExpiryBadge = true,
   onLimitWarmupChange,
   onRoutingPolicyChange,
@@ -183,6 +185,7 @@ export function AccountDetail({
         onReauth={onReauth}
         onExportAuth={onExportAuth}
         onResetCredit={onResetCredit}
+        speedPolicy={speedPolicy}
         showResetCreditExpiryBadge={showResetCreditExpiryBadge}
         onLimitWarmupChange={onLimitWarmupChange}
         onRoutingPolicyChange={onRoutingPolicyChange}

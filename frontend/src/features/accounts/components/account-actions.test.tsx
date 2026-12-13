@@ -175,6 +175,7 @@ describe("AccountActions", () => {
       />,
     );
 
+    expect(screen.getByRole("button", { name: "Test response" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Force probe" }));
 
     expect(onProbe).toHaveBeenCalledWith(account.accountId);
@@ -205,6 +206,7 @@ describe("AccountActions", () => {
         />,
       );
 
+      expect(screen.queryByRole("button", { name: "Test response" })).not.toBeInTheDocument();
       const button = screen.getByRole("button", { name: "Force probe" });
       expect(button).toBeDisabled();
 
@@ -237,6 +239,7 @@ describe("AccountActions", () => {
       />,
     );
 
+    expect(screen.queryByRole("button", { name: "Test response" })).not.toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Force probe" });
     expect(button).toBeDisabled();
 

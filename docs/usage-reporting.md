@@ -35,6 +35,10 @@ The Codex client-version fallback is also retained across restarts. Bundled pric
 
 *Spec: [frontend-architecture](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/frontend-architecture)*
 
+## Testing a single response
+
+To check a single active subscription, open **Accounts**, select the account and choose **Test response**. Pick a model and speed, then choose **Run test**. Each run spends real quota. **Standard** omits a speed preference. **Fast** requests `priority`. The provider decides what it can serve. Read **Reported** to see the speed it confirmed, or **Unconfirmed** if it returned no tier. A successful HTTP connection can still end in an incomplete response. Use **Force probe** to refresh usage separately. See the [account test guidance](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/account-quota-presentation/context.md#confirm-a-response-test).
+
 ## Sorting account quota
 
 On the Accounts page, use the sort selector to order accounts by status or by remaining 5-hour, weekly, or monthly quota, in either direction. Unknown quota values stay last; zero means a known exhausted quota. The choice lasts while the page is open and does not change request routing. The default remains **Most reset credits**.

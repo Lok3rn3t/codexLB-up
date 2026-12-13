@@ -5,6 +5,8 @@ import {
   AccountAliasRequestSchema,
   AccountAliasResponseSchema,
   AccountAuthExportResponseSchema,
+  AccountDiagnosticRequestSchema,
+  AccountDiagnosticResponseSchema,
   AccountImportResponseSchema,
   AccountLimitWarmupUpdateRequestSchema,
   AccountLimitWarmupUpdateResponseSchema,
@@ -30,6 +32,7 @@ import {
   RuntimeConnectAddressResponseSchema,
 } from "@/features/accounts/schemas";
 import type {
+  AccountDiagnosticRequest,
   AccountRoutingPolicy,
   AccountUsageResetConsumeRequest,
 } from "@/features/accounts/schemas";
@@ -125,6 +128,14 @@ export function consumeAccountUsageResetCredit(
     `${ACCOUNTS_BASE_PATH}/${encodeURIComponent(accountId)}/usage-reset-credits/consume`,
     AccountUsageResetConsumeResponseSchema,
     validated ? { body: validated } : undefined,
+  );
+}
+
+export function testAccountResponse(accountId: string, payload: AccountDiagnosticRequest) {
+  return post(
+    `${ACCOUNTS_BASE_PATH}/${encodeURIComponent(accountId)}/diagnostic`,
+    AccountDiagnosticResponseSchema,
+    { body: AccountDiagnosticRequestSchema.parse(payload), signal: AbortSignal.timeout(40_000) },
   );
 }
 
