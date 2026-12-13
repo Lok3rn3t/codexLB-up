@@ -457,6 +457,8 @@ uses a distinct request form on supported endpoints.
 Keep `reasoning.effort` absent in this form. The proxy forwards the deadline and checks it
 as Persistent. An incompatible effort or update is a 400 error. A conflicting key is a
 403 error. Endpoint access, hosted tools and client continuity remain prerequisites.
+The Codex task budget spans calls. It does not change the 7,200-second default per
+streaming Responses request or the separate HTTP session bridge budget of the same length.
 Model sources must explicitly advertise hosted tools they support.
 
 The dashboard stores an optional observed mode separately from the active wire effort,

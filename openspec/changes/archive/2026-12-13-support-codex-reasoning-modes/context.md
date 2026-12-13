@@ -17,6 +17,19 @@ remained distinct and unlabeled. Every run requested `fast` and the receiver saw
 `priority`. This verifies request shaping and logging. It cannot establish a
 production account's actual tier, task length or decision to delegate.
 
+## WebSocket controls
+
+A second set of six CLI calls used direct WebSockets with the same two catalogs.
+Two further runs selected Ultra and Persistent without a pinned catalog. Each
+warm-up frame had `generate: false`. The Astra Ultra warm-up carried `xhigh`
+without the delegation marker. The following generation frame supplied it.
+Simulated responses returned `default` independently of the requested `priority`.
+
+Twelve more CLI calls compared the bundled catalog with a synthetic catalog that
+also advertised Ultrafast. Codex omitted an unsupported tier and sent `ultrafast`
+when the catalog enabled it. The Fast and Ultrafast switches independently removed
+only their respective tiers. None of these tests changed an account's capabilities.
+
 ## Compatibility decisions
 
 - The public Responses deadline format is preserved independently of Codex's mode sentinel.

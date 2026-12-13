@@ -69,6 +69,11 @@ subagents or keep a disconnected client running. A task can finish early, use mo
 at an account limit. The bundled Astra budget is 24 hours with a 12-hour refresh interval.
 Live model availability, client capabilities and instructions still apply.
 
+One task can span many requests. By default, the proxy allows two hours (7,200 seconds)
+for **each streaming Responses request** over HTTP or WebSocket. The HTTP session bridge
+also defaults to two hours per request. A long task can continue across shorter requests.
+For a single stream that stops early, review [request timeouts](troubleshooting.md#checking-a-codex-mode).
+
 For the separate [public Responses API beta](https://developers.openai.com/api/docs/guides/persistent-reasoning),
 an eligible endpoint accepts `reasoning.experimental.persistent.deadline` set to `"24h"`
 with `tools: [{"type":"clock"}]` and no `reasoning.effort`. Verify endpoint support before using

@@ -18,6 +18,10 @@ OpenAI can keep an unpersisted response ID on the original WebSocket. On a new s
 
 For `gpt-6.3-astra`, `max` selects reasoning effort and `default` denotes standard speed. The current Codex catalog lists Fast as its additional speed tier. See [Astra pricing and model limits](distribution.md#gpt-63-astra).
 
+Codex checks the model catalog before sending a speed. With the bundled Astra catalog,
+Codex CLI 0.177.4 sends `priority` for Fast and omits the tier for unsupported Ultrafast.
+With a catalog advertising both speeds, the same CLI sends `ultrafast` when selected.
+
 Fast appears as `priority` in the request log. A row with **Requested priority** and an actual tier of `default` means the proxy requested Fast and the upstream service reported standard processing. An empty actual tier means the upstream service did not confirm a tier.
 
 Check **Settings → Advanced → Routing** for **Prohibit Fast Mode** and **Prohibit Ultrafast**. Each switch removes its tier even when an API key enforces it. Reconnect direct Codex WebSockets after changing either switch. [Service tier policy](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/fast-mode-policy/context.md)
@@ -31,9 +35,19 @@ observable client selection. **Reasoning effort** shows the active value after p
 configuration updates. For example, Astra can show **Persistent** with `disabled` or
 **Ultra** with `xhigh`. An ordinary `xhigh` or `max` entry alone cannot identify Ultra.
 
+A WebSocket warm-up with `generate: false` may appear just before the actual turn.
+In Codex CLI 0.177.4, an Ultra warm-up can contain only `xhigh`. Check the next
+request for the delegation marker and the Ultra label.
+
 Compare **Requested service tier** and **Returned service tier** for speed.
 A dash under the returned tier means no tier was confirmed. `ultrafast` is a speed tier.
 It does not select the Ultra reasoning mode.
+
+If Persistent stops during a single long response, open **Settings → Advanced → Upstream timeouts**.
+Check **Responses stream request budget** for HTTP and WebSocket traffic and
+**Session bridge request budget** for bridged HTTP requests. Both default to 7,200 seconds per
+request. **Stream idle timeout** separately limits silence between events. Check the client and
+any reverse proxy for shorter timeouts. Codex's task budget does not override these limits.
 
 If a mode is missing, check the live catalog and [API key policy](api-keys.md#reasoning-effort-policies).
 Refresh any pinned `model_catalog_json` and reconnect the client. Older log rows keep their original effort
