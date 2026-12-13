@@ -1,0 +1,3 @@
+- [x] 1. Check enabled, disabled and unclaimed models on both HTTP routes with scoped owners, unresolved markers and conflicting evidence.
+- [x] 2. Cover initial connections, reuse, reattachment and ordinary source fallback for WebSockets.
+- [x] 3. Run the existing source, file, owner and recovery tests and verify the independent reproduction.

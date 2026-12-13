@@ -294,6 +294,7 @@ from app.modules.proxy._service.support import (
 from app.modules.proxy.account_cache import get_account_selection_cache
 from app.modules.proxy.api_key_usage import estimate_api_key_request_usage
 from app.modules.proxy.capability_routing import required_capability_metadata_values
+from app.modules.proxy.continuity import resolve_required_account_id
 from app.modules.proxy.downstream_delivery import DeliveryTracedStreamingResponse
 from app.modules.proxy.helpers import _openai_error_param, _parse_openai_error, _rate_limit_details
 from app.modules.proxy.http_bridge_forwarding import (
@@ -1234,6 +1235,8 @@ async def responses(
             responses_payload.model,
             api_key,
             route="responses",
+            context=context,
+            previous_response_id=responses_payload.previous_response_id,
             raw_model=raw_source_model,
             require_streaming=not backend_non_streaming_requested,
         )
@@ -1443,6 +1446,8 @@ async def v1_responses(
             responses_payload.model,
             api_key,
             route="responses",
+            context=context,
+            previous_response_id=responses_payload.previous_response_id,
             raw_model=raw_source_model,
             require_streaming=responses_payload.stream is True,
         )
@@ -4803,6 +4808,32 @@ async def _select_responses_model_source(
     )
 
 
+async def _has_subscription_owner(
+    request: Request,
+    context: ProxyContext,
+    api_key: ApiKeyData | None,
+    previous_response_id: str | None,
+) -> bool:
+    """Check scoped continuity only after a matching source is known."""
+    turn_state = proxy_affinity_module._sticky_key_from_turn_state_header(request.headers)
+    turn_owner = None
+    if turn_state is not None:
+        turn_owner = await context.service._resolve_compact_turn_state_owner(
+            turn_state=turn_state,
+            api_key=api_key,
+            fail_on_missing=not proxy_affinity_module._is_synthesized_turn_state(turn_state),
+        )
+    previous_owner = None
+    if previous_response_id is not None:
+        previous_owner = await context.service._resolve_websocket_previous_response_owner(
+            previous_response_id=previous_response_id,
+            api_key=api_key,
+            session_id=proxy_affinity_module._owner_lookup_session_id_from_headers(request.headers),
+            surface="http_source_route",
+        )
+    return resolve_required_account_id(("turn state", turn_owner), ("previous response", previous_owner)) is not None
+
+
 async def _select_responses_model_source_with_continuity(
     request: Request,
     payload: ResponsesRequest,
@@ -4816,7 +4847,7 @@ async def _select_responses_model_source_with_continuity(
 
     Returns ``(selection, continuity_suppressed)``. ``continuity_suppressed``
     is ``True`` only when an enabled source claimed the model but a recorded
-    subscription owner for ``previous_response_id`` pinned the turn to a
+    subscription owner for a turn marker or response pinned the turn to a
     subscription account instead. Callers use it to tell that case apart from
     a genuine lookup miss: only a genuine miss may consult the disabled-source
     denial, because a continuity-suppressed turn already has a subscription
@@ -4828,15 +4859,9 @@ async def _select_responses_model_source_with_continuity(
         raw_model=raw_model,
         require_streaming=require_streaming,
     )
-    if source_selection is None or payload.previous_response_id is None:
-        return source_selection, False
-    owner_account_id = await context.service._resolve_websocket_previous_response_owner(
-        previous_response_id=payload.previous_response_id,
-        api_key=api_key,
-        session_id=proxy_affinity_module._owner_lookup_session_id_from_headers(request.headers),
-        surface="http_source_route",
-    )
-    if owner_account_id is not None:
+    if source_selection is not None and await _has_subscription_owner(
+        request, context, api_key, payload.previous_response_id
+    ):
         return None, True
     return source_selection, False
 
@@ -4850,6 +4875,8 @@ async def _disabled_model_source_denial(
     raw_model: str | None = None,
     require_streaming: bool = False,
     headers: Mapping[str, str] | None = None,
+    context: ProxyContext | None = None,
+    previous_response_id: str | None = None,
 ) -> JSONResponse | None:
     """Refuse a request whose model source exists but is switched off.
 
@@ -4895,6 +4922,12 @@ async def _disabled_model_source_denial(
     )
     if selection is None:
         return None
+    if route == "responses" and context is not None:
+        try:
+            if await _has_subscription_owner(request, context, api_key, previous_response_id):
+                return None
+        except ProxyResponseError as exc:
+            return _logged_error_json_response(request, exc.status_code, exc.payload)
     source, matched_model = selection
     # The source name is operator-facing configuration, not a client-visible
     # identifier, so the envelope names the model and the condition only.
