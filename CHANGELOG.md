@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.27.5](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.4...v1.27.5) (2026-12-13)
+
+
+### Features
+
+* **accounts:** test one confirmed subscription response with bounded HTTP reads ([8c3934d](https://github.com/Lok3rn3t/codexLB-up/commit/8c3934d3fc89d886828a0cb403744ef0cd7143c1))
+* **dashboard:** compare requested and returned service tiers across request history ([644216e](https://github.com/Lok3rn3t/codexLB-up/commit/644216e58e4af23c817c1bd2de866a9651825108))
+* **dashboard:** confirm quota use before testing one account response ([6819230](https://github.com/Lok3rn3t/codexLB-up/commit/6819230c335e67917f78c10ab8e90144ef41fc90))
+* **dashboard:** identify and select upstreams in request history ([8936de7](https://github.com/Lok3rn3t/codexLB-up/commit/8936de71bafa960cf8a749942cd6b8d4895d3805))
+* **logs:** filter visible request history by subscription pool and model source ([2d02981](https://github.com/Lok3rn3t/codexLB-up/commit/2d029810fa16a9388af997334077dab89ccb12bf))
+* **models:** retrieve visible models and offer explicit Codex shell selection ([922bf52](https://github.com/Lok3rn3t/codexLB-up/commit/922bf529f10cf0f1793e7c546c8f825bbf587d3e))
+
+
+### Bug Fixes
+
+* **api-keys:** enforce fractional credit budgets and expire stale usage windows ([d155ccf](https://github.com/Lok3rn3t/codexLB-up/commit/d155ccf9c471bb029ffcdcbb5ce43b04e6d4e63e))
+* **egress:** fragment large native WebSocket messages within IPC bounds ([5c74dc5](https://github.com/Lok3rn3t/codexLB-up/commit/5c74dc50b8c90272fc701f909d1b240c51d3787e))
+* **helm:** restore external database initialization with the official PostgreSQL client ([ce0c5a0](https://github.com/Lok3rn3t/codexLB-up/commit/ce0c5a0ec269b44b1dc1451de3c72c20115242a4))
+* **logging:** redact complete multipart authorization credentials ([d36e1fa](https://github.com/Lok3rn3t/codexLB-up/commit/d36e1fa3155e0016d0ceb48d7256ae5e7e162871))
+* **observability:** measure upstream events and creation on direct HTTP streams ([94053f6](https://github.com/Lok3rn3t/codexLB-up/commit/94053f6b4b735a6dea4b9b2dd2ba155bf54d37d5))
+* **proxy:** deliver bridge retry refusals to native Codex clients ([9cc07a5](https://github.com/Lok3rn3t/codexLB-up/commit/9cc07a5ac5b04c88677e8d91312884bb7ae59f08))
+* **proxy:** honor pauses and rejected credentials on live connections ([571ff27](https://github.com/Lok3rn3t/codexLB-up/commit/571ff27c89cc2b8f132994d24db4b2948d2473b8))
+* **proxy:** keep subscription turn owners ahead of model source routing ([e2b18a1](https://github.com/Lok3rn3t/codexLB-up/commit/e2b18a10100d291d0ce7cad5225b2ad4c70ab365))
+* **proxy:** omit completed outputs on verified full conversation resends ([d2323b4](https://github.com/Lok3rn3t/codexLB-up/commit/d2323b42a59a87dde1a6a597fc423874feac1f67))
+* **proxy:** publish tracked routing edits after the outer commit ([24bbe7b](https://github.com/Lok3rn3t/codexLB-up/commit/24bbe7b78abd66a260dd3a1bbb2cd145e0de7eda))
+* **proxy:** retain file citations on anchored WebSocket reconnects ([989fb34](https://github.com/Lok3rn3t/codexLB-up/commit/989fb34978d97f1c737df0401f3037f03eb0e9a6))
+* **responses:** preserve portable client tool searches during recovery ([b466a1b](https://github.com/Lok3rn3t/codexLB-up/commit/b466a1b5e3b45999997ddf194dff332f0c7df83b))
+* **routing:** honor dashboard stream caps and preserve account capacity under load ([6dd4d37](https://github.com/Lok3rn3t/codexLB-up/commit/6dd4d37e638b2cd5e7a95aa79f69dc72d82d2439))
+
 ## [1.27.4](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.3...v1.27.4) (2026-12-13)
 
 

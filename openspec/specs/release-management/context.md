@@ -126,3 +126,7 @@ See the [release decision, migration review and upstream selection](releases/1.2
 ## Stable 1.27.4 publication
 
 See the [release decision, compatibility checks and migration review](releases/1.27.4.md).
+
+## Stable 1.27.5 publication
+
+See the [release decision and migration timings](releases/1.27.5.md) and the [dependency review](releases/1.27.5-dependencies.md).
