@@ -1,0 +1,3 @@
+- [x] 1. Wire URL state, query cache, permissions, selection and reset behavior.
+- [x] 2. Render source identity in rows and details. Verify duplicate names, removed sources, stale selections and role changes.
+- [x] 3. Run dashboard tests and an isolated browser check. Update user guidance and validate OpenSpec.

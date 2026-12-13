@@ -96,6 +96,7 @@ const REQUEST_KIND_LABELS: Record<string, string> = {
 
 export type RecentRequestsTableProps = {
   requests: RequestLog[];
+  upstreamLabels?: ReadonlyMap<string, string>;
   accounts: AccountSummary[];
   total: number;
   limit: number;
@@ -307,6 +308,7 @@ function formatCompactElapsed(ms: number | null | undefined): string | null {
 export function RecentRequestsTable({
   requests,
   accounts,
+  upstreamLabels,
   total,
   limit,
   offset,
@@ -343,6 +345,9 @@ export function RecentRequestsTable({
       )
     : undefined;
   const isColumnVisible = (column: RequestLogColumnId) => visibleColumnSet.has(column);
+  const accountHeader = upstreamLabels && requests.some((row) => row.modelSourceId)
+    ? t("dashboard.requests.columns.accountOrSource")
+    : t("dashboard.requests.columns.account");
   const resizeLabel = (label: string) =>
     t("dashboard.requests.resizeColumn", { column: label });
 
@@ -396,7 +401,7 @@ export function RecentRequestsTable({
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               {isColumnVisible("time") ? <RequestLogTableHead column="time" label={t("dashboard.requests.columns.time")} resizeLabel={resizeLabel(t("dashboard.requests.columns.time"))} className="pl-4" width={columnWidths?.time} onWidthChange={onColumnWidthChange} /> : null}
-              {isColumnVisible("account") ? <RequestLogTableHead column="account" label={t("dashboard.requests.columns.account")} resizeLabel={resizeLabel(t("dashboard.requests.columns.account"))} width={columnWidths?.account} onWidthChange={onColumnWidthChange} /> : null}
+              {isColumnVisible("account") ? <RequestLogTableHead column="account" label={accountHeader} resizeLabel={resizeLabel(accountHeader)} width={columnWidths?.account} onWidthChange={onColumnWidthChange} /> : null}
               {isColumnVisible("plan") ? <RequestLogTableHead column="plan" label={t("dashboard.requests.columns.plan")} resizeLabel={resizeLabel(t("dashboard.requests.columns.plan"))} width={columnWidths?.plan} onWidthChange={onColumnWidthChange} /> : null}
               {isColumnVisible("apiKey") ? <RequestLogTableHead column="apiKey" label={t("dashboard.requests.columns.apiKey")} resizeLabel={resizeLabel(t("dashboard.requests.columns.apiKey"))} width={columnWidths?.apiKey} onWidthChange={onColumnWidthChange} /> : null}
               {isColumnVisible("model") ? <RequestLogTableHead column="model" label={t("dashboard.requests.columns.model")} resizeLabel={resizeLabel(t("dashboard.requests.columns.model"))} width={columnWidths?.model} onWidthChange={onColumnWidthChange} /> : null}
@@ -412,6 +417,9 @@ export function RecentRequestsTable({
           <TableBody>
             {requests.map((request) => {
               const time = formatDateTimeLines(request.requestedAt, dateDisplayFormat);
+              const external = upstreamLabels && request.modelSourceId
+                ? upstreamLabels.get(request.modelSourceId) ?? request.modelSourceId
+                : null;
               const accountLabel = request.accountId ? (accountLabelMap.get(request.accountId) ?? request.accountId) : t("dashboard.requests.unassigned");
               const isEmailLabel = !!(request.accountId && emailLabelIds.has(request.accountId));
               const errorPreview = request.errorMessage || request.errorCode || "-";
@@ -434,7 +442,9 @@ export function RecentRequestsTable({
                     </div>
                   </TableCell> : null}
                   {isColumnVisible("account") ? <TableCell className="truncate align-top text-sm">
-                    {isEmailLabel && blurred ? (
+                    {external ? (
+                      <span title={request.modelSourceId ?? undefined}>{external}</span>
+                    ) : isEmailLabel && blurred ? (
                       <span className="privacy-blur">{accountLabel}</span>
                     ) : (
                       accountLabel
@@ -612,6 +622,13 @@ export function RecentRequestsTable({
               <div className="grid gap-3 sm:grid-cols-3">
                 <RequestDetailField label={t("dashboard.requests.columns.status")} value={selectedRequest ? t(`dashboard.requestStatus.${selectedRequest.status}`, { defaultValue: REQUEST_STATUS_LABELS[selectedRequest.status] ?? selectedRequest.status }) : "—"} />
                 <RequestDetailField label={t("dashboard.requests.columns.model")} value={selectedRequest?.model ?? "—"} mono />
+                {upstreamLabels && selectedRequest?.modelSourceId ? (
+                  <RequestDetailField
+                    label={t("dashboard.requestDetails.modelSource")}
+                    value={selectedRequest.modelSourceId}
+                    mono
+                  />
+                ) : null}
                 {selectedRequest?.reasoningMode ? (
                   <RequestDetailField label={t("dashboard.requestDetails.reasoningMode")} value={t(`common.reasoning.${selectedRequest.reasoningMode}`)} />
                 ) : null}

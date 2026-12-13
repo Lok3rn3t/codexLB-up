@@ -293,6 +293,41 @@ describe("DashboardPage", () => {
     return overview;
   }
 
+  it("shows distinct source names and historical IDs only with operations permission", async () => {
+    mockReadyDashboard();
+    const user = userEvent.setup();
+    const base = useRequestLogsMock();
+    const updateFilters = vi.fn();
+    useRequestLogsMock.mockReturnValue({
+      ...base,
+      updateFilters,
+      optionsQuery: {
+        ...base.optionsQuery,
+        data: {
+          accountIds: [], apiKeys: [], modelOptions: [], statuses: [],
+          upstreams: [
+            { id: "subscription_pool", displayName: null, modelSourceKind: null, isDeleted: false },
+            { id: "src_a", displayName: "Primary", modelSourceKind: "openai_compatible", isDeleted: false },
+            { id: "src_b", displayName: "Primary", modelSourceKind: "openai_compatible", isDeleted: false },
+            { id: "src_old", displayName: null, modelSourceKind: null, isDeleted: true },
+          ],
+        },
+      },
+    });
+    renderWithProviders(<DashboardPage />);
+    await user.click(screen.getByRole("button", { name: "Upstreams" }));
+    for (const label of ["Subscription pool", "Primary · src_a", "Primary · src_b", "Removed source · src_old"]) {
+      expect(screen.getByRole("menuitemcheckbox", { name: label })).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Primary · src_b" }));
+    expect(updateFilters).toHaveBeenCalledWith({ upstreams: ["src_b"], offset: 0 });
+    await user.keyboard("{Escape}");
+    act(() => useAuthStore.setState({ permissions: VIEWER_PERMISSIONS, canWrite: false }));
+    expect(screen.queryByRole("button", { name: "Upstreams" })).not.toBeInTheDocument();
+    expect(recentRequestsTableSpy.mock.lastCall?.[0].upstreamLabels).toBeUndefined();
+    expect(useRequestLogsMock.mock.lastCall?.[0]?.allowUpstreamFilters).toBe(false);
+  });
+
   it("keeps the page-wide skeleton while overview data is unavailable", () => {
     mockReadyDashboard();
     useDashboardMock.mockReturnValue({
@@ -1035,6 +1070,8 @@ describe("DashboardPage", () => {
         modelOptions: ["gpt-5.1:::high"],
         statuses: ["ok"],
         conversationId: "conv_reset_all",
+        upstreams: ["src_stale"],
+        tierStatus: "different",
         limit: 25,
         offset: 5,
       },
@@ -1085,6 +1122,8 @@ describe("DashboardPage", () => {
       apiKeyIds: [],
       modelOptions: [],
       statuses: [],
+      upstreams: [],
+      tierStatus: undefined,
       conversationId: null,
       offset: 0,
     });

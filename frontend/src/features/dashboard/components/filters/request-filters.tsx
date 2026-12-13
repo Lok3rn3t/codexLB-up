@@ -13,6 +13,8 @@ export type RequestFiltersProps = {
   filters: FilterState;
   accountOptions: MultiSelectOption[];
   apiKeyOptions: MultiSelectOption[];
+  upstreamOptions?: MultiSelectOption[];
+  onUpstreamChange?: (values: string[]) => void;
   modelOptions: MultiSelectOption[];
   statusOptions: MultiSelectOption[];
   /** Hide the API key filter (read-only guests receive no key options). */
@@ -32,6 +34,8 @@ export function RequestFilters({
   filters,
   accountOptions,
   apiKeyOptions,
+  upstreamOptions,
+  onUpstreamChange,
   modelOptions,
   statusOptions,
   showApiKeyFilter = true,
@@ -84,6 +88,14 @@ export function RequestFilters({
           options={modelOptions}
           onChange={onModelChange}
         />
+        {upstreamOptions && onUpstreamChange && (upstreamOptions.some((item) => item.value !== "subscription_pool") || Boolean(filters.upstreams?.length)) ? (
+          <MultiSelectFilter
+            label={t("dashboard.filters.upstreams")}
+            values={filters.upstreams ?? []}
+            options={upstreamOptions}
+            onChange={onUpstreamChange}
+          />
+        ) : null}
         <Select
           value={filters.tierStatus ?? "all"}
           onValueChange={(value) => onTierStatusChange(TierStatusSchema.safeParse(value).data)}

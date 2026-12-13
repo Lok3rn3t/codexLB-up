@@ -35,6 +35,10 @@ The Codex client-version fallback is also retained across restarts. Bundled pric
 
 *Spec: [frontend-architecture](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/frontend-architecture)*
 
+## Comparing upstreams
+
+In the request log, use **Upstreams** to select the subscription pool, an external model source or both. This filter appears for operators with `ops:write` when external sources are present or selected. Combine it with **Tier differs** to compare the speeds providers reported. The **Account / source** column distinguishes external traffic. **View Details** shows the exact source ID. Deleted sources keep a selectable ID while their requests remain in history. [Dashboard behavior](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/frontend-architecture/context.md#upstream-selection-in-request-logs)
+
 ## Testing a single response
 
 To check a single active subscription, open **Accounts**, select the account and choose **Test response**. Pick a model and speed, then choose **Run test**. Each run spends real quota. **Standard** omits a speed preference. **Fast** requests `priority`. The provider decides what it can serve. Read **Reported** to see the speed it confirmed, or **Unconfirmed** if it returned no tier. A successful HTTP connection can still end in an incomplete response. Use **Force probe** to refresh usage separately. See the [account test guidance](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/account-quota-presentation/context.md#confirm-a-response-test).
