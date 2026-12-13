@@ -59,6 +59,7 @@ from app.modules.accounts.usage_time_rollup_read import (
     read_hourly_window,
     sum_demand_window,
 )
+from app.modules.request_logs.types import TierStatus
 from app.modules.shared.usage import token_usage_coverage_columns
 
 
@@ -78,6 +79,12 @@ _ROLLUP_EPOCH = datetime(1970, 1, 1)
 _REQUEST_LOG_INSERT_COLUMN_KEYS: tuple[str, ...] = tuple(
     column.key for column in RequestLog.__table__.columns if column.key != "id"
 )
+
+
+def _normalized_service_tier(column: InstrumentedAttribute[str | None]) -> ColumnElement[str]:
+    """Match the Fast alias used by the proxy without filling in absent tiers."""
+    value = func.nullif(func.lower(func.trim(column)), "")
+    return case((value == "fast", "priority"), else_=value)
 
 
 def _naive_utc(value: datetime) -> datetime:
@@ -1299,6 +1306,7 @@ class RequestLogsRepository:
         error_codes_in: list[str] | None = None,
         error_codes_excluding: list[str] | None = None,
         *,
+        tier_status: TierStatus | None = None,
         cache_mode: str = "since",
         timeframe: str | None = None,
         include_sensitive_metadata: bool = True,
@@ -1317,6 +1325,7 @@ class RequestLogsRepository:
             model_options=model_options,
             models=models,
             reasoning_efforts=reasoning_efforts,
+            tier_status=tier_status,
             include_success=include_success,
             include_cancelled=include_cancelled,
             include_error_other=include_error_other,
@@ -1344,7 +1353,8 @@ class RequestLogsRepository:
             return RequestLogsResult(logs=logs, total=total, aggregated_cost_usd=aggregated_cost_usd)
 
         demand_params: _DemandCountParams | None = None
-        if search is None and not error_codes_in and not error_codes_excluding:
+        # Demand rollups do not retain both requested and returned tiers.
+        if search is None and tier_status is None and not error_codes_in and not error_codes_excluding:
             demand_params = _DemandCountParams(
                 since=since,
                 until=until,
@@ -1372,6 +1382,7 @@ class RequestLogsRepository:
             tuple(model_options or ()),
             tuple(models or ()),
             tuple(reasoning_efforts or ()),
+            tier_status,
             include_success,
             include_cancelled,
             include_error_other,
@@ -1520,6 +1531,7 @@ class RequestLogsRepository:
         model_options: list[tuple[str, str | None]] | None = None,
         models: list[str] | None = None,
         reasoning_efforts: list[str] | None = None,
+        tier_status: TierStatus | None = None,
     ) -> tuple[list[str], list[tuple[str, str | None]], list[str], list[tuple[str, str | None]]]:
         filters = self._build_filters(
             since=since,
@@ -1529,6 +1541,7 @@ class RequestLogsRepository:
             model_options=model_options,
             models=models,
             reasoning_efforts=reasoning_efforts,
+            tier_status=tier_status,
             include_success=True,
             include_cancelled=True,
             include_error_other=True,
@@ -1544,6 +1557,7 @@ class RequestLogsRepository:
             model_options=model_options,
             models=models,
             reasoning_efforts=reasoning_efforts,
+            tier_status=tier_status,
             include_success=True,
             include_cancelled=True,
             include_error_other=True,
@@ -1552,7 +1566,9 @@ class RequestLogsRepository:
             exclude_soft_deleted=True,
         )
 
-        unfiltered = not any((since, until, account_ids, api_key_ids, model_options, models, reasoning_efforts))
+        unfiltered = not any(
+            (since, until, account_ids, api_key_ids, model_options, models, reasoning_efforts, tier_status)
+        )
         if unfiltered:
             # PostgreSQL has no loose index scan: with no user filters each
             # DISTINCT below is a full pass over request_logs, four times per
@@ -1684,6 +1700,7 @@ class RequestLogsRepository:
         model_options: list[tuple[str, str | None]] | None = None,
         models: list[str] | None = None,
         reasoning_efforts: list[str] | None = None,
+        tier_status: TierStatus | None = None,
         include_success: bool = True,
         include_cancelled: bool = True,
         include_error_other: bool = True,
@@ -1707,6 +1724,16 @@ class RequestLogsRepository:
             conditions.append(RequestLog.account_id.in_(account_ids))
         if api_key_ids:
             conditions.append(RequestLog.api_key_id.in_(api_key_ids))
+        if tier_status is not None:
+            requested = _normalized_service_tier(RequestLog.requested_service_tier)
+            returned = _normalized_service_tier(RequestLog.actual_service_tier)
+            conditions.append(requested.is_not(None))
+            if tier_status == "unconfirmed":
+                conditions.append(returned.is_(None))
+            elif tier_status == "matched":
+                conditions.append(returned == requested)
+            else:
+                conditions.append(returned != requested)
         if model_options:
             pair_conditions = []
             for model, effort in model_options:

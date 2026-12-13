@@ -39,9 +39,17 @@ A WebSocket warm-up with `generate: false` may appear just before the actual tur
 In Codex CLI 0.177.4, an Ultra warm-up can contain only `xhigh`. Check the next
 request for the delegation marker and the Ultra label.
 
-Compare **Requested service tier** and **Returned service tier** for speed.
-A dash under the returned tier means no tier was confirmed. `ultrafast` is a speed tier.
-It does not select the Ultra reasoning mode.
+Use **All service tiers** above the request table to filter the full history. **Tier matches**
+includes Fast requests confirmed as `priority`. **Tier differs** includes a `priority` request
+that returned `default`. **Tier unconfirmed** means the provider omitted a tier. The absence
+of a confirmation does not establish which tier ran. Requests without a requested tier appear
+only in the unfiltered view. See the [service tier policy](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/fast-mode-policy/spec.md).
+
+Open **View Details** to compare the requested and returned values. For example,
+`gpt-6.3-astra (max, default)` with **Requested priority** means the proxy asked for Fast
+with maximum effort and the provider returned the default tier. `ultrafast` affects speed
+independently of the Ultra reasoning mode. Use **First upstream event** and **Response created**
+to see how early the provider responded. Missing times appear as a dash.
 
 If Persistent stops during a single long response, open **Settings → Advanced → Upstream timeouts**.
 Check **Responses stream request budget** for HTTP and WebSocket traffic and

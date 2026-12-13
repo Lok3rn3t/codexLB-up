@@ -608,6 +608,7 @@ export function DashboardPage() {
                         updateFilters({ modelOptions: modelOptionsSelected, offset: 0 })
                       }
                       onStatusChange={(statuses) => updateFilters({ statuses, offset: 0 })}
+                      onTierStatusChange={(tierStatus) => updateFilters({ tierStatus, offset: 0 })}
                       onConversationDismiss={handleConversationDismiss}
                       onReset={() =>
                         updateFilters({
@@ -618,6 +619,7 @@ export function DashboardPage() {
                           modelOptions: [],
                           statuses: [],
                           conversationId: null,
+                          tierStatus: undefined,
                           offset: 0,
                         })
                       }

@@ -22,6 +22,7 @@ from app.modules.request_logs.schemas import (
     RequestLogConversation,
     RequestLogEntry,
 )
+from app.modules.request_logs.types import TierStatus
 from app.modules.shared.schemas import TokenUsageCoverage
 
 
@@ -100,6 +101,7 @@ class RequestLogsService:
         reasoning_efforts: list[str] | None = None,
         status: list[str] | None = None,
         *,
+        tier_status: TierStatus | None = None,
         cache_mode: str = "since",
         timeframe: str | None = None,
         include_sensitive_metadata: bool,
@@ -122,6 +124,7 @@ class RequestLogsService:
             model_options=normalized_model_options,
             models=models,
             reasoning_efforts=reasoning_efforts,
+            tier_status=tier_status,
             include_success=status_filter.include_success,
             include_cancelled=status_filter.include_cancelled,
             include_error_other=status_filter.include_error_other,
@@ -169,6 +172,7 @@ class RequestLogsService:
         model_options: list[RequestLogModelOption] | None = None,
         models: list[str] | None = None,
         reasoning_efforts: list[str] | None = None,
+        tier_status: TierStatus | None = None,
     ) -> RequestLogFilterOptions:
         normalized_model_options = (
             [(option.model, option.reasoning_effort) for option in model_options] if model_options else None
@@ -186,6 +190,7 @@ class RequestLogsService:
             model_options=normalized_model_options,
             models=models,
             reasoning_efforts=reasoning_efforts,
+            tier_status=tier_status,
         )
         api_key_details = await self._repo.get_api_key_details_by_ids(option_api_key_ids)
         option_api_keys = [

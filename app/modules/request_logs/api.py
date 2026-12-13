@@ -26,6 +26,7 @@ from app.modules.request_logs.schemas import (
     RequestLogsResponse,
 )
 from app.modules.request_logs.service import RequestLogModelOption as ServiceRequestLogModelOption
+from app.modules.request_logs.types import TierStatus
 
 router = APIRouter(
     prefix="/api/request-logs",
@@ -82,6 +83,7 @@ async def list_request_logs(
     status: list[str] | None = Query(default=None),
     model: list[str] | None = Query(default=None),
     reasoning_effort: list[str] | None = Query(default=None, alias="reasoningEffort"),
+    tier_status: TierStatus | None = Query(default=None, alias="tierStatus"),
     model_option: list[str] | None = Query(default=None, alias="modelOption"),
     timeframe: str | None = Query(default=None, pattern="^(1h|24h|7d)$"),
     since: datetime | None = Query(default=None),
@@ -109,6 +111,7 @@ async def list_request_logs(
         model_options=parsed_options,
         models=model,
         reasoning_efforts=reasoning_effort,
+        tier_status=tier_status,
         status=status,
         cache_mode="timeframe" if cache_timeframe is not None else "since",
         timeframe=cache_timeframe,
@@ -131,6 +134,7 @@ async def list_request_log_filter_options(
     api_key_id: list[str] | None = Query(default=None, alias="apiKeyId"),
     model: list[str] | None = Query(default=None),
     reasoning_effort: list[str] | None = Query(default=None, alias="reasoningEffort"),
+    tier_status: TierStatus | None = Query(default=None, alias="tierStatus"),
     model_option: list[str] | None = Query(default=None, alias="modelOption"),
     timeframe: str | None = Query(default=None, pattern="^(1h|24h|7d)$"),
     since: datetime | None = Query(default=None),
@@ -152,6 +156,7 @@ async def list_request_log_filter_options(
         model_options=parsed_options,
         models=model,
         reasoning_efforts=reasoning_effort,
+        tier_status=tier_status,
     )
     return RequestLogFilterOptionsResponse(
         account_ids=options.account_ids,

@@ -11,6 +11,7 @@ import {
   type ConversationTimeframe,
   type OverviewTimeframe,
   type RequestLogTimeframe,
+  type TierStatus,
 } from "@/features/dashboard/schemas";
 
 const DASHBOARD_PATH = "/api/dashboard";
@@ -25,6 +26,7 @@ export type RequestLogsListFilters = {
   apiKeyIds?: string[];
   statuses?: string[];
   modelOptions?: string[];
+  tierStatus?: TierStatus;
   timeframe?: Exclude<RequestLogTimeframe, "all">;
   since?: string;
   until?: string;
@@ -38,6 +40,7 @@ export type RequestLogFacetFilters = {
   accountIds?: string[];
   apiKeyIds?: string[];
   modelOptions?: string[];
+  tierStatus?: TierStatus;
 };
 
 export type DashboardOverviewParams = {
@@ -80,6 +83,7 @@ export function getRequestLogs(params: RequestLogsListFilters = {}) {
   appendMany(query, "apiKeyId", params.apiKeyIds);
   appendMany(query, "status", params.statuses);
   appendMany(query, "modelOption", params.modelOptions);
+  if (params.tierStatus) query.set("tierStatus", params.tierStatus);
   if (params.conversationId) {
     query.set("conversation_id", params.conversationId);
   }
@@ -110,6 +114,7 @@ export function getRequestLogOptions(params: RequestLogFacetFilters = {}) {
   appendMany(query, "accountId", params.accountIds);
   appendMany(query, "apiKeyId", params.apiKeyIds);
   appendMany(query, "modelOption", params.modelOptions);
+  if (params.tierStatus) query.set("tierStatus", params.tierStatus);
   const suffix = query.size > 0 ? `?${query.toString()}` : "";
   return get(`${REQUEST_LOGS_PATH}/options${suffix}`, RequestLogFilterOptionsSchema);
 }

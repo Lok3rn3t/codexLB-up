@@ -4,9 +4,10 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { MultiSelectFilter, type MultiSelectOption } from "@/features/dashboard/components/filters/multi-select-filter";
 import { TimeframeSelect } from "@/features/dashboard/components/filters/timeframe-select";
-import type { FilterState } from "@/features/dashboard/schemas";
+import { TierStatusSchema, type FilterState } from "@/features/dashboard/schemas";
 
 export type RequestFiltersProps = {
   filters: FilterState;
@@ -22,6 +23,7 @@ export type RequestFiltersProps = {
   onApiKeyChange: (values: string[]) => void;
   onModelChange: (values: string[]) => void;
   onStatusChange: (values: string[]) => void;
+  onTierStatusChange: (value: FilterState["tierStatus"]) => void;
   onConversationDismiss: () => void;
   onReset: () => void;
 };
@@ -39,6 +41,7 @@ export function RequestFilters({
   onApiKeyChange,
   onModelChange,
   onStatusChange,
+  onTierStatusChange,
   onConversationDismiss,
   onReset,
 }: RequestFiltersProps) {
@@ -81,6 +84,20 @@ export function RequestFilters({
           options={modelOptions}
           onChange={onModelChange}
         />
+        <Select
+          value={filters.tierStatus ?? "all"}
+          onValueChange={(value) => onTierStatusChange(TierStatusSchema.safeParse(value).data)}
+        >
+          <SelectTrigger size="sm" aria-label={t("dashboard.filters.tierStatus")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="start">
+            <SelectItem value="all">{t("dashboard.filters.allTiers")}</SelectItem>
+            <SelectItem value="matched">{t("dashboard.filters.matchedTier")}</SelectItem>
+            <SelectItem value="different">{t("dashboard.filters.differentTier")}</SelectItem>
+            <SelectItem value="unconfirmed">{t("dashboard.filters.unconfirmedTier")}</SelectItem>
+          </SelectContent>
+        </Select>
         <MultiSelectFilter
           label={t("dashboard.filters.statuses")}
           values={filters.statuses}

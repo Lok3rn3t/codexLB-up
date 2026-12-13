@@ -30,6 +30,7 @@ export function requestLogFiltersApplied(filters: FilterState): boolean {
     filters.apiKeyIds.length > 0 ||
     filters.modelOptions.length > 0 ||
     filters.statuses.length > 0 ||
+    Boolean(filters.tierStatus) ||
     Boolean(filters.conversationId)
   );
 }
@@ -41,6 +42,7 @@ const REQUEST_LOG_PARAM_KEYS = [
   "apiKeyId",
   "modelOption",
   "status",
+  "tierStatus",
   "conversationId",
   "limit",
   "offset",
@@ -62,6 +64,7 @@ function parseFilterState(params: URLSearchParams): FilterState {
     apiKeyIds: params.getAll("apiKeyId"),
     modelOptions: params.getAll("modelOption"),
     statuses: params.getAll("status"),
+    tierStatus: params.get("tierStatus") ?? undefined,
     conversationId: params.get("conversationId") || null,
     limit: parseNumber(params.get("limit"), DEFAULT_FILTER_STATE.limit),
     offset: parseNumber(params.get("offset"), DEFAULT_FILTER_STATE.offset),
@@ -99,6 +102,7 @@ function writeFilterState(state: FilterState, base?: URLSearchParams): URLSearch
   if (state.conversationId) {
     params.set("conversationId", state.conversationId);
   }
+  if (state.tierStatus) params.set("tierStatus", state.tierStatus);
   params.set("limit", String(state.limit));
   params.set("offset", String(state.offset));
   return params;
@@ -145,6 +149,7 @@ export function useRequestLogs(options: UseRequestLogsOptions = {}) {
       apiKeyIds: filters.apiKeyIds,
       statuses: filters.statuses,
       modelOptions: filters.modelOptions,
+      tierStatus: filters.tierStatus,
       timeframe,
       conversationId: filters.conversationId ?? undefined,
     }),
@@ -156,8 +161,9 @@ export function useRequestLogs(options: UseRequestLogsOptions = {}) {
       accountIds: filters.accountIds,
       apiKeyIds: filters.apiKeyIds,
       modelOptions: filters.modelOptions,
+      tierStatus: filters.tierStatus,
     }),
-    [filters.accountIds, filters.apiKeyIds, filters.modelOptions, timeframe],
+    [filters.accountIds, filters.apiKeyIds, filters.modelOptions, filters.tierStatus, timeframe],
   );
 
   const {

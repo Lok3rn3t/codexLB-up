@@ -121,10 +121,26 @@ describe("RecentRequestsTable", () => {
     render(<RecentRequestsTable {...PAGINATION_PROPS} accounts={[]} requests={[{
       ...LAYOUT_REQUEST, serviceTier: "priority", requestedServiceTier: "priority", actualServiceTier: null,
     }]} />);
+    expect(screen.getByText("Requested priority · unconfirmed")).toBeInTheDocument();
+    expect(screen.queryByText(/\(.*priority\)/)).not.toBeInTheDocument();
     const details = within(openRequestDetails());
     expect(details.getByText("Requested service tier")).toBeInTheDocument();
     expect(details.getByText("Returned service tier")).toBeInTheDocument();
     expect(details.getAllByText("priority")).toHaveLength(1);
+    expect(details.getByText("Unconfirmed")).toBeInTheDocument();
+  });
+
+  it("recognizes Fast aliases, zero latency and a separate response creation timestamp", () => {
+    render(<RecentRequestsTable {...PAGINATION_PROPS} accounts={[]} requests={[{
+      ...LAYOUT_REQUEST, requestedServiceTier: " FAST ", actualServiceTier: "priority",
+      latencyFirstUpstreamEventMs: 0, latencyResponseCreatedMs: 123,
+    }]} />);
+    expect(screen.queryByText(/requested/i)).not.toBeInTheDocument();
+    const details = within(openRequestDetails());
+    expect(details.getByText("First upstream event")).toBeInTheDocument();
+    expect(details.getByText("0 ms")).toBeInTheDocument();
+    expect(details.getByText("Response created")).toBeInTheDocument();
+    expect(details.getByText("123 ms")).toBeInTheDocument();
   });
 
   it("does not infer Ultra or Persistent on historical fixed effort rows", () => {

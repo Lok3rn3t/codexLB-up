@@ -416,9 +416,10 @@ export function RecentRequestsTable({
               const isEmailLabel = !!(request.accountId && emailLabelIds.has(request.accountId));
               const errorPreview = request.errorMessage || request.errorCode || "-";
               const hasError = !!(request.errorCode || request.errorMessage);
-              const visibleServiceTier = request.actualServiceTier ?? request.serviceTier;
-              const showRequestedTier =
-                !!request.requestedServiceTier && request.requestedServiceTier !== visibleServiceTier;
+              const requestedTier = request.requestedServiceTier?.trim();
+              const returnedTier = request.actualServiceTier?.trim();
+              const visibleServiceTier = returnedTier || (requestedTier ? null : request.serviceTier);
+              const showRequestedTier = requestedTier && normalizedTier(requestedTier) !== normalizedTier(returnedTier);
               const planType = request.planType?.trim().toLowerCase() || null;
               const planLabel = planType ? formatPlanLabel(planType) : "--";
               const upstreamTransport = request.upstreamTransport;
@@ -474,7 +475,9 @@ export function RecentRequestsTable({
                       ) : null}
                       {showRequestedTier ? (
                         <div className="text-[11px] text-muted-foreground">
-                          {t("dashboard.requests.requestedTier", { tier: request.requestedServiceTier })}
+                          {returnedTier
+                            ? t("dashboard.requests.requestedTier", { tier: requestedTier })
+                            : t("dashboard.requests.unconfirmedTier", { tier: requestedTier })}
                         </div>
                       ) : null}
                     </div>
@@ -615,11 +618,11 @@ export function RecentRequestsTable({
                 {selectedRequest?.reasoningEffort ? (
                   <RequestDetailField label={t("dashboard.requestDetails.reasoningEffort")} value={selectedRequest.reasoningEffort} mono />
                 ) : null}
-                {selectedRequest?.requestedServiceTier ? (
+                {selectedRequest?.requestedServiceTier?.trim() ? (
                   <RequestDetailField label={t("dashboard.requestDetails.requestedTier")} value={selectedRequest.requestedServiceTier} />
                 ) : null}
-                {selectedRequest?.actualServiceTier || selectedRequest?.requestedServiceTier ? (
-                  <RequestDetailField label={t("dashboard.requestDetails.actualTier")} value={selectedRequest.actualServiceTier ?? "—"} />
+                {selectedRequest?.actualServiceTier?.trim() || selectedRequest?.requestedServiceTier?.trim() ? (
+                  <RequestDetailField label={t("dashboard.requestDetails.actualTier")} value={selectedRequest.actualServiceTier?.trim() || t("dashboard.requestDetails.unconfirmed")} />
                 ) : selectedRequest?.serviceTier ? (
                   <RequestDetailField label={t("dashboard.requestDetails.serviceTier")} value={selectedRequest.serviceTier} />
                 ) : null}
@@ -629,6 +632,8 @@ export function RecentRequestsTable({
                 <RequestDetailField label={t("dashboard.requestDetails.elapsed")} value={formatElapsed(selectedRequest?.latencyMs ?? null)} />
                 <RequestDetailField label="TTFT" value={formatElapsed(selectedRequest?.latencyFirstTokenMs ?? null)} />
                 <RequestDetailField label={t("dashboard.requestDetails.queue")} value={formatElapsed(selectedRequest?.latencyQueueMs ?? null)} />
+                <RequestDetailField label={t("dashboard.requestDetails.firstUpstream")} value={formatElapsed(selectedRequest?.latencyFirstUpstreamEventMs)} />
+                <RequestDetailField label={t("dashboard.requestDetails.created")} value={formatElapsed(selectedRequest?.latencyResponseCreatedMs)} />
                 <RequestDetailField label="TPS" value={selectedRequest ? (formatGenerationSpeed(selectedRequest) ?? "—") : "—"} />
                 {selectedRequest?.reasoningTokens != null ? (
                   <RequestDetailField
@@ -770,6 +775,11 @@ export function RecentRequestsTable({
       </Dialog>
     </div>
   );
+}
+
+function normalizedTier(value: string | undefined) {
+  const tier = value?.toLowerCase();
+  return tier === "fast" ? "priority" : tier;
 }
 
 type RequestDetailFieldProps = {

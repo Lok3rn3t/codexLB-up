@@ -37,6 +37,7 @@ function renderFilters(
     onApiKeyChange: vi.fn(),
     onModelChange: vi.fn(),
     onStatusChange: vi.fn(),
+    onTierStatusChange: vi.fn(),
     onConversationDismiss: vi.fn(),
     onReset: vi.fn(),
   };
@@ -155,4 +156,12 @@ describe("RequestFilters conversation badge", () => {
     expect(span).toHaveAttribute("title", longId);
     expect(span).toHaveClass("truncate");
   });
+});
+
+it("can select only requests whose returned tier differs", async () => {
+  const user = userEvent.setup();
+  const props = renderFilters();
+  await user.click(screen.getByRole("combobox", { name: "Service tier confirmation" }));
+  await user.click(await screen.findByRole("option", { name: "Tier differs" }));
+  expect(props.onTierStatusChange).toHaveBeenCalledWith("different");
 });
