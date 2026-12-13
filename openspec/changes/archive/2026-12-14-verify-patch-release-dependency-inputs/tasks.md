@@ -1,0 +1,3 @@
+- [x] 1. Compare resolved manifests with upstream registries, toolchain revisions and container digests.
+- [x] 2. Regenerate the dashboard locks and run the frozen install, static checks, production build and dashboard tests.
+- [x] 3. Verify the optional database upgrade image, Compose constraints and release specifications.

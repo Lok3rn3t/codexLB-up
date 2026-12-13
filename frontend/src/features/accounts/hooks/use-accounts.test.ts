@@ -32,7 +32,15 @@ describe("useAccounts", () => {
     const queryClient = createTestQueryClient();
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
     let usageResetBody: unknown;
+    let uploaded: { name: string; type: string; text: string } | undefined;
     server.use(
+      http.post("/api/accounts/import", async ({ request }) => {
+        const part = (await request.clone().formData()).get("auth_json");
+        if (part && typeof part !== "string") {
+          uploaded = { name: part.name, type: part.type, text: await part.text() };
+        }
+        // Let the regular handler create the account for the deletion check.
+      }),
       http.post("/api/accounts/:accountId/usage-reset-credits/consume", async ({ params, request }) => {
         const accountId = String(params.accountId);
         usageResetBody = await request.json();
@@ -76,9 +84,15 @@ describe("useAccounts", () => {
     });
     expect(routingPolicyResult.routingPolicy).toBe("preserve");
 
-    const imported = await result.current.importMutation.mutateAsync(
-      new File(["{}"], "auth.json", { type: "application/json" }),
-    );
+    // Vitest 5.1 cannot translate jsdom 31.3 Blob internals into a fetch body.
+    // Build the upload with the same File and FormData that fetch uses.
+    const form = await new Response(new URLSearchParams()).formData();
+    const { File: NativeFile } = await vi.importActual<{ File: typeof File }>("node:buffer");
+    const file = new NativeFile(["{}"], "auth.json", { type: "application/json" });
+    vi.stubGlobal("FormData", form.constructor);
+    vi.stubGlobal("File", NativeFile);
+    const imported = await result.current.importMutation.mutateAsync(file).finally(() => vi.unstubAllGlobals());
+    expect(uploaded).toEqual({ name: "auth.json", type: "application/json", text: "{}" });
     await result.current.deleteMutation.mutateAsync({ accountId: imported.accountId, deleteHistory: false });
 
     await waitFor(() => {
