@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from app.core.openai.exceptions import ClientPayloadError
+from app.core.openai.reasoning import SELECTABLE_REASONING_EFFORTS, ReasoningTurn
 from app.core.openai.tool_call_safety import is_downstream_side_effect_tool_call_item
 from app.core.types import JsonObject, JsonValue
 from app.core.utils.json_guards import is_json_list, is_json_mapping
@@ -657,6 +658,8 @@ class ResponsesTextControls(BaseModel):
 class ResponsesRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
     _codex_lb_client_reasoning_effort: str | None = PrivateAttr(default=None)
+    _codex_lb_reasoning_turn: ReasoningTurn | None = PrivateAttr(default=None)
+    _codex_lb_configuration_efforts: tuple[tuple[int, str], ...] | None = PrivateAttr(default=None)
     _codex_lb_provider_reasoning_effort_materialized: bool = PrivateAttr(default=False)
 
     @model_validator(mode="before")
@@ -778,6 +781,10 @@ class ResponsesRequest(BaseModel):
             payload.pop("tools", None)
         return payload
 
+    @property
+    def reasoning_turn(self) -> ReasoningTurn:
+        return self._codex_lb_reasoning_turn or ReasoningTurn(self.reasoning.effort if self.reasoning else None)
+
     def to_payload(self) -> JsonObject:
         payload = _strip_unsupported_fields(self.model_dump_for_forwarding())
         _normalize_compaction_trigger_singleton(payload)
@@ -790,6 +797,8 @@ class ResponsesRequest(BaseModel):
 class ResponsesCompactRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
     _codex_lb_client_reasoning_effort: str | None = PrivateAttr(default=None)
+    _codex_lb_reasoning_turn: ReasoningTurn | None = PrivateAttr(default=None)
+    _codex_lb_configuration_efforts: tuple[tuple[int, str], ...] | None = PrivateAttr(default=None)
 
     @model_validator(mode="before")
     @classmethod
@@ -833,6 +842,10 @@ class ResponsesCompactRequest(BaseModel):
     @classmethod
     def _ensure_store_false(cls, value: bool) -> bool:
         return False
+
+    @property
+    def reasoning_turn(self) -> ReasoningTurn:
+        return self._codex_lb_reasoning_turn or ReasoningTurn(self.reasoning.effort if self.reasoning else None)
 
     def to_payload(self) -> JsonObject:
         payload: MutableJsonObject = self.model_dump(mode="json", exclude_none=True)
@@ -1916,7 +1929,7 @@ def _normalize_thinking_alias(
             return {"effort": "medium"}
     if isinstance(thinking, str):
         normalized = thinking.strip().lower()
-        if normalized in {"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}:
+        if normalized in SELECTABLE_REASONING_EFFORTS:
             return {"effort": normalized}
         if normalized in {"enabled", "true", "on"}:
             return {"effort": "medium"}

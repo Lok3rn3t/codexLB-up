@@ -740,6 +740,66 @@ async def test_api_key_update_accepts_fast_service_tier_alias(async_client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("policy", "expected"),
+    [
+        ({"enforcedReasoningEffort": "persistent"}, 200),
+        ({"enforcedReasoningEffort": "high"}, 403),
+        ({"allowedReasoningEfforts": ["high"]}, 403),
+        ({"allowedReasoningEfforts": ["persistent"]}, 200),
+    ],
+)
+async def test_persistent_deadline_is_authorized_without_injecting_effort(async_client, monkeypatch, policy, expected):
+    await _populate_test_registry()
+    assert (await async_client.put("/api/settings", json={"apiKeyAuthEnabled": True})).status_code == 200
+    key = await async_client.post("/api/api-keys/", json={"name": "deadline", **policy})
+    assert key.status_code == 200
+    headers = {"Authorization": f"Bearer {key.json()['key']}"}
+    await _import_account(async_client, "acc_deadline", "deadline@example.invalid")
+    captured = []
+
+    async def fake_stream(payload, *_args, **_kwargs):
+        captured.append(payload.to_payload())
+        event = {
+            "type": "response.completed",
+            "response": {
+                "id": "resp_deadline",
+                "status": "completed",
+                "output": [],
+                "usage": {"input_tokens": 3, "output_tokens": 2},
+            },
+        }
+        yield f"data: {json.dumps(event)}\n\n"
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", fake_stream)
+    reasoning = {"experimental": {"persistent": {"deadline": "24h"}}}
+    body = {"model": sorted(_TEST_MODELS)[0], "input": "test", "reasoning": reasoning, "tools": [{"type": "clock"}]}
+    response = await async_client.post("/v1/responses", headers=headers, json=body)
+    assert response.status_code == expected
+    if expected == 200:
+        [wire] = captured
+        assert wire["reasoning"] == reasoning
+        assert wire["tools"] == body["tools"]
+        async with SessionLocal() as session:
+            row = (await session.execute(select(RequestLog).where(RequestLog.model == body["model"]))).scalar_one()
+            assert row.reasoning_effort is None and row.reasoning_mode == "persistent"
+    else:
+        assert response.json()["error"]["code"] == "reasoning_effort_not_allowed"
+        assert not captured
+    conflict = await async_client.post(
+        "/v1/responses",
+        headers=headers,
+        json={
+            **body,
+            "reasoning": {**reasoning, "effort": "high"},
+        },
+    )
+    assert conflict.status_code == 400
+    assert conflict.json()["error"]["code"] == "invalid_request_error"
+    assert len(captured) == int(expected == 200)
+
+
+@pytest.mark.asyncio
 async def test_api_key_enforces_model_and_reasoning_for_responses(async_client, monkeypatch):
     await _populate_test_registry()
     model_ids = sorted(_TEST_MODELS)
@@ -2568,16 +2628,24 @@ async def test_api_key_create_accepts_uppercase_enforced_reasoning(async_client)
 
 
 @pytest.mark.asyncio
-async def test_api_key_create_accepts_extended_enforced_reasoning(async_client):
+@pytest.mark.parametrize("mode", ["ultra", "persistent"])
+async def test_api_key_create_accepts_extended_enforced_reasoning(async_client, mode):
     created = await async_client.post(
         "/api/api-keys/",
         json={
             "name": "extended-enforcement",
-            "enforcedReasoningEffort": "ULTRA",
+            "enforcedReasoningEffort": mode.upper(),
         },
     )
     assert created.status_code == 200
-    assert created.json()["enforcedReasoningEffort"] == "ultra"
+    assert created.json()["enforcedReasoningEffort"] == mode
+    updated = await async_client.patch(
+        f"/api/api-keys/{created.json()['id']}",
+        json={"enforcedReasoningEffort": None, "allowedReasoningEfforts": ["PERSISTENT", "ultra"]},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["allowedReasoningEfforts"] == ["ultra", "persistent"]
+    assert updated.json()["enforcedReasoningEffort"] is None
 
 
 @pytest.mark.asyncio
@@ -2602,7 +2670,8 @@ async def test_api_key_update_accepts_uppercase_enforced_reasoning(async_client)
 
 
 @pytest.mark.asyncio
-async def test_api_key_update_accepts_extended_enforced_reasoning(async_client):
+@pytest.mark.parametrize("effort", ["max", "ultra", "persistent"])
+async def test_api_key_update_accepts_extended_enforced_reasoning(async_client, effort):
     created = await async_client.post(
         "/api/api-keys/",
         json={
@@ -2615,11 +2684,11 @@ async def test_api_key_update_accepts_extended_enforced_reasoning(async_client):
     updated = await async_client.patch(
         f"/api/api-keys/{key_id}",
         json={
-            "enforcedReasoningEffort": "MAX",
+            "enforcedReasoningEffort": effort.upper(),
         },
     )
     assert updated.status_code == 200
-    assert updated.json()["enforcedReasoningEffort"] == "max"
+    assert updated.json()["enforcedReasoningEffort"] == effort
 
 
 @pytest.mark.asyncio
@@ -2681,7 +2750,8 @@ async def test_api_key_reasoning_effort_allowlist_is_normalized_and_enforced(asy
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("endpoint", ["/backend-api/codex/responses/compact", "/v1/responses/compact"])
-async def test_api_key_reasoning_allowlist_rejects_compact_before_upstream(async_client, monkeypatch, endpoint):
+@pytest.mark.parametrize("effort", ["max", "persistent", "disabled"])
+async def test_api_key_reasoning_allowlist_rejects_compact_before_upstream(async_client, monkeypatch, endpoint, effort):
     enabled = await async_client.put(
         "/api/settings",
         json={
@@ -2706,7 +2776,7 @@ async def test_api_key_reasoning_allowlist_rejects_compact_before_upstream(async
     response = await async_client.post(
         endpoint,
         headers={"Authorization": f"Bearer {key}"},
-        json={"model": "model-alpha", "instructions": "hi", "input": [], "reasoning": {"effort": "max"}},
+        json={"model": "model-alpha", "instructions": "hi", "input": [], "reasoning": {"effort": effort}},
     )
 
     assert response.status_code == 403

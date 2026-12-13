@@ -474,7 +474,11 @@ async def test_automations_run_history_keeps_claimed_model_snapshot(async_client
 
 
 @pytest.mark.asyncio
-async def test_automations_run_now_aliases_ultra_reasoning_to_max_on_wire(async_client, monkeypatch):
+@pytest.mark.parametrize(
+    ("model", "mode", "wire"),
+    [("gpt-5.6-sol", "ultra", "max"), ("gpt-6.3-astra", "ultra", "xhigh"), ("gpt-6.3-astra", "persistent", "disabled")],
+)
+async def test_automations_run_now_preserves_selected_mode(async_client, monkeypatch, model, mode, wire):
     started_at = utcnow()
     accounts = await _create_accounts("auto-ultra-wire-alias")
     compact_requests = []
@@ -485,8 +489,6 @@ async def test_automations_run_now_aliases_ultra_reasoning_to_max_on_wire(async_
 
     monkeypatch.setattr("app.modules.automations.service.core_compact_responses", _fake_compact)
 
-    # ``gpt-5.6-sol`` comes from the bootstrap catalog (registry snapshot is
-    # reset per test) and advertises the client-plane ``ultra`` effort.
     create_response = await async_client.post(
         "/api/automations",
         json={
@@ -498,15 +500,15 @@ async def test_automations_run_now_aliases_ultra_reasoning_to_max_on_wire(async_
                 "timezone": "UTC",
                 "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
             },
-            "model": "gpt-5.6-sol",
-            "reasoningEffort": "ultra",
+            "model": model,
+            "reasoningEffort": mode,
             "prompt": "ultra ping",
             "accountIds": [accounts[0].id],
         },
     )
     assert create_response.status_code == 200
     automation_id = create_response.json()["id"]
-    assert create_response.json()["reasoningEffort"] == "ultra"
+    assert create_response.json()["reasoningEffort"] == mode
 
     run_response = await async_client.post(f"/api/automations/{automation_id}/run-now")
     assert run_response.status_code == 202
@@ -516,13 +518,13 @@ async def test_automations_run_now_aliases_ultra_reasoning_to_max_on_wire(async_
     runs_response = await async_client.get(f"/api/automations/{automation_id}/runs")
     assert runs_response.status_code == 200
     run_item = runs_response.json()["items"][0]
-    assert run_item["reasoningEffort"] == "ultra"
+    assert run_item["reasoningEffort"] == mode
 
     # ...but the compact request sent upstream carries the wire-safe alias.
     assert len(compact_requests) == 1
-    assert compact_requests[0].model == "gpt-5.6-sol"
+    assert compact_requests[0].model == model
     assert compact_requests[0].reasoning is not None
-    assert compact_requests[0].reasoning.effort == "max"
+    assert compact_requests[0].reasoning.effort == wire
 
     async with SessionLocal() as session:
         request_logs_repository = RequestLogsRepository(session)
@@ -537,8 +539,9 @@ async def test_automations_run_now_aliases_ultra_reasoning_to_max_on_wire(async_
             )
         ]
         assert len(matching_logs) == 1
-        assert matching_logs[0].model == "gpt-5.6-sol"
-        assert matching_logs[0].reasoning_effort == "max"
+        assert matching_logs[0].model == model
+        assert matching_logs[0].reasoning_effort == wire
+        assert matching_logs[0].reasoning_mode == mode
 
 
 @pytest.mark.asyncio

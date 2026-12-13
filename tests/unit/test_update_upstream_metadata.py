@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.core.types import JsonValue
 from app.core.usage.pricing import ModelPrice
 from app.core.usage.pricing_catalog import encode_snapshot
 from scripts import update_upstream_metadata as script
@@ -84,6 +85,37 @@ async def test_generation_preserves_unchanged_snapshot_and_fails_before_writing_
         await script.main()
     assert path.read_text() == original
     assert 'CODEX_VERSION = "1.2.3"' in version_path.read_text()
+
+
+def test_bundle_includes_only_advertised_mode_messages():
+    common: dict[str, JsonValue] = {
+        "display_name": "Public",
+        "visibility": "list",
+        "shell_type": "shell_command",
+        "supported_in_api": True,
+        "context_window": 123456,
+        "available_in_plans": ["plus"],
+        "base_instructions": "not bundled",
+        "model_messages": {
+            "instructions_template": "not bundled",
+            "persistent_instructions": "mode instructions",
+            "persistent_turn_budget": {"budget_seconds": 86400},
+        },
+    }
+    fixed, long_running = script.public_release_models(
+        {
+            "models": [
+                {**common, "slug": "fixed"},
+                {**common, "slug": "long", "supported_reasoning_levels": [{"effort": "persistent"}]},
+            ]
+        }
+    )
+    assert "model_messages" not in fixed
+    assert "base_instructions" not in long_running
+    assert long_running["model_messages"] == {
+        "persistent_instructions": "mode instructions",
+        "persistent_turn_budget": {"budget_seconds": 86400},
+    }
 
 
 def test_fetch_rejects_oversized_response_before_json_parsing(monkeypatch):

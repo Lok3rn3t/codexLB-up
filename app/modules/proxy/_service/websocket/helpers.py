@@ -711,6 +711,8 @@ def _prepare_websocket_request_state_for_account_switch(
 def _retire_websocket_continuity_anchor(continuity_state: _WebSocketContinuityState) -> None:
     """Drop the completed-response anchor and the state that only exists for it."""
     continuity_state.last_completed_response_id = None
+    continuity_state.last_reasoning_turn = None
+    continuity_state.last_reasoning_model = None
     continuity_state.last_completed_connection_id = None
     continuity_state.last_completed_output_count = 0
     continuity_state.last_completed_output_fingerprint = None
@@ -889,6 +891,8 @@ def _record_websocket_continuity_completion(
     # is cleared rather than left stale when the completed turn cannot
     # provide one.
     continuity_state.last_completed_response_id = response_id
+    continuity_state.last_reasoning_turn = request_state.reasoning_turn
+    continuity_state.last_reasoning_model = request_state.model
     completed_output = (
         output
         if isinstance(output, list) and request_state.input_covers_anchor_context and request_state.input_item_count > 0

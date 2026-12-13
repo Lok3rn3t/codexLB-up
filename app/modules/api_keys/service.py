@@ -18,6 +18,7 @@ from app.core.clients.thread_cache_identity import (
     THREAD_CACHE_IDENTITY_MODES,
     normalize_thread_cache_identity_mode,
 )
+from app.core.openai.reasoning import SELECTABLE_REASONING_EFFORTS
 from app.core.usage.pricing import (
     UsageTokens,
     calculate_cost_microdollars_from_usage,
@@ -1531,9 +1532,8 @@ def _normalize_model_slug(value: str | None) -> str | None:
     return normalized
 
 
-_REASONING_EFFORT_ORDER = ("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
-_SUPPORTED_REASONING_EFFORTS = frozenset({"none", *_REASONING_EFFORT_ORDER})
-_SUPPORTED_SELECTABLE_REASONING_EFFORTS = frozenset(_REASONING_EFFORT_ORDER)
+_SUPPORTED_REASONING_EFFORTS = frozenset({"none", *SELECTABLE_REASONING_EFFORTS})
+_SUPPORTED_SELECTABLE_REASONING_EFFORTS = frozenset(SELECTABLE_REASONING_EFFORTS)
 _SUPPORTED_SERVICE_TIERS = frozenset({"auto", "default", "priority", "flex", "ultrafast"})
 
 
@@ -1576,13 +1576,13 @@ def _normalize_allowed_reasoning_efforts(values: list[str] | None) -> list[str] 
             raise ApiKeyValidationError("Allowed reasoning efforts must be strings")
         effort = value.strip().lower()
         if effort not in _SUPPORTED_SELECTABLE_REASONING_EFFORTS:
-            options = ", ".join(_REASONING_EFFORT_ORDER)
+            options = ", ".join(SELECTABLE_REASONING_EFFORTS)
             raise ApiKeyValidationError(f"Unsupported allowed reasoning effort '{effort}'. Expected one of: {options}")
         normalized.add(effort)
 
     if not normalized:
         raise ApiKeyValidationError("Allowed reasoning efforts must not be empty")
-    return [effort for effort in _REASONING_EFFORT_ORDER if effort in normalized]
+    return [effort for effort in SELECTABLE_REASONING_EFFORTS if effort in normalized]
 
 
 def _normalize_service_tier(value: str | None) -> str | None:

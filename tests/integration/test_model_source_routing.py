@@ -3168,6 +3168,104 @@ async def test_source_chat_reasoning_allowlist_rejects_before_source_dispatch(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["chat", "responses", "update"])
+@pytest.mark.parametrize(
+    ("mode", "wire", "declare_levels"),
+    [("ultra", "high", True), ("persistent", "disabled", True), ("ultra", "max", False)],
+)
+async def test_source_reasoning_modes_use_selected_catalog_and_log_wire(
+    async_client, source_upstream, route, mode, wire, declare_levels
+):
+    model = "source-mode-override" if declare_levels else "gpt-6.3-astra"
+    captured: dict[str, object] = {}
+
+    async def completion(request: web.Request) -> web.Response:
+        captured.update(await request.json())
+        if route == "chat":
+            return web.json_response(_chat_completion_body(model))
+        return web.json_response(
+            {
+                "id": "resp_source_mode",
+                "object": "response",
+                "status": "completed",
+                "model": model,
+                "output": [],
+            }
+        )
+
+    base_url = await source_upstream(completion)
+    source_id = await _create_model_source(
+        async_client,
+        name=model,
+        model=model,
+        base_url=base_url,
+        supports_responses=route != "chat",
+        raw_metadata_json=json.dumps(
+            {
+                "supports_reasoning": True,
+                "supported_reasoning_levels": ["high", "xhigh", "max", "ultra", "persistent"],
+                "multi_agent_reasoning_effort": "high",
+            }
+            if declare_levels
+            else {"supports_reasoning": True}
+        ),
+    )
+    headers = {}
+    if not declare_levels:
+        # Force the source route for a slug that also exists in the bundled subscription catalog.
+        await _enable_api_key_auth(async_client)
+        key = await async_client.post(
+            "/api/api-keys/", json={"name": "source-shadow-key", "assignedSourceIds": [source_id]}
+        )
+        assert key.status_code == 200
+        headers["Authorization"] = f"Bearer {key.json()['key']}"
+
+    if route == "chat":
+        response = await async_client.post(
+            "/v1/chat/completions",
+            headers=headers,
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": "hi"}],
+                "reasoning_effort": mode,
+            },
+        )
+        assert response.status_code == 200
+        assert captured["reasoning_effort"] == wire
+    elif route == "update":
+        response = await async_client.post(
+            "/v1/responses",
+            headers=headers,
+            json={
+                "model": model,
+                "instructions": "hi",
+                "reasoning": {"effort": "max"},
+                "input": [{"type": "configuration_update", "reasoning": {"effort": mode}}],
+            },
+        )
+        assert response.status_code == 200
+        assert captured["reasoning"] == {"effort": "max"}
+        assert captured["input"] == [{"type": "configuration_update", "reasoning": {"effort": wire}}]
+    else:
+        response = await async_client.post(
+            "/v1/responses",
+            headers=headers,
+            json={
+                "model": model,
+                "instructions": "hi",
+                "thinking": mode,
+                "input": [],
+            },
+        )
+        assert response.status_code == 200
+        assert captured["reasoning"] == {"effort": wire}
+        assert "thinking" not in captured
+    async with SessionLocal() as session:
+        log = (await session.execute(select(RequestLog).where(RequestLog.model == model))).scalar_one()
+        assert (log.reasoning_effort, log.reasoning_mode) == (wire, mode)
+
+
+@pytest.mark.asyncio
 async def test_source_chat_reasoning_allowlist_preserves_client_plane_effort(async_client, source_upstream):
     await _enable_api_key_auth(async_client)
     captured: dict[str, object] = {}

@@ -413,3 +413,56 @@ See [spec.md](spec.md) and the [change context](../../changes/archive/2026-12-10
 ## Quota handoff in 1.27.2
 
 A replay-validated complete local conversation can leave a quota-rejected dispatch account before output is visible. Explicit anchors, files, turn state, single-account policy, and visible-output boundaries retain their ownership. Tool-output-only continuations keep the anchor their calls require. Missing or opaque context cannot be invented; clients must retain usable history. See [spec.md](spec.md) and the [handoff context](../../changes/archive/2026-12-10-preserve-context-during-quota-handoff/context.md).
+
+## Codex reasoning modes
+
+The [Codex 0.177.4 resolver](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/protocol/src/openai_models/reasoning_effort.rs)
+selects a concrete effort for Ultra. The [client tests](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/tests/suite/reasoning_effort_override.rs)
+cover changes during a session. [Multi-agent instructions](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/session/multi_agents.rs)
+and long-running task control are client responsibilities.
+
+| Selection on GPT-6.3 Astra | Outgoing effort | Additional evidence |
+| --- | --- | --- |
+| xhigh | `xhigh` | A plain xhigh value does not identify Ultra |
+| max | `max` | Fixed level |
+| Ultra | `xhigh` | Explicit mode selection or compatible Codex developer instructions |
+| Persistent | `disabled` | Codex supplies its long-running instructions and manages the budget |
+
+An explicit `ultra` uses the effective model's `multi_agent_reasoning_effort` when that
+value is an advertised fixed effort. Otherwise the proxy tries `max`, then the last
+advertised fixed level, then `medium`. Both modes are excluded from fixed-level candidates.
+An unknown model or a source with no declared levels retains the legacy `max` mapping.
+A source that shadows a subscription model uses its own metadata. A plain effort, an
+automation ping or a key override cannot launch agents or control the calling process.
+
+Codex may retain the initial effort and send `configuration_update` input items.
+The latest reasoning update determines the active effort. A direct WebSocket continuation
+can inherit the previous selection only when the preceding response ID, model and initial
+selection match. A fixed key replaces the baseline and updates. An allowlist checks the
+active choice and removes any disallowed effort from replayed settings. See the
+[key policy](../api-keys/context.md#codex-reasoning-policy).
+
+The [public Responses beta](https://developers.openai.com/api/docs/guides/persistent-reasoning)
+uses a distinct request form on supported endpoints.
+
+```json
+{
+  "model": "gpt-6.3-astra",
+  "input": "Compare the supplied reports and check your conclusions.",
+  "reasoning": {"experimental": {"persistent": {"deadline": "24h"}}},
+  "tools": [{"type": "clock"}]
+}
+```
+
+Keep `reasoning.effort` absent in this form. The proxy forwards the deadline and checks it
+as Persistent. An incompatible effort or update is a 400 error. A conflicting key is a
+403 error. Endpoint access, hosted tools and client continuity remain prerequisites.
+The Codex task budget spans calls. It does not change the 7,200-second default per
+streaming Responses request or the separate HTTP session bridge budget of the same length.
+Model sources must explicitly advertise hosted tools they support.
+
+The dashboard stores an optional observed mode separately from the active wire effort,
+requested service tier and returned service tier. A developer marker is a display hint.
+It grants no access. A signed owner hop can recover only what remains observable in the
+authorized request and key. A plain `xhigh` that arrives without evidence stays unlabeled.
+Historical rows retain their original values. See [setup](../../../docs/client-setup.md#ultra-and-persistent-on-gpt-63-astra).

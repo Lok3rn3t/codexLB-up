@@ -459,9 +459,14 @@ export function RecentRequestsTable({
                   </TableCell> : null}
                   {isColumnVisible("model") ? <TableCell className="truncate align-top">
                     <div className="leading-tight">
-                      <span className="font-mono text-xs">
+                      <span className="block break-words whitespace-normal font-mono text-xs">
                         {formatModelLabel(request.model, request.reasoningEffort, visibleServiceTier)}
                       </span>
+                      {request.reasoningMode ? (
+                        <div className="mt-1 text-xs font-medium text-foreground">
+                          {t(`common.reasoning.${request.reasoningMode}`)}
+                        </div>
+                      ) : null}
                       {request.requestKind === "warmup" || request.requestKind === "limit_warmup" ? (
                         <div className="mt-1 text-xs text-muted-foreground">
                           {REQUEST_KIND_LABELS.warmup}
@@ -603,7 +608,21 @@ export function RecentRequestsTable({
               />
               <div className="grid gap-3 sm:grid-cols-3">
                 <RequestDetailField label={t("dashboard.requests.columns.status")} value={selectedRequest ? t(`dashboard.requestStatus.${selectedRequest.status}`, { defaultValue: REQUEST_STATUS_LABELS[selectedRequest.status] ?? selectedRequest.status }) : "—"} />
-                <RequestDetailField label={t("dashboard.requests.columns.model")} value={selectedRequest ? formatModelLabel(selectedRequest.model, selectedRequest.reasoningEffort, selectedRequest.actualServiceTier ?? selectedRequest.serviceTier) : "—"} mono />
+                <RequestDetailField label={t("dashboard.requests.columns.model")} value={selectedRequest?.model ?? "—"} mono />
+                {selectedRequest?.reasoningMode ? (
+                  <RequestDetailField label={t("dashboard.requestDetails.reasoningMode")} value={t(`common.reasoning.${selectedRequest.reasoningMode}`)} />
+                ) : null}
+                {selectedRequest?.reasoningEffort ? (
+                  <RequestDetailField label={t("dashboard.requestDetails.reasoningEffort")} value={selectedRequest.reasoningEffort} mono />
+                ) : null}
+                {selectedRequest?.requestedServiceTier ? (
+                  <RequestDetailField label={t("dashboard.requestDetails.requestedTier")} value={selectedRequest.requestedServiceTier} />
+                ) : null}
+                {selectedRequest?.actualServiceTier || selectedRequest?.requestedServiceTier ? (
+                  <RequestDetailField label={t("dashboard.requestDetails.actualTier")} value={selectedRequest.actualServiceTier ?? "—"} />
+                ) : selectedRequest?.serviceTier ? (
+                  <RequestDetailField label={t("dashboard.requestDetails.serviceTier")} value={selectedRequest.serviceTier} />
+                ) : null}
                 <RequestDetailField label={t("dashboard.requestDetails.requestKind")} value={selectedRequest ? (REQUEST_KIND_LABELS[selectedRequest.requestKind] ?? selectedRequest.requestKind) : "—"} />
                 <RequestDetailField label={t("dashboard.requests.columns.plan")} value={selectedRequest?.planType ? formatPlanLabel(selectedRequest.planType) : "—"} />
                 <RequestDetailField label={t("usage.tokens.state")} value={tokenUsageLabel(selectedRequest?.usageCompleteness)} />
@@ -784,7 +803,7 @@ function RequestDetailField({
         ) : null}
       </div>
       <div className="flex flex-col items-start gap-2">
-        <p className={`min-w-0 flex-1 break-all text-sm leading-relaxed ${mono ? "font-mono" : ""}`}>
+        <p className={`min-w-0 flex-1 wrap-anywhere text-sm leading-relaxed ${mono ? "font-mono" : ""}`}>
           {value}
         </p>
       </div>

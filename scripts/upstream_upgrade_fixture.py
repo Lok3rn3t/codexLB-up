@@ -41,9 +41,8 @@ API_KEY = "sk-clb-upgrade-fixture-not-a-real-secret"
 TOTP_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 SOURCE_VERSION = "1.25.0-beta.9"
 
-# Full rows protect all existing account/key/auth/history fields. Only settings
-# use a projection: upstream has already retired two overflow configuration
-# columns in the target's existing migrations.
+# Protect all original account, key, auth and history fields. The settings
+# projection omits two overflow columns retired by inherited migrations.
 SNAPSHOT_QUERIES = {
     "accounts": "SELECT * FROM accounts ORDER BY id",
     "api_keys": "SELECT * FROM api_keys ORDER BY id",
@@ -58,15 +57,28 @@ SNAPSHOT_QUERIES = {
 }
 
 
+def _table_digest(cursor: sqlite3.Cursor, *, table: str, version: str) -> str:
+    columns = tuple(field[0] for field in cursor.description)
+    rows = cursor.fetchall()
+    assert rows, f"Missing fixture rows: {table}"
+    if table == "request_logs" and version != SOURCE_VERSION:
+        # The 1.27.4 migration adds a nullable mode without backfilling history.
+        # Validate that field separately and compare every original name and value.
+        assert "reasoning_mode" in columns, "Missing request_logs.reasoning_mode"
+        index = columns.index("reasoning_mode")
+        assert all(row[index] is None for row in rows), "Historical reasoning mode must remain null"
+        columns = columns[:index] + columns[index + 1 :]
+        rows = [row[:index] + row[index + 1 :] for row in rows]
+    return hashlib.sha256(repr((columns, rows)).encode()).hexdigest()
+
+
 def snapshot() -> dict[str, str]:
     settings = get_settings()
     result = {"encryption.key": hashlib.sha256(settings.encryption_key_file.read_bytes()).hexdigest()}
     database_path = settings.data_dir / "store.db"
     with sqlite3.connect(database_path.as_uri() + "?mode=ro", uri=True) as connection:
         for name, query in SNAPSHOT_QUERIES.items():
-            rows = connection.execute(query).fetchall()
-            assert rows, f"Missing fixture rows: {name}"
-            result[name] = hashlib.sha256(repr(rows).encode()).hexdigest()
+            result[name] = _table_digest(connection.execute(query), table=name, version=app.__version__)
     return result
 
 

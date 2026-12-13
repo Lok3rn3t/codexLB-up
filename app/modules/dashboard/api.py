@@ -9,6 +9,7 @@ from app.core.auth.dependencies import (
     validate_dashboard_session,
 )
 from app.core.openai.model_registry import get_model_registry, is_public_model
+from app.core.openai.reasoning import SELECTABLE_REASONING_EFFORTS
 from app.db.session import detach_session_objects, get_background_session
 from app.dependencies import DashboardContext, get_dashboard_context
 from app.modules.dashboard.schemas import (
@@ -59,13 +60,12 @@ async def list_models() -> dict:
     models_by_slug = registry.get_models_with_fallback()
     if not models_by_slug:
         return {"models": []}
-    allowed_efforts = {"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 
     def _normalize_effort(value: str | None) -> str | None:
         if not isinstance(value, str):
             return None
         normalized = value.strip().lower()
-        if normalized in allowed_efforts:
+        if normalized in SELECTABLE_REASONING_EFFORTS:
             return normalized
         return None
 

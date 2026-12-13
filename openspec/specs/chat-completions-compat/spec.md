@@ -3,7 +3,9 @@
 ## Purpose
 
 Ensure `/v1/chat/completions` behavior matches OpenAI Chat Completions expectations by mapping to Responses semantics and preserving streaming and error envelopes.
+
 ## Requirements
+
 ### Requirement: Validate Chat Completions requests
 
 The service MUST accept POST requests to `/v1/chat/completions` with a JSON body and MUST validate required fields according to OpenAI
@@ -380,34 +382,7 @@ The service MUST treat the `messages`, `tools` and `input` fields of `/v1/chat/c
 
 ### Requirement: Chat Completions shares API-key reasoning allowlist enforcement
 
-Before Chat Completions traffic selects a subscription account or an external
-model source, the service MUST convert reasoning controls to the internal
-Responses representation and apply the authenticated API key's
-`allowedReasoningEfforts` policy. A rejected effort MUST produce the same
-OpenAI-compatible `403` `reasoning_effort_not_allowed` result as a native
-Responses request and MUST NOT call the external source.
-The `thinking` string alias MUST recognize every selectable effort, including
-`minimal`, before allowlist evaluation.
-A snake-case `reasoning_effort` MUST still participate in authorization when a
-separate `reasoning` object contains only metadata such as `summary`.
-An inactive `thinking` control MUST NOT mask a separate enabled reasoning
-alias during authorization.
-Reasoning metadata inside `thinking` MUST be merged with enabled controls before
-allowlist evaluation and MUST NOT hide their implicit `medium` effort.
-
-After a source-routed Chat Completions request passes the policy, any accepted
-`ultra` value MUST use the upstream wire value `max` regardless of whether the
-client expressed it through `reasoning_effort`, `reasoningEffort`,
-`reasoning.effort`, or `thinking`. If several reasoning spellings conflict,
-every retained outbound spelling MUST be aligned to the authorized client-plane
-effort. Other allowed client-plane efforts MUST remain unchanged for the
-external source. A sole `enable_thinking: true` control authorized as `medium`
-MUST remain enabled on source egress.
-When source selection replaces an effort-bearing model alias with a canonical
-source model slug and the client supplied no separate reasoning control, the
-service MUST materialize that authorized effort as `reasoning_effort`. This
-applies whether the alias came from the client model or the API key's enforced
-model.
+The proxy MUST apply the Responses effort policy before Chat Completions routing and reject disallowed choices with `403 reasoning_effort_not_allowed`. It MUST resolve every reasoning alias before authorization, preserve enabled controls through metadata, align retained aliases to the authorized effort, lower Ultra and Persistent for the selected source and preserve other allowed choices, including effort-bearing model aliases.
 
 #### Scenario: Source-routed chat request is rejected before forwarding
 
@@ -452,9 +427,15 @@ model.
 
 #### Scenario: Source-routed chat aliases use the ultra wire value
 
-- **GIVEN** a source-routed chat model and an API key that allows `ultra`
+- **GIVEN** a source model with a supported `max` effort, no multi-agent override and a key that allows `ultra`
 - **WHEN** a Chat Completions client supplies `thinking: "ultra"`
 - **THEN** the source receives `thinking: "max"`
+
+#### Scenario: The source selects its own Ultra effort
+
+- **GIVEN** a source with a supported multi-agent effort of `high`
+- **WHEN** a client selects Ultra via `reasoning_effort`, `reasoningEffort`, `reasoning.effort` or `thinking`
+- **THEN** retained aliases agree on `high` even when another spelling supplied a conflicting value
 
 #### Scenario: Source-routed chat preserves an allowed client-plane effort
 
@@ -485,4 +466,3 @@ model.
   separate reasoning control
 - **THEN** the source receives model `gpt-5.6-sol`
 - **AND** it receives `reasoning_effort: "xhigh"`
-

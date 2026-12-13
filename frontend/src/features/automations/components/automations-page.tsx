@@ -51,6 +51,7 @@ import { getErrorMessageOrNull } from "@/utils/errors";
 import { formatDateTimeLines, formatModelLabel, formatSlug } from "@/utils/formatters";
 import type {
   AutomationJob,
+  AutomationReasoningEffort,
   AutomationRun,
   AutomationRunStatus,
   AutomationScheduleDay,
@@ -392,7 +393,7 @@ export function AutomationsPage() {
       days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
     };
     model: string;
-    reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | null;
+    reasoningEffort?: AutomationReasoningEffort | null;
     prompt?: string;
     accountIds: string[];
   }) => {
@@ -411,7 +412,7 @@ export function AutomationsPage() {
       days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
     };
     model?: string;
-    reasoningEffort?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | null;
+    reasoningEffort?: AutomationReasoningEffort | null;
     prompt?: string;
     accountIds?: string[];
   }) => {

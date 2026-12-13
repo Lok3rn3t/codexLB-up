@@ -10,7 +10,7 @@ from that catalog even when `POST /v1/images/generations` and
 diagnose missing image support. See the
 [Images API example and troubleshooting notes](https://github.com/Lok3rn3t/codexLB-up/blob/f10cdd7b8cdef6a55fdd3a30ccd4d8b19fa15561/openspec/specs/images-api-compat/context.md#model-discovery-and-direct-api-example).
 
-The examples below use the current frontier lineup: **`gpt-5.6-sol`** (strongest), **`gpt-5.6-terra`** (balanced), and **`gpt-5.6-luna`** (fast) — all with a 272k default input budget and an 872k upstream maximum ([opt-in, Codex CLI only](#opting-into-the-872k-context-window)). `gpt-5.5` and `gpt-5.4` are still served for older pinned clients; retired slugs such as `gpt-5.3-codex`, `gpt-5.3-codex-spark`, and `gpt-5.1-codex-mini` were dropped from the upstream bundled catalog and should no longer be used in new configs.
+The examples below use **`gpt-5.6-sol`**, **`gpt-5.6-terra`**, and **`gpt-5.6-luna`** — all with a 272k default input budget and an 872k upstream maximum ([opt-in, Codex CLI only](#opting-into-the-872k-context-window)). `gpt-5.5` and `gpt-5.4` are still served for older pinned clients; retired slugs such as `gpt-5.3-codex`, `gpt-5.3-codex-spark`, and `gpt-5.1-codex-mini` were dropped from the upstream bundled catalog and should no longer be used in new configs.
 
 | Client | Endpoint | Config |
 |--------|----------|--------|
@@ -37,6 +37,50 @@ supports_websockets = true
 supports_standalone_web_search = true # requires codex-lb >= 1.22.0
 requires_openai_auth = true # required for codex app
 ```
+
+### Ultra and Persistent on GPT-6.3 Astra
+
+Use a current Codex client and check that the live model catalog lists the mode for your account.
+In the [desktop app](https://learn.chatgpt.com/docs/long-running-work?surface=app#app-use-persistent-mode),
+turn on **Settings → General → Persistent mode**, select **GPT-6.3 Astra**, then select **∞** next to the reasoning slider.
+Look for **Persistent** in the picker before starting the task. On supported models in the app,
+`/persistent` and `/goal` also enable the mode.
+
+For an existing Codex CLI provider, choose one of the following commands.
+These overrides last for the current invocation. Both were tested with Codex CLI 0.177.4 against an isolated proxy.
+
+```sh
+codex -m gpt-6.3-astra -c 'model_reasoning_effort="ultra"'
+codex -m gpt-6.3-astra -c 'model_reasoning_effort="persistent"'
+```
+
+To keep a selection, set `model = "gpt-6.3-astra"` and one `model_reasoning_effort` value
+above the provider table in your Codex configuration. Optional `service_tier = "fast"`
+requests priority processing independently of the effort.
+
+| Client choice | Typical Astra request | Meaning |
+| --- | --- | --- |
+| `xhigh` or `max` | The selected effort | Fixed reasoning depth |
+| `ultra` | `xhigh` with proactive delegation instructions | Codex can delegate work when appropriate |
+| `persistent` | `disabled` with long-running instructions | Codex manages time and continuation |
+
+Selecting a mode in Codex enables its client behavior. A proxy override alone cannot launch
+subagents or keep a disconnected client running. A task can finish early, use more tokens or stop
+at an account limit. The bundled Astra budget is 24 hours with a 12-hour refresh interval.
+Live model availability, client capabilities and instructions still apply.
+
+One task can span many requests. By default, the proxy allows two hours (7,200 seconds)
+for **each streaming Responses request** over HTTP or WebSocket. The HTTP session bridge
+also defaults to two hours per request. A long task can continue across shorter requests.
+For a single stream that stops early, review [request timeouts](troubleshooting.md#checking-a-codex-mode).
+
+For the separate [public Responses API beta](https://developers.openai.com/api/docs/guides/persistent-reasoning),
+an eligible endpoint accepts `reasoning.experimental.persistent.deadline` set to `"24h"`
+with `tools: [{"type":"clock"}]` and no `reasoning.effort`. Verify endpoint support before using
+hosted tools or background execution. The subscription proxy cannot grant access to these features.
+
+See [key policy](api-keys.md#reasoning-effort-policies), [troubleshooting](troubleshooting.md#checking-a-codex-mode)
+and the [mode contract](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/context.md#codex-reasoning-modes).
 
 ### Native web search
 

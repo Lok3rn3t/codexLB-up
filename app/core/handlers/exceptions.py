@@ -30,6 +30,7 @@ from app.core.exceptions import (
     ProxyAuthError,
     ProxyModelNotAllowed,
     ProxyRateLimitError,
+    ProxyReasoningConflict,
     ProxyReasoningEffortNotAllowed,
     ProxyRequiredCapabilityTransportError,
     ProxyUpstreamError,
@@ -59,6 +60,7 @@ logger = logging.getLogger(__name__)
 _OPENAI_EXCEPTION_TYPES: tuple[type[AppError], ...] = (
     ProxyAuthError,
     ProxyModelNotAllowed,
+    ProxyReasoningConflict,
     ProxyReasoningEffortNotAllowed,
     ProxyRateLimitError,
     ProxyRequiredCapabilityTransportError,

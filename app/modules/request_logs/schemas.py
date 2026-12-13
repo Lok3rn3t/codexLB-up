@@ -63,6 +63,7 @@ class RequestLogEntry(DashboardModel):
     reasoning_tokens: int | None = None
     cached_input_tokens: int | None = None
     reasoning_effort: str | None = None
+    reasoning_mode: str | None = None
     cost_usd: float | None = None
     cost_breakdown: RequestLogCostBreakdown = Field(default_factory=RequestLogCostBreakdown)
     latency_ms: int | None = None

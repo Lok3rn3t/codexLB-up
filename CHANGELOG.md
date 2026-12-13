@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.27.4](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.3...v1.27.4) (2026-12-13)
+
+
+### Bug Fixes
+
+* **dashboard:** distinguish reasoning modes from requested and returned speed ([be0a508](https://github.com/Lok3rn3t/codexLB-up/commit/be0a5087d12292478db883d29f8ba703e806b121))
+* **egress:** select the rustls provider explicitly for native WebSockets ([8a249cc](https://github.com/Lok3rn3t/codexLB-up/commit/8a249cc7b58c783ec3c4faa0cf701677b296a63c))
+* **proxy:** preserve Codex Ultra and Persistent reasoning modes ([66b0408](https://github.com/Lok3rn3t/codexLB-up/commit/66b04083bfca87f27c2342799acf5cf8c75cc27f))
+
 ## [1.27.3](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.2...v1.27.3) (2026-12-13)
 
 

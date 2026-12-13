@@ -28,6 +28,7 @@ from app.core.errors import OpenAIErrorEnvelope, OpenAIErrorParam, openai_error
 from app.core.openai.model_registry import get_model_registry
 from app.core.openai.models import OpenAIEvent
 from app.core.openai.parsing import classify_event_type
+from app.core.openai.reasoning import ReasoningTurn
 from app.core.plan_types import account_plan_matches_allowed
 from app.core.resilience.network_recovery import PROCESS_NETWORK_UNAVAILABLE_CODE
 from app.core.resilience.overload import is_local_overload_error_code
@@ -1007,6 +1008,7 @@ class _WebSocketRequestState:
     reasoning_effort: str | None
     api_key_reservation: ApiKeyUsageReservationData | None
     started_at: float
+    reasoning_turn: ReasoningTurn | None = None
     responses_lite_model: str | None = None
     latency_first_token_ms: int | None = None
     ttft_reasoning_deltas: dict[tuple[str | None, int | None, int | None], _TTFTReasoningDeltaState] = field(
@@ -1585,6 +1587,8 @@ def _account_supports_service_tier(
 
 @dataclass(slots=True)
 class _WebSocketContinuityState:
+    last_reasoning_turn: ReasoningTurn | None = None
+    last_reasoning_model: str | None = None
     last_completed_connection_id: str | None = None
     last_completed_output_count: int = 0
     last_completed_output_fingerprint: str | None = None

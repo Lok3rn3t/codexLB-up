@@ -64,6 +64,7 @@ from app.core.metrics.prometheus import (
     model_source_usage_estimated_total,
 )
 from app.core.openai.parsing import classify_event_type
+from app.core.openai.reasoning import ReasoningTurn
 from app.core.request_locality import resolve_request_client_host
 from app.core.types import JsonValue
 from app.core.utils.request_id import ensure_request_id
@@ -350,6 +351,7 @@ class SourceDispatch:
     # Non-stream completions carry the source response id in the JSON body
     # (streams expose it through the usage holder).
     source_response_id: str | None = None
+    reasoning_turn: ReasoningTurn = ReasoningTurn(None)
     settlement_failed: bool = False
     _source_closed: bool = field(default=False, init=False, repr=False)
     _reservation_done: bool = field(default=False, init=False, repr=False)
@@ -561,6 +563,8 @@ class SourceDispatch:
                     api_key_id=self.api_key.id if self.api_key is not None else None,
                     session_id=_owner_lookup_session_id_from_headers(headers),
                     model=self.model,
+                    reasoning_effort=self.reasoning_turn.effort,
+                    reasoning_mode=self.reasoning_turn.mode,
                     input_tokens=usage.input_tokens if usage is not None else None,
                     output_tokens=usage.output_tokens if usage is not None else None,
                     cached_input_tokens=usage.cached_input_tokens if usage is not None else None,

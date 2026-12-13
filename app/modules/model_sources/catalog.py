@@ -165,6 +165,16 @@ def _enabled_source_model(source: ModelSource, model: str) -> ModelSourceModel |
     )
 
 
+def source_reasoning_model(source: ModelSource, model: str) -> UpstreamModel | None:
+    """Resolve reasoning against the selected source even when its slug shadows a subscription."""
+    entry = _enabled_source_model(source, model)
+    if entry is None:
+        return None
+    upstream = _to_upstream_model(source, entry)
+    # Opting in to reasoning alone says nothing about supported effort levels.
+    return upstream if upstream.supported_reasoning_levels else None
+
+
 def source_model_reasoning_levels(source: ModelSource, model: str) -> tuple[ReasoningLevel, ...]:
     """Reasoning efforts an opted-in source model declared.
 

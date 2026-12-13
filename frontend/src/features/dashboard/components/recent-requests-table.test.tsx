@@ -99,6 +99,43 @@ function openRequestDetails() {
 }
 
 describe("RecentRequestsTable", () => {
+  it.each([["ultra", "xhigh", "Ultra"], ["persistent", "disabled", "Persistent"]] as const)(
+    "separates %s from wire effort and service tiers", (reasoningMode, reasoningEffort, label) => {
+      render(<RecentRequestsTable {...PAGINATION_PROPS} accounts={[]} requests={[{
+        ...LAYOUT_REQUEST, model: "gpt-6.3-astra", reasoningMode, reasoningEffort,
+        requestedServiceTier: "priority", actualServiceTier: "default",
+      }]} />);
+      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(screen.getByText(`gpt-6.3-astra (${reasoningEffort}, default)`)).toBeInTheDocument();
+      expect(screen.getByText("Requested priority")).toBeInTheDocument();
+      const details = within(openRequestDetails());
+      expect(details.getByText(label)).toBeInTheDocument();
+      expect(details.getByText("gpt-6.3-astra")).toBeInTheDocument();
+      expect(details.getByText(reasoningEffort)).toBeInTheDocument();
+      expect(details.getByText("priority")).toBeInTheDocument();
+      expect(details.getByText("default")).toBeInTheDocument();
+    },
+  );
+
+  it("does not label a requested tier as returned when the upstream omits it", () => {
+    render(<RecentRequestsTable {...PAGINATION_PROPS} accounts={[]} requests={[{
+      ...LAYOUT_REQUEST, serviceTier: "priority", requestedServiceTier: "priority", actualServiceTier: null,
+    }]} />);
+    const details = within(openRequestDetails());
+    expect(details.getByText("Requested service tier")).toBeInTheDocument();
+    expect(details.getByText("Returned service tier")).toBeInTheDocument();
+    expect(details.getAllByText("priority")).toHaveLength(1);
+  });
+
+  it("does not infer Ultra or Persistent on historical fixed effort rows", () => {
+    render(<RecentRequestsTable {...PAGINATION_PROPS} accounts={[]} requests={[
+      { ...LAYOUT_REQUEST, reasoningEffort: "xhigh" },
+      { ...LAYOUT_REQUEST, requestId: "second", reasoningEffort: "max" },
+    ]} />);
+    expect(screen.queryByText("Ultra")).not.toBeInTheDocument();
+    expect(screen.queryByText("Persistent")).not.toBeInTheDocument();
+  });
+
   it.each([
     ["complete", 0, "0", "Complete usage"],
     ["partial", 130, "≥ 130", "Partial usage"],

@@ -45,6 +45,13 @@ class ProxyModelNotAllowed(AppError):
     error_type = "permission_error"
 
 
+class ProxyReasoningConflict(AppError):
+    status_code = 400
+    code = "invalid_request_error"
+    error_type = "invalid_request_error"
+    message = "Persistent reasoning with a deadline cannot be combined with a reasoning effort."
+
+
 class ProxyReasoningEffortNotAllowed(AppError):
     status_code = 403
     code = "reasoning_effort_not_allowed"

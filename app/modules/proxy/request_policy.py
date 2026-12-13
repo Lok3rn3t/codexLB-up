@@ -7,9 +7,17 @@ from typing import NamedTuple, TypedDict
 from pydantic import ValidationError
 
 from app.core.errors import OpenAIErrorEnvelope, openai_error
-from app.core.exceptions import ProxyModelNotAllowed, ProxyReasoningEffortNotAllowed
+from app.core.exceptions import ProxyModelNotAllowed, ProxyReasoningConflict, ProxyReasoningEffortNotAllowed
 from app.core.openai.exceptions import ClientPayloadError
 from app.core.openai.model_registry import ModelRegistry, canonical_service_tier_value, get_model_registry
+from app.core.openai.reasoning import (
+    CODEX_MODES,
+    ReasoningTurn,
+    configuration_efforts,
+    policy_effort,
+    proactive_delegation,
+    resolve_wire_reasoning_effort,
+)
 from app.core.openai.requests import (
     ResponsesCompactRequest,
     ResponsesReasoning,
@@ -28,7 +36,7 @@ from app.core.utils.json_guards import is_json_list, is_json_mapping
 from app.core.utils.request_id import get_request_id
 from app.db.models import ModelSource
 from app.modules.api_keys.service import ApiKeyData
-from app.modules.model_sources.catalog import source_model_reasoning_levels
+from app.modules.model_sources.catalog import source_model_reasoning_levels, source_reasoning_model
 
 logger = logging.getLogger(__name__)
 
@@ -41,15 +49,6 @@ logger = logging.getLogger(__name__)
 # accept it as of 2026-04. See https://github.com/Soju06/codex-lb/issues/493
 _UNSUPPORTED_UPSTREAM_REASONING_EFFORTS: frozenset[str] = frozenset({"minimal"})
 _DEFAULT_REASONING_EFFORT_FALLBACK = "low"
-
-# Client-plane reasoning efforts the reference Codex client never sends on the
-# wire. GPT-5.6 Sol/Terra advertise ``ultra`` in their catalog entries, but the
-# official client rewrites it to ``max`` before building the Responses request
-# (``reasoning_effort_for_request`` in codex-rs ``core/src/client.rs`` at
-# rust-v0.144.1); ``ultra``'s extra effect (proactive multi-agent mode) is
-# purely client-side. Mirror that aliasing for API-key enforcement and raw
-# API callers so the upstream backend only ever sees wire-safe values.
-_REASONING_EFFORT_WIRE_ALIASES: dict[str, str] = {"ultra": "max"}
 
 # Cursor exposes GPT-5 family model labels with UI suffixes such as "Extra
 # High Fast". The ChatGPT/Codex upstream accepts the canonical GPT-5-family
@@ -104,19 +103,6 @@ _MODEL_ALIAS_TOKENS: frozenset[str] = frozenset(
 # ``service_tier`` instead of sending a literal that fails upstream. See
 # https://github.com/Soju06/codex-lb/issues/546
 _UPSTREAM_OMIT_SERVICE_TIERS: frozenset[str] = frozenset({"auto", "default"})
-
-
-def resolve_wire_reasoning_effort(effort: str) -> str:
-    """Return the wire-safe value for a client-plane reasoning effort.
-
-    The reference Codex client rewrites client-plane efforts (``ultra`` ->
-    ``max``) before building the upstream Responses request; every codex-lb
-    code path that builds an upstream payload directly (proxy enforcement,
-    automation compact pings) applies the same aliasing so the upstream
-    backend never sees a client-plane literal. Unknown values pass through
-    unchanged.
-    """
-    return _REASONING_EFFORT_WIRE_ALIASES.get(effort.strip().lower(), effort)
 
 
 def validate_model_access(api_key: ApiKeyData | None, model: str | None) -> None:
@@ -277,11 +263,164 @@ class ApiKeyEnforcementResult(NamedTuple):
     pre_normalization_reasoning_effort: str | None
 
 
+def _has_persistent_deadline(reasoning: ResponsesReasoning | None) -> bool:
+    experimental = (reasoning.model_extra or {}).get("experimental") if reasoning is not None else None
+    return is_json_mapping(experimental) and experimental.get("persistent") is not None
+
+
+def forwarded_reasoning_turn(payload: ResponsesRequest, api_key: ApiKeyData | None) -> ReasoningTurn:
+    """Observe the signed, already normalized body without applying the owner's policy twice."""
+    if _has_persistent_deadline(payload.reasoning):
+        return ReasoningTurn(None, "persistent")
+    effort = payload.reasoning.effort if payload.reasoning else None
+    for _, update in configuration_efforts(payload.input):
+        effort = update
+    mode = None
+    if effort == "disabled":
+        mode = "persistent"
+    elif (
+        effort
+        and (
+            (api_key is not None and api_key.enforced_reasoning_effort == "ultra")
+            or proactive_delegation(payload.input)
+        )
+        and effort == resolve_wire_reasoning_effort("ultra", model=payload.model)
+    ):
+        mode = "ultra"
+    return ReasoningTurn(effort, mode)
+
+
+def _apply_reasoning_policy(
+    payload: ResponsesRequest | ResponsesCompactRequest,
+    api_key: ApiKeyData | None,
+    *,
+    registry: ModelRegistry | None,
+    previous_turn: ReasoningTurn | None,
+) -> str | None:
+    """Authorize the current turn before lowering Codex selections to wire values."""
+    client = payload._codex_lb_client_reasoning_effort
+    enforced = api_key.enforced_reasoning_effort if api_key is not None else None
+    allowed = getattr(api_key, "allowed_reasoning_efforts", None)
+    updates = payload._codex_lb_configuration_efforts
+    if updates is None:
+        updates = tuple(configuration_efforts(payload.input))
+        payload._codex_lb_configuration_efforts = updates
+    reasoning = payload.reasoning
+    if _has_persistent_deadline(reasoning):
+        if client is not None or updates:
+            raise ProxyReasoningConflict(param="reasoning.effort")
+        validate_reasoning_effort_access(api_key, "persistent")
+        if enforced is not None and enforced != "persistent":
+            raise ProxyReasoningEffortNotAllowed(
+                "The key's fixed reasoning effort conflicts with a persistent deadline.",
+                param="reasoning.experimental.persistent",
+            )
+        payload._codex_lb_reasoning_turn = ReasoningTurn(None, "persistent")
+        return None
+
+    baseline = reasoning.effort if reasoning is not None else None
+    client = policy_effort(client)
+    previous = previous_turn if previous_turn is not None and previous_turn.baseline == client else None
+    update = policy_effort(updates[-1][1]) if updates else previous.update if previous is not None else None
+    active = update or client
+    validate_reasoning_effort_access(api_key, active)
+
+    if enforced is not None:
+        if baseline != enforced:
+            logger.info(
+                "api_key_reasoning_enforced request_id=%s key_id=%s requested_effort=%s enforced_effort=%s",
+                get_request_id(),
+                api_key.id if api_key else None,
+                baseline,
+                enforced,
+            )
+        if reasoning is None:
+            payload.reasoning = ResponsesReasoning(effort=enforced)
+        else:
+            reasoning.effort = enforced
+    elif reasoning is not None and client is not None and baseline and baseline.strip().lower() == client:
+        reasoning.effort = client
+
+    # An allowed update must not smuggle a disallowed baseline into a backend
+    # that ignores configuration updates. Keep authorized prefixes intact.
+    if enforced is None and update and allowed is not None and client and client not in allowed and payload.reasoning:
+        payload.reasoning.effort = update
+    replaced = normalize_unsupported_reasoning_effort(payload, registry=registry)
+    baseline = payload.reasoning.effort if payload.reasoning else None
+    effective = baseline
+    selected = enforced or active
+    if updates:
+        payload.input, effective = _normalize_configuration_efforts(
+            payload.input,
+            updates,
+            model=payload.model,
+            registry=registry,
+            enforced=enforced,
+            allowed=allowed,
+            baseline=baseline,
+        )
+    elif previous is not None and previous.update and enforced is None:
+        effective = previous.effort
+
+    mode = selected if selected in CODEX_MODES else None
+    if effective == "disabled":
+        mode = "persistent"
+    elif mode is None and enforced is None and effective is not None:
+        proactive = proactive_delegation(payload.input)
+        if proactive is None and previous is not None and previous.effort == effective:
+            mode = previous.mode
+        elif proactive and effective == resolve_wire_reasoning_effort("ultra", model=payload.model, registry=registry):
+            mode = "ultra"
+    payload._codex_lb_reasoning_turn = ReasoningTurn(effort=effective, mode=mode, baseline=client, update=update)
+    return replaced
+
+
+def _normalize_configuration_efforts(
+    items: JsonValue,
+    updates: tuple[tuple[int, str], ...],
+    *,
+    model: str,
+    registry: ModelRegistry | None = None,
+    enforced: str | None,
+    allowed: list[str] | None,
+    baseline: str | None,
+    source: ModelSource | None = None,
+) -> tuple[JsonValue, str | None]:
+    """Keep unrelated settings and avoid changing the caller's replay history in place."""
+    if not is_json_list(items):
+        return items, baseline
+    upstream = source_reasoning_model(source, model) if source is not None else None
+
+    def wire(choice: str) -> str:
+        if choice == "minimal" and source is None:
+            return _resolve_reasoning_effort_fallback(model, registry=registry or get_model_registry())
+        return resolve_wire_reasoning_effort(
+            choice, model=model if source is None else None, registry=registry, source_model=upstream
+        )
+
+    changed: list[JsonValue] | None = None
+    effective = baseline
+    for index, effort in updates:
+        item = items[index]
+        if not is_json_mapping(item) or not is_json_mapping(reasoning := item.get("reasoning")):
+            continue
+        if enforced is not None or (allowed is not None and policy_effort(effort) not in allowed):
+            effective = baseline or wire(updates[-1][1])
+        else:
+            effective = wire(effort)
+        if effective != reasoning.get("effort"):
+            if changed is None:
+                changed = list(items)
+            changed[index] = {**item, "reasoning": {**reasoning, "effort": effective}}
+    return changed if changed is not None else items, effective
+
+
 def apply_api_key_enforcement(
     payload: ResponsesRequest | ResponsesCompactRequest,
     api_key: ApiKeyData | None,
     *,
     registry: ModelRegistry | None = None,
+    previous_turn: ReasoningTurn | None = None,
     prohibit_fast_mode: bool = False,
     prohibit_ultrafast_mode: bool = False,
 ) -> ApiKeyEnforcementResult:
@@ -297,15 +436,7 @@ def apply_api_key_enforcement(
     provider_reasoning_effort = _client_reasoning_effort_from_provider_aliases(payload)
     normalize_upstream_model_alias(payload)
 
-    if api_key is None:
-        _materialize_provider_reasoning_effort(payload, provider_reasoning_effort)
-        pre_normalization_effort = normalize_unsupported_reasoning_effort(payload, registry=registry)
-        apply_service_tier_policy(
-            payload, prohibit_fast_mode=prohibit_fast_mode, prohibit_ultrafast_mode=prohibit_ultrafast_mode
-        )
-        return ApiKeyEnforcementResult(False, pre_normalization_effort)
-
-    if api_key.enforced_model:
+    if api_key is not None and api_key.enforced_model:
         enforced_model_reasoning_effort = _client_reasoning_effort_from_model(api_key.enforced_model)
         requested_model = payload.model
         if requested_model != api_key.enforced_model:
@@ -334,34 +465,11 @@ def apply_api_key_enforcement(
                 code="responses_lite_model_mismatch",
             )
 
-    if api_key.enforced_reasoning_effort is not None:
-        requested_effort = payload.reasoning.effort if payload.reasoning else None
-        if payload.reasoning is None:
-            payload.reasoning = ResponsesReasoning(effort=api_key.enforced_reasoning_effort)
-        else:
-            payload.reasoning.effort = api_key.enforced_reasoning_effort
-        if requested_effort != api_key.enforced_reasoning_effort:
-            logger.info(
-                "api_key_reasoning_enforced request_id=%s key_id=%s requested_effort=%s enforced_effort=%s",
-                get_request_id(),
-                api_key.id,
-                requested_effort,
-                api_key.enforced_reasoning_effort,
-            )
-
     _materialize_provider_reasoning_effort(payload, provider_reasoning_effort)
-    if client_reasoning_effort is not None:
-        validate_reasoning_effort_access(api_key, client_reasoning_effort)
-        if (
-            payload.reasoning is not None
-            and isinstance(payload.reasoning.effort, str)
-            and payload.reasoning.effort.strip().lower() == client_reasoning_effort
-        ):
-            payload.reasoning.effort = client_reasoning_effort
-    pre_normalization_effort = normalize_unsupported_reasoning_effort(payload, registry=registry)
+    pre_normalization_effort = _apply_reasoning_policy(payload, api_key, registry=registry, previous_turn=previous_turn)
 
     service_tier_was_enforced = False
-    if api_key.enforced_service_tier is not None:
+    if api_key is not None and api_key.enforced_service_tier is not None:
         requested_service_tier = getattr(payload, "service_tier", None)
         service_tier_was_enforced = requested_service_tier is None or (
             requested_service_tier.strip().lower() in _UPSTREAM_OMIT_SERVICE_TIERS
@@ -480,6 +588,9 @@ _SOURCE_REASONING_TOGGLE_KEYS: tuple[str, ...] = (
     "stream_reasoning",
     "reasoning",
     "reasoning_effort",
+    "reasoningEffort",
+    "thinking",
+    "enable_thinking",
 )
 
 
@@ -504,12 +615,79 @@ def sanitize_source_chat_payload(
             payload.pop(key, None)
 
 
+def shape_source_reasoning(
+    body: dict[str, JsonValue],
+    payload: ResponsesRequest,
+    source: ModelSource,
+    api_key: ApiKeyData | None,
+) -> None:
+    """Resolve the authorized selection against the source that actually won routing."""
+    turn = payload.reasoning_turn
+    if turn.has_deadline:
+        return
+    allowed = api_key.allowed_reasoning_efforts if api_key is not None else None
+    enforced = api_key.enforced_reasoning_effort if api_key is not None else None
+    selected = enforced or policy_effort(payload._codex_lb_client_reasoning_effort)
+    if allowed is not None and selected is not None and selected not in allowed and turn.update:
+        selected = turn.update
+    keep_provider_alias = (
+        payload._codex_lb_provider_reasoning_effort_materialized
+        and selected not in CODEX_MODES
+        and enforced is None
+        and allowed is None
+    )
+    if keep_provider_alias:
+        reasoning = body.get("reasoning")
+        if is_json_mapping(reasoning):
+            remainder = {key: value for key, value in reasoning.items() if key != "effort"}
+            if remainder:
+                body["reasoning"] = remainder
+            else:
+                body.pop("reasoning")
+    elif selected is not None:
+        if selected in CODEX_MODES or enforced is not None or allowed is not None:
+            normalize_source_reasoning_aliases(body)
+        upstream = source_reasoning_model(source, payload.model) if selected == "ultra" else None
+        selected = resolve_wire_reasoning_effort(selected, source_model=upstream)
+        reasoning = body.get("reasoning")
+        body["reasoning"] = {**reasoning, "effort": selected} if is_json_mapping(reasoning) else {"effort": selected}
+
+    updates = payload._codex_lb_configuration_efforts
+    if updates:
+        body["input"], _ = _normalize_configuration_efforts(
+            body.get("input"),
+            updates,
+            model=payload.model,
+            enforced=enforced,
+            allowed=allowed,
+            baseline=selected,
+            source=source,
+        )
+
+
+def source_reasoning_turn(body: dict[str, JsonValue], mode: str | None) -> ReasoningTurn:
+    """Record what survived the final source-specific projection, including capability stripping."""
+    projection = dict(body)
+    normalize_reasoning_aliases(projection)
+    reasoning = projection.get("reasoning")
+    effort = reasoning.get("effort") if is_json_mapping(reasoning) else None
+    experimental = reasoning.get("experimental") if is_json_mapping(reasoning) else None
+    if is_json_mapping(experimental) and experimental.get("persistent") is not None:
+        return ReasoningTurn(None, "persistent")
+    for _, updated in configuration_efforts(body.get("input")):
+        effort = updated
+    if not isinstance(effort, str) or not effort:
+        return ReasoningTurn(None)
+    return ReasoningTurn(effort, "persistent" if effort == "disabled" else mode)
+
+
 def apply_api_key_enforcement_to_chat_payload(
     payload: dict[str, JsonValue],
     api_key: ApiKeyData | None,
     *,
     allowed_reasoning_effort: str | None = None,
     materialize_allowed_reasoning_effort: bool = False,
+    source: ModelSource | None = None,
 ) -> None:
     """Mirror :func:`apply_api_key_enforcement` onto a chat-completions wire payload.
 
@@ -518,8 +696,19 @@ def apply_api_key_enforcement_to_chat_payload(
     applied to the outbound dict as well or the upstream receives the
     caller's values while accounting uses the enforced ones.
     """
-    if allowed_reasoning_effort is not None:
-        wire_effort = resolve_wire_reasoning_effort(allowed_reasoning_effort)
+    model = payload.get("model")
+    model = model if isinstance(model, str) else None
+    enforced = api_key.enforced_reasoning_effort if api_key is not None else None
+    selected = enforced or allowed_reasoning_effort
+    controls = payload.get("reasoning")
+    experimental = controls.get("experimental") if is_json_mapping(controls) else None
+    if is_json_mapping(experimental) and experimental.get("persistent") is not None:
+        selected = None
+    if selected is not None:
+        upstream = source_reasoning_model(source, model) if source and model and selected == "ultra" else None
+        wire_effort = resolve_wire_reasoning_effort(
+            selected, model=model if source is None else None, source_model=upstream
+        )
         # Chat requests can express the same setting through several provider
         # aliases. Once the Responses conversion has authorized one effective
         # choice, make every caller-supplied alias agree without adding fields
@@ -570,19 +759,12 @@ def apply_api_key_enforcement_to_chat_payload(
         ):
             payload["reasoning_effort"] = wire_effort
 
-    if api_key is None:
-        return
+        if enforced is not None:
+            payload["reasoning_effort"] = wire_effort
+            if not isinstance(reasoning, dict):
+                payload["reasoning"] = {"effort": wire_effort}
 
-    if api_key.enforced_reasoning_effort is not None:
-        enforced_effort = resolve_wire_reasoning_effort(api_key.enforced_reasoning_effort)
-        payload["reasoning_effort"] = enforced_effort
-        reasoning = payload.get("reasoning")
-        if isinstance(reasoning, dict):
-            payload["reasoning"] = {**reasoning, "effort": enforced_effort}
-        else:
-            payload["reasoning"] = {"effort": enforced_effort}
-
-    if api_key.enforced_service_tier is not None:
+    if api_key is not None and api_key.enforced_service_tier is not None:
         if api_key.enforced_service_tier in _UPSTREAM_OMIT_SERVICE_TIERS:
             payload.pop("service_tier", None)
         else:
@@ -708,8 +890,7 @@ def normalize_unsupported_reasoning_effort(
     working. Mapping picks the model's lowest advertised effort, falling
     back to ``low`` when the registry has no metadata yet.
 
-    Client-plane efforts the reference Codex client aliases before sending
-    (``ultra`` -> ``max``) are rewritten the same way here.
+    Codex modes are resolved against the effective model here.
 
     Returns the effort that the unsupported-effort fallback replaced, in
     normalized (trimmed, lowercased) form, or ``None`` when nothing restorable
@@ -719,9 +900,7 @@ def normalize_unsupported_reasoning_effort(
     carry this value forward and restore it there (see
     ``restore_source_reasoning_effort``).
 
-    The ``ultra`` -> ``max`` wire alias is never reported. That aliasing mirrors
-    the reference client and is required on every upstream surface, so it must
-    survive source routing too.
+    Codex mode aliases must remain lowered even after source routing.
 
     The reported value is the post-enforcement effort rather than the client's
     original, so restoring it cannot resurrect an effort an API key overrode.
@@ -733,8 +912,8 @@ def normalize_unsupported_reasoning_effort(
     requested_effort = payload.reasoning.effort
     normalized_effort = requested_effort.strip().lower()
 
-    wire_alias = _REASONING_EFFORT_WIRE_ALIASES.get(normalized_effort)
-    if wire_alias is not None:
+    if normalized_effort in (*CODEX_MODES, "disabled"):
+        wire_alias = resolve_wire_reasoning_effort(normalized_effort, model=payload.model, registry=registry)
         payload.reasoning.effort = wire_alias
         logger.info(
             "reasoning_effort_wire_aliased request_id=%s model=%s requested_effort=%s aliased_effort=%s",
@@ -743,8 +922,6 @@ def normalize_unsupported_reasoning_effort(
             requested_effort,
             wire_alias,
         )
-        # Deliberately not reported as restorable: the ultra -> max alias must
-        # hold on every surface, source-routed payloads included.
         return None
 
     if normalized_effort not in _UNSUPPORTED_UPSTREAM_REASONING_EFFORTS:
@@ -826,7 +1003,7 @@ def _resolve_reasoning_effort_fallback(
     # for the GPT-5 family), but always pick the first advertised effort that
     # is not itself an unsupported value.
     for effort in advertised:
-        if effort.strip().lower() not in _UNSUPPORTED_UPSTREAM_REASONING_EFFORTS:
+        if effort.strip().lower() not in _UNSUPPORTED_UPSTREAM_REASONING_EFFORTS and effort not in CODEX_MODES:
             return effort
     return _DEFAULT_REASONING_EFFORT_FALLBACK
 
