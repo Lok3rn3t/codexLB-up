@@ -35,8 +35,18 @@ sets an effort outside its key's allowlist receives a `403 reasoning_effort_not_
 omit a reasoning effort continue to use the model or upstream default.
 
 The policy evaluates the effort selected by the client, including supported model aliases such as `-xhigh`.
-Each configured effort is distinct: allowing `high` does not allow `xhigh`, and allowing `max` does not allow
-`ultra`. The proxy still rewrites an allowed `ultra` request to the upstream wire value `max`.
+The proxy checks the effort it receives before mapping a mode to the model's wire value.
+For example, permitting `max` alone rejects an explicit `ultra` selection. The native CLI may
+already have converted Ultra to `xhigh` on Astra. Allow `xhigh` for those requests. This
+also permits ordinary `xhigh`. Text in a developer message never grants extra access.
+
+Choose `persistent` to allow explicit Persistent requests, Codex's `disabled` sentinel
+and the public persistent deadline. The latest reasoning configuration update controls the
+current turn. A fixed key overrides effort updates. Combining a public deadline with
+a client effort returns HTTP 400. A conflicting fixed key returns HTTP 403.
+
+A fixed effort sets the request value. Enable [Ultra or Persistent in Codex](client-setup.md#ultra-and-persistent-on-gpt-63-astra)
+to use the client's delegation or continuation behavior. The service tier is a separate control.
 
 ![API key reasoning-effort policy](screenshots/apis-reasoning-efforts.jpg)
 
@@ -44,4 +54,4 @@ For wiring keys into each client, see [Client Setup](client-setup.md).
 
 ---
 
-*Spec: [api-keys](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/api-keys)*
+*Spec: [api-keys](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/api-keys)*

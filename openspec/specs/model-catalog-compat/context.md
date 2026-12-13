@@ -23,3 +23,20 @@ never stored. Keep the source's instruction and capability fields when importing
 models. Clients with a pinned `model_catalog_json` file need to refresh that file
 to receive catalog changes. Instruction projection does not infer namespace,
 WebSocket or Responses Lite support; those retain their existing contracts.
+
+## Codex reasoning metadata
+
+The bundled [Codex 0.177.4 catalog](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/models-manager/models.json)
+preserves `multi_agent_reasoning_effort` and advertised modes. For a public model
+that lists Persistent, the generator also copies `persistent_instructions` and
+`persistent_turn_budget` from the model's messages. Other prompt templates and
+persona fields remain excluded from the generated snapshot. Live discovery
+supplies account-specific capabilities and instructions.
+
+For GPT-6.3 Astra the published multi-agent effort is `xhigh`. The Persistent
+budget is 86,400 seconds with a 43,200-second refresh interval. Clients can end
+earlier and actual access depends on the account. The catalog advertises clock
+support. A client need not send a top-level clock tool on every Codex request.
+
+See [mode resolution](../responses-api-compat/context.md#codex-reasoning-modes)
+and [client activation](../../../docs/client-setup.md#ultra-and-persistent-on-gpt-63-astra).

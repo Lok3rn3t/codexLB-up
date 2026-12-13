@@ -3,7 +3,9 @@
 ## Purpose
 
 Define API key lifecycle, enforcement, accounting, and dashboard management contracts for downstream clients.
+
 ## Requirements
+
 ### Requirement: API Key creation
 
 The system SHALL allow the admin to create API keys via `POST /api/api-keys` with a `name` (required), `allowedModels` (optional list), `weeklyTokenLimit` (optional integer), `expiresAt` (optional ISO 8601 datetime), `assignedAccountIds` (optional list), and `usageSections` (optional comma-separated string, defaults to `"upstream_limits,account_pool_usage"`). The system MUST generate a key in the format `sk-clb-{48 hex chars}`, store only the `sha256` hash in the database, and return the plain key exactly once in the creation response. The system MUST accept timezone-aware ISO 8601 datetimes for `expiresAt`, normalize them to UTC naive for persistence, and return the expiration as UTC in API responses.
@@ -1695,25 +1697,7 @@ When API-key admission finds no applicable limit for a request (the key has no c
 
 ### Requirement: API keys can restrict client-selected reasoning efforts
 
-The dashboard API-key create, update, list, and response surfaces SHALL expose
-an optional `allowedReasoningEfforts` list. When absent or `null`, the API key
-MUST retain unrestricted reasoning-effort behavior. When present, the list
-MUST be non-empty and consist only of the supported client-plane efforts
-`minimal`, `low`, `medium`, `high`, `xhigh`, `max`, and `ultra`. The service
-MUST trim, case-normalize, de-duplicate, and return entries in canonical
-catalog order.
-
-`allowedReasoningEfforts` MUST be mutually exclusive with
-`enforcedReasoningEffort`. Create and PATCH requests MUST validate the
-effective persisted state, including an unchanged counterpart field. Existing
-API keys whose persisted allowlist is null MUST remain unrestricted.
-The persistence layer MUST reject a row that contains both an allowlist and a
-fixed reasoning effort.
-If legacy or manually edited storage contains a malformed non-null allowlist,
-the service MUST remain fail-closed for explicit efforts and the dashboard MUST
-NOT clear that sentinel during an unrelated edit. A concurrent update that
-loses the mutual-exclusion constraint race MUST return the normal dashboard
-validation error instead of an internal server error.
+The dashboard API MUST accept and return optional `allowedReasoningEfforts`. Null or absent means unrestricted. Non-null lists MUST contain only `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` or `persistent`. Normalize whitespace, case, duplicates and order. Writes MUST reject empty lists. Storage and writes MUST prevent conflicts with `enforcedReasoningEffort`, including concurrent writes. Malformed stored policies MUST fail closed and survive unrelated edits.
 
 #### Scenario: Create an effort-selectable key
 
@@ -1759,6 +1743,12 @@ validation error instead of an internal server error.
   the same unrestricted key
 - **WHEN** the database mutual-exclusion constraint rejects the losing update
 - **THEN** the dashboard API returns its normal invalid API-key payload error
+
+#### Scenario: Configure a Persistent key
+
+- **WHEN** the operator saves Persistent as a fixed effort or an allowed effort
+- **THEN** the key API returns the same canonical mode
+- **AND** existing mutual exclusion and validation rules apply
 
 ### Requirement: Dashboard manages selectable reasoning efforts
 

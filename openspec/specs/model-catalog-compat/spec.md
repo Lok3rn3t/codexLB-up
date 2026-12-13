@@ -1266,34 +1266,7 @@ effort to act on. With it on, the operator's declared efforts reach all of them.
 
 ### Requirement: The unsupported-effort rewrite is undone for source-routed requests
 
-The `minimal` normalization works around a ChatGPT/Codex backend that drops the
-value, hanging the stream. Model sources do not have that defect, so a request
-served by one MUST NOT be downgraded by it.
-
-Whether a request is served by a model source is known only after source
-selection, which runs after enforcement. The rewrite MUST therefore be applied
-unconditionally at enforcement time, and the replaced effort MUST be reported to
-the caller so it can be restored once a source has actually been selected.
-Restoration MUST occur only when a source was selected and the replaced effort
-is among the efforts that source declares for the model. Declared efforts are
-read through the same `"supports_reasoning"` gate as the catalog, so a model
-whose switch is off has none and is never restored. The reported effort
-MUST be the post-enforcement value, so restoring it cannot resurrect an effort
-an API key overrode, and MUST be the normalized (trimmed, lowercased) form, so
-restoration cannot reintroduce a casing variant the normalizer removed.
-
-Restoration MUST apply only to efforts replaced by the unsupported-effort
-fallback. The `ultra` -> `max` rewrite is a wire alias rather than a workaround:
-it mirrors the reference client and is required on every upstream surface, so it
-MUST remain applied to source-routed payloads even when the source declares
-`ultra`.
-
-Registry membership MUST NOT be used to decide this. A populated snapshot can
-omit a genuine subscription model — a partial refresh, an account unavailable
-during refresh, or an operator-mapped slug outside the bootstrap set — and those
-requests still reach the ChatGPT backend, where skipping the rewrite restores
-the hang. Conversely a source model whose slug shadows a subscription slug is
-present in the snapshot yet source-routed.
+Enforcement MUST normalize unsupported efforts and return the trimmed, lowercased, post-policy selection. Restoration MUST depend on the selected source and its declared reasoning support, never on registry membership. The proxy MUST keep subscription fallbacks for missing models and WebSockets. Mode aliases MUST remain lowered, including when a source advertises Ultra or Persistent.
 
 #### Scenario: A source that declared the effort receives it unchanged
 
@@ -1315,6 +1288,13 @@ present in the snapshot yet source-routed.
 - **AND** a request for that model with `reasoning.effort` of `ultra`
 - **WHEN** the request is routed to the source
 - **THEN** the source receives `max`
+
+#### Scenario: A source without levels shares a subscription slug
+
+- **GIVEN** an enabled source using the Astra slug with reasoning enabled and no declared levels
+- **WHEN** the source receives an Ultra request
+- **THEN** it keeps the legacy max fallback for unknown capabilities
+- **AND** it never inherits the subscription's multi-agent effort
 
 #### Scenario: Subscription requests keep the workaround
 
@@ -1440,3 +1420,18 @@ The offline model registry SHALL supplement its existing compatibility entries w
 - **WHEN** the bundled Codex release lists a new public model and the proxy has no live or persisted catalog
 - **THEN** both model-list endpoints include it with its release metadata
 - **AND** it disappears from discovery if the subsequent authoritative account catalog omits it
+
+### Requirement: Native and dashboard catalogs preserve supported Codex modes
+
+The generated catalog, native catalog, compatibility model list and dashboard MUST preserve advertised Persistent levels and defaults. Offline generation MUST preserve the published Persistent instructions and turn budget for an eligible public model while excluding unrelated prompt fields. Live discovery MUST remain authoritative.
+
+#### Scenario: Cold startup
+
+- **WHEN** the official GPT-6.3 Astra entry includes Persistent and a turn budget
+- **THEN** native clients receive the level, budget, clock capability and mode-specific instructions
+- **AND** models without the capability do not gain it
+
+#### Scenario: Live refresh
+
+- **WHEN** a fetched model supplies its own mode configuration
+- **THEN** the registry serves the fetched configuration

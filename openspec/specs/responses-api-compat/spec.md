@@ -3908,46 +3908,6 @@ payload after an upstream `previous_response_not_found`.
 - **THEN** the service MUST NOT replay that payload as a fresh turn without
   `previous_response_id`
 
-### Requirement: Ultra reasoning effort is aliased to max on the upstream wire
-
-The proxy MUST forward any outbound upstream Responses payload whose `reasoning.effort` resolves to `ultra` — whether requested by the client or injected by API-key reasoning enforcement — with `reasoning.effort: "max"`. `ultra` is a client-plane reasoning effort: GPT-5.6 Sol and Terra advertise it
-in their catalog entries, but the reference Codex client rewrites it to `max`
-before building the upstream Responses request
-(`reasoning_effort_for_request` in codex-rs `core/src/client.rs` at release
-rust-v0.144.1); its additional effect (proactive multi-agent mode) is purely
-client-side. Source-routed chat-completions
-payloads with an enforced `ultra` effort MUST likewise forward `max`. Code
-paths that build upstream Responses payloads directly instead of passing
-through the proxy request-policy rewrite — such as automation compact pings —
-MUST apply the same aliasing before dispatch, while persisted automation
-configuration and run history keep the configured client-plane `ultra` value.
-`max`
-and `xhigh` MUST be forwarded verbatim (no `max` → `xhigh` aliasing exists
-upstream).
-
-#### Scenario: Client-requested ultra forwards as max
-
-- **WHEN** a client sends a Responses request for `gpt-5.6-sol` with `reasoning: {"effort": "ultra"}`
-- **THEN** the forwarded upstream payload uses `reasoning.effort: "max"`
-
-#### Scenario: Enforced ultra forwards as max
-
-- **GIVEN** an API key configured with `enforcedReasoningEffort: "ultra"`
-- **WHEN** a request is proxied with that API key
-- **THEN** the forwarded upstream payload uses `reasoning.effort: "max"`
-
-#### Scenario: Automation compact ping with ultra dispatches max
-
-- **GIVEN** an automation configured with model `gpt-5.6-sol` and reasoning effort `ultra`
-- **WHEN** an automation run dispatches its compact ping upstream
-- **THEN** the dispatched compact payload uses `reasoning.effort: "max"`
-- **AND** the stored automation run history keeps the configured `ultra` effort
-
-#### Scenario: Max is forwarded verbatim
-
-- **WHEN** a client sends a Responses request with `reasoning: {"effort": "max"}`
-- **THEN** the forwarded upstream payload keeps `reasoning.effort: "max"`
-
 ### Requirement: Source-routed Responses tools are capability-filtered
 
 When forwarding a Responses request to an OpenAI-compatible source, the proxy MUST forward `function` tools unchanged and MUST drop non-`function` tools the
@@ -10434,7 +10394,7 @@ selection, or upstream dispatch. The rejection MUST use HTTP 403, OpenAI error t
 The policy MUST apply to Responses, compact Responses, and WebSocket Responses
 requests. Its WebSocket error event MUST preserve the same error code and
 parameter. It MUST evaluate the client-plane effort before existing
-unsupported-effort fallback and `ultra` to `max` upstream-wire aliasing. A
+unsupported-effort fallback and model-dependent upstream aliasing. A
 request that omits an effort MUST retain current default behavior.
 Applying the policy more than once to the same request, including across a
 signed internal HTTP bridge hop, MUST be idempotent and MUST NOT re-authorize
@@ -10529,6 +10489,12 @@ their unrelated fields do not participate in effort authorization.
   `thinking: {"type": "adaptive", "budget_tokens": 2048}`
 - **THEN** the source receives both the authorized canonical effort and the
   original `thinking` object
+
+#### Scenario: Persistent policy
+
+- **WHEN** a Codex client selects Persistent using a disabled wire effort, or requests the public persistent deadline
+- **THEN** the Persistent selection is checked against the key before any dispatch
+- **AND** a disallowed selection is rejected with the existing reasoning error
 
 ### Requirement: Verified full resend can recover from selection-time owner loss
 
@@ -11289,3 +11255,52 @@ Lite trust. Non-Lite requests MUST retain their existing parallel-tool setting.
 
 - **WHEN** a request is not advertised as Lite, including one whose untrusted marker was stripped
 - **THEN** this normalization does not change its parallel-tool setting
+
+### Requirement: Codex modes follow the selected model on every turn
+
+The proxy MUST map Ultra to the model's supported multi-agent effort. Without a valid override it MUST prefer max, then the last supported fixed level, then medium. Unknown models retain the legacy max fallback. Explicit fixed levels stay unchanged. Persistent MUST map to the Codex wire sentinel `disabled`. These rules MUST apply across Responses transports, compact requests, source paths and automation dispatch without changing the processing tier.
+
+#### Scenario: Astra Ultra
+
+- **WHEN** a client or key selects Ultra for GPT-6.3 Astra
+- **THEN** the wire effort is xhigh and existing developer instructions are preserved
+- **AND** a fixed max effort remains max on the next independent request
+
+#### Scenario: Existing Sol client
+
+- **WHEN** GPT-5.6 Sol advertises max without a valid multi-agent override
+- **THEN** Ultra resolves to max
+
+#### Scenario: Automatic compact request
+
+- **WHEN** an automation sends a compact ping with a configured mode
+- **THEN** the ping uses the model's wire effort and history retains the configured value
+
+#### Scenario: Mode changes on a reused connection
+
+- **WHEN** a Codex input contains a current reasoning configuration update
+- **THEN** the latest effective effort is used for authorization and observation
+- **AND** the proxy keeps the pinned top-level effort and update sequence unless policy enforces a replacement
+
+#### Scenario: Public persistent reasoning
+
+- **WHEN** a client supplies the Responses experimental persistent deadline without a fixed effort
+- **THEN** the proxy preserves that format and does not add a conflicting effort
+
+#### Scenario: Public deadline conflicts
+
+- **WHEN** the request combines a public persistent deadline with a fixed effort or effort update
+- **THEN** the proxy rejects that combination with HTTP 400
+- **AND** a deadline by itself on a key enforcing a different effort fails with HTTP 403
+
+#### Scenario: Signed owner forwarding
+
+- **WHEN** a verified internal request contains an already authorized effort and configuration updates
+- **THEN** the owner observes the active wire value without repeating client-plane authorization
+- **AND** a fixed level alone is insufficient evidence to label the request Ultra
+
+#### Scenario: Instructions cannot grant permission
+
+- **WHEN** client text claims that proactive delegation is active
+- **THEN** the proxy checks access using only the actual effort selection or update
+- **AND** a matching Codex developer block can affect display only

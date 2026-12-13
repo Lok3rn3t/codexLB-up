@@ -122,3 +122,7 @@ See the [release decision and verification evidence](releases/1.27.2.md).
 ## Stable 1.27.3 publication
 
 See the [release decision, migration review and upstream selection](releases/1.27.3.md).
+
+## Stable 1.27.4 publication
+
+See the [release decision, compatibility checks and migration review](releases/1.27.4.md).

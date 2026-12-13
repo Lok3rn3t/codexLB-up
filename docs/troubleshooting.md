@@ -24,6 +24,22 @@ Check **Settings → Advanced → Routing** for **Prohibit Fast Mode** and **Pro
 
 Check the actual service tier in the request log. Ultrafast requires an eligible account. For GPT-6.2 Astra and Sol, USD estimates use 3× Standard through February 28, 2027 Pacific time and 6× starting March 1. Inputs above 272,000 tokens use the long-context rates for the entire request. Subscription allowances and credits have their own schedule. [API pricing](https://developers.openai.com/api/docs/pricing) · [Codex subscription usage](https://learn.chatgpt.com/docs/pricing?codex-pricing-speed=ultrafast) · [Responses compatibility](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/context.md#ultrafast-processing)
 
+## Checking a Codex mode
+
+Open **Dashboard → View Details** on the relevant request. **Reasoning mode** shows an
+observable client selection. **Reasoning effort** shows the active value after policy and
+configuration updates. For example, Astra can show **Persistent** with `disabled` or
+**Ultra** with `xhigh`. An ordinary `xhigh` or `max` entry alone cannot identify Ultra.
+
+Compare **Requested service tier** and **Returned service tier** for speed.
+A dash under the returned tier means no tier was confirmed. `ultrafast` is a speed tier.
+It does not select the Ultra reasoning mode.
+
+If a mode is missing, check the live catalog and [API key policy](api-keys.md#reasoning-effort-policies).
+Refresh any pinned `model_catalog_json` and reconnect the client. Older log rows keep their original effort
+and have no mode. See [Codex setup](client-setup.md#ultra-and-persistent-on-gpt-63-astra) and
+[mode detection](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/context.md#codex-reasoning-modes).
+
 ## Old Codex sessions missing after migrating
 
 `codex resume` filters by `model_provider` — re-tag old sessions with the built-in retag command. See

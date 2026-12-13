@@ -43,3 +43,20 @@ yield the 8192 cap like any other large payload.
 The hourly fallback sweep pages by increasing limit ID and advances from the last selected row even when a guarded update misses. For example, legacy SQLite text `2026-09-19 10:30:18` can parse to the same datetime as the bound `2026-09-19 10:30:18.000000` without comparing equal in SQL. Retrying that row within one sweep would busy-loop and starve later expired limits.
 
 Each selected row is attempted once per invocation; later batches remain reachable with bounded memory. Exact `reset_at` ownership guards and per-batch commits remain in place. A skipped legacy row is unchanged and may be retried by a future sweep. Timestamp normalization and lazy-reset/reservation compatibility need separate repair; this change guarantees termination rather than silently weakening concurrency guards.
+
+## Codex reasoning policy
+
+Both allowed and fixed reasoning choices accept `persistent`. A key can have one of
+these policies at a time. Allowlisting `ultra` authorizes the explicit mode. Native
+Codex on Astra resolves Ultra to `xhigh` before sending the request, so that client
+needs `xhigh` on its allowlist. Any client that can send `xhigh` can select that
+fixed level. Text alone cannot prove which setting a user selected.
+
+For an explicit `disabled` wire effort, the policy checks `persistent`. The public
+experimental deadline is checked the same way without inserting a wire effort.
+Later configuration updates are rechecked before dispatch. The signed internal
+bridge receives a normalized payload and verifies its signature before observing
+the result. The proxy never forwards the internal policy state as model input.
+
+See [request examples](../responses-api-compat/context.md#codex-reasoning-modes)
+and [key configuration](../../../docs/api-keys.md#reasoning-effort-policies).
