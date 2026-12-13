@@ -1124,6 +1124,7 @@ async def test_v1_reset_credit_post_holds_session_open_through_lock_and_upstream
         status=AccountStatus.ACTIVE,
         access_token_encrypted=TokenEncryptor().encrypt("access-token"),
         chatgpt_account_id="chatgpt-session-lifecycle",
+        deactivation_reason=None,
     )
 
     class SessionManager:

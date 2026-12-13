@@ -258,6 +258,8 @@ class V1UsageLimitResponse(BaseModel):
     max_value: int
     current_value: int
     remaining_value: int
+    current_credits: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    remaining_credits: str | None = Field(default=None, exclude_if=lambda value: value is None)
     model_filter: str | None = None
     reset_at: str
     source: str = "api_key_limit"

@@ -115,6 +115,23 @@ describe("ApiKeyInfo", () => {
 		expect(screen.getByText("No limits configured")).toBeInTheDocument();
 	});
 
+	it("uses precise credit consumption for the label and progress bar", () => {
+		const { container } = render(
+			<ApiKeyInfo
+				apiKey={createApiKey({
+					limits: [{
+						id: 1, limitType: "credits", limitWindow: "5h",
+						maxValue: 1, currentValue: 0, currentCredits: "0.625",
+						modelFilter: null, resetAt: "2026-12-14T00:00:00Z",
+					}],
+				})}
+			/>,
+		);
+
+		expect(screen.getByText("0.625 / 1")).toBeInTheDocument();
+		expect(container.querySelector('[style*="width: 62.5%"]')).toBeInTheDocument();
+	});
+
 	it("renders configured token and cost limits with model filters", () => {
 		render(
 			<ApiKeyInfo

@@ -14,6 +14,7 @@ const LimitRuleSchema = z.object({
   limitWindow: z.enum(LIMIT_WINDOWS),
   maxValue: z.number(),
   currentValue: z.number(),
+  currentCredits: z.string().optional(),
   modelFilter: z.string().nullable(),
   resetAt: z.iso.datetime({ offset: true }),
 });

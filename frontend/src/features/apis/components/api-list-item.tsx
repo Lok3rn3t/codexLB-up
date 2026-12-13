@@ -39,7 +39,7 @@ function formatLimitPercent(apiKey: ApiKey): number | null {
   let maxPercent = 0;
   for (const limit of apiKey.limits) {
     if (limit.maxValue > 0) {
-      const pct = (limit.currentValue / limit.maxValue) * 100;
+      const pct = (Number(limit.currentCredits ?? limit.currentValue) / limit.maxValue) * 100;
       if (pct > maxPercent) maxPercent = pct;
     }
   }
