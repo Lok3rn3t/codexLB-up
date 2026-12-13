@@ -1040,3 +1040,79 @@ async def test_reuse_guard_rejects_a_later_disabled_source_turn(monkeypatch: pyt
     )
     assert len(upstream.sent_text) == 1, "the rejected turn must not be forwarded upstream"
     assert released.await_count >= 1, "the rejected turn must release its usage reservation"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("registered", [True, False])
+async def test_only_a_resolved_turn_marker_keeps_a_shared_source_on_websocket_reuse(
+    monkeypatch: pytest.MonkeyPatch, registered: bool
+) -> None:
+    settings = _make_proxy_settings()
+    settings.stream_idle_timeout_seconds = 300.0
+    settings.proxy_downstream_websocket_idle_timeout_seconds = 120.0
+    monkeypatch.setattr(proxy_service, "get_settings", lambda: settings)
+    monkeypatch.setattr(proxy_service, "get_settings_cache", lambda: _SettingsCache(settings))
+    service = proxy_service.ProxyService(_repo_factory(_RequestLogsRecorder()))
+    account = _make_account("acc_turn_owner")
+    upstream = _TurnDrivenUpstream([_completed_turn("resp_one"), _completed_turn("resp_two")])
+    owner = AsyncMock(return_value=account.id if registered else None)
+    source = AsyncMock(return_value=True)
+    connect = AsyncMock(return_value=(account, upstream))
+    monkeypatch.setattr(service, "_resolve_compact_turn_state_owner", owner)
+    monkeypatch.setattr(service, "_connect_proxy_websocket", connect)
+    monkeypatch.setattr(ws_mixin, "responses_model_is_source_owned", source)
+    marker = "turn_" + "a" * 32
+    downstream = _TurnSerializedDownstream([_create_frame("gpt-5.6-sol"), _create_frame("qwen3.8-max")])
+
+    await service.proxy_responses_websocket(
+        cast(WebSocket, downstream),
+        {"x-codex-turn-state": marker},
+        codex_session_affinity=True,
+        openai_cache_affinity=False,
+        api_key=None,
+    )
+
+    assert owner.await_count == 2
+    owner.assert_awaited_with(turn_state=marker, api_key=None, fail_on_missing=False)
+    assert len(upstream.sent_text) == (2 if registered else 1)
+    assert any("model_source_requires_http_transport" in text for text in downstream.sent_text) is not registered
+    assert source.await_count == (0 if registered else 1)
+    if registered:
+        assert connect.await_args is not None
+        state = connect.await_args.kwargs["request_state"]
+        assert state.preferred_account_id == state.turn_state_owner_account_id == account.id
+
+
+@pytest.mark.asyncio
+async def test_websocket_source_guard_retains_registered_turn_owner_at_connect(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _make_proxy_settings()
+    monkeypatch.setattr(proxy_service, "get_settings", lambda: settings)
+    monkeypatch.setattr(proxy_service, "get_settings_cache", lambda: _SettingsCache(settings))
+    service = proxy_service.ProxyService(_repo_factory(_RequestLogsRecorder()))
+    select = AsyncMock(return_value=None)
+    source = AsyncMock(return_value=True)
+    monkeypatch.setattr(service, "_select_websocket_connect_account", select)
+    monkeypatch.setattr(ws_mixin, "responses_model_is_source_owned", source)
+    state = _request_state("qwen3.8-max")
+    state.affinity_policy = proxy_service._AffinityPolicy(key="marker", codex_session_source="turn_state")
+    state.preferred_account_id = state.turn_state_owner_account_id = "owner"
+
+    await service._connect_proxy_websocket(
+        {},
+        sticky_key=None,
+        sticky_kind=None,
+        prefer_earlier_reset=False,
+        routing_strategy="capacity_weighted",
+        model=state.model,
+        request_state=state,
+        api_key=None,
+        client_send_lock=anyio.Lock(),
+        websocket=AsyncMock(),
+    )
+    source.assert_not_awaited()
+    select.assert_awaited_once()
+    assert select.await_args is not None
+    assert select.await_args.kwargs["require_preferred_account"]
+    assert select.await_args.kwargs["preferred_account_id"] == "owner"
+    state.reset_for_reattach()
+    assert state.turn_state_owner_account_id is None
