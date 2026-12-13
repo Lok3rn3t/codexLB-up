@@ -744,6 +744,7 @@ def _write_response_create_dump(
             "transport": request_state.transport,
             "model": request_state.model,
             "reasoning_effort": request_state.reasoning_effort,
+            "reasoning_mode": request_state.reasoning_turn.mode if request_state.reasoning_turn else None,
             "service_tier": request_state.service_tier,
             "requested_service_tier": request_state.requested_service_tier,
             "actual_service_tier": request_state.actual_service_tier,

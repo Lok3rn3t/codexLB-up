@@ -289,6 +289,7 @@ async def test_gpt_6_3_astra_cold_start_catalogs(async_client):
         assert model[section]["max_output_tokens"] == 128_000
         assert model[section]["input_modalities"] == ["text", "image", "audio"]
     assert model["metadata"]["input_context_window"] == 272_000
+    assert "persistent" in {level["effort"] for level in model["metadata"]["supported_reasoning_levels"]}
     for path in ("/backend-api/codex/models", "/v1/models?client_version=0.177.4"):
         response = await async_client.get(path)
         assert response.status_code == 200
@@ -297,7 +298,15 @@ async def test_gpt_6_3_astra_cold_start_catalogs(async_client):
         assert entry["max_context_window"] == 872_000
         assert entry["additional_speed_tiers"] == ["fast"]
         assert [tier["id"] for tier in entry["service_tiers"]] == ["priority"]
-        assert "max" in {level["effort"] for level in entry["supported_reasoning_levels"]}
+        assert {"max", "ultra", "persistent"} <= {level["effort"] for level in entry["supported_reasoning_levels"]}
+        assert entry["multi_agent_reasoning_effort"] == "xhigh"
+        assert entry["supports_reasoning_effort_updates"] is True
+        assert "clock" in entry["experimental_supported_tools"]
+        messages = entry["model_messages"]
+        assert set(messages) == {"persistent_instructions", "persistent_turn_budget"}
+        assert messages["persistent_instructions"].strip()
+        assert messages["persistent_turn_budget"]["budget_seconds"] == 86400
+        assert messages["persistent_turn_budget"]["refresh_interval_seconds"] == 43200
         assert entry["use_responses_lite"] is True
 
 
@@ -930,6 +939,22 @@ async def test_backend_codex_models_unions_service_tiers_across_accounts(async_c
 
 
 @pytest.mark.asyncio
+async def test_live_codex_catalog_preserves_persistent_default_without_adding_modes(async_client):
+    registry = get_model_registry()
+    model = replace(
+        _make_upstream_model("live-mode", raw={"shell_type": "shell_command", "visibility": "list"}),
+        supported_reasoning_levels=(ReasoningLevel(effort="persistent", description="Long task"),),
+        default_reasoning_level="persistent",
+    )
+    await registry.update({"plus": [model]})
+    response = await async_client.get("/backend-api/codex/models")
+    assert response.status_code == 200
+    entry = next(item for item in response.json()["models"] if item["slug"] == "live-mode")
+    assert entry["supported_reasoning_levels"] == [{"effort": "persistent", "description": "Long task"}]
+    assert entry["default_reasoning_level"] == "persistent"
+
+
+@pytest.mark.asyncio
 async def test_backend_codex_models_filters_unknown_reasoning_efforts(async_client):
     registry = get_model_registry()
     model = replace(
@@ -1487,7 +1512,7 @@ async def test_dashboard_models_exposes_extended_reasoning_efforts(async_client)
         models[0],
         supported_reasoning_levels=tuple(
             ReasoningLevel(effort=effort, description=effort)
-            for effort in ("low", "medium", "high", "xhigh", "max", "ultra")
+            for effort in ("low", "medium", "high", "xhigh", "max", "ultra", "persistent")
         ),
         default_reasoning_level="low",
     )
@@ -1497,7 +1522,7 @@ async def test_dashboard_models_exposes_extended_reasoning_efforts(async_client)
 
     assert response.status_code == 200
     model = next(item for item in response.json()["models"] if item["id"] == "gpt-5.6-sol")
-    assert model["supportedReasoningEfforts"] == ["low", "medium", "high", "xhigh", "max", "ultra"]
+    assert model["supportedReasoningEfforts"] == ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     assert model["defaultReasoningEffort"] == "low"
 
 

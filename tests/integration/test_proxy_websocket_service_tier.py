@@ -14,12 +14,14 @@ from app.core.clients.proxy_websocket import UpstreamWebSocketMessage
 from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
 from app.core.openai.model_registry import get_model_registry, parse_upstream_model
+from app.core.openai.requests import ResponsesRequest
 from app.core.types import JsonValue
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus
 from app.db.session import SessionLocal
 from app.modules.api_keys.repository import ApiKeysRepository
 from app.modules.api_keys.service import ApiKeyCreateData, ApiKeysService
+from app.modules.proxy.http_bridge_forwarding import HTTPBridgeForwardContext, build_owner_forward_headers
 
 pytestmark = pytest.mark.integration
 
@@ -57,7 +59,17 @@ async def _publish_catalog(standard_only: tuple[str, ...] = (), model: str = _MO
     tiers: list[JsonValue] = [{"id": "priority"}]
     if model == "gpt-6.2-sol":
         tiers.append({"id": "ultrafast"})
-    fast = parse_upstream_model({"slug": model, "service_tiers": tiers})
+    fast = parse_upstream_model(
+        {
+            "slug": model,
+            "service_tiers": tiers,
+            "multi_agent_reasoning_effort": "xhigh",
+            "supported_reasoning_levels": [
+                {"effort": effort, "description": effort}
+                for effort in ("low", "high", "xhigh", "max", "ultra", "persistent")
+            ],
+        }
+    )
     regular = parse_upstream_model({"slug": model, "service_tiers": [{"id": "default"}]})
     await get_model_registry().update(
         {"plus": [regular if standard_only == _ACCOUNTS else fast]},
@@ -167,6 +179,169 @@ def client(app_instance: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[T
             yield client
     finally:
         get_settings.cache_clear()
+
+
+def _effort_update(effort: str) -> dict[str, JsonValue]:
+    return {"type": "configuration_update", "reasoning": {"effort": effort}}
+
+
+def test_websocket_mode_updates_follow_only_the_matching_response(
+    app_instance: FastAPI, client: TestClient, connections: _Connections
+) -> None:
+    assert client.portal is not None
+    client.portal.call(_publish_catalog)
+    user = {"role": "user", "content": "next"}
+    baseline = {**_CREATE, "reasoning": {"effort": "high"}, "service_tier": "fast"}
+    with client.websocket_connect(_WS_URL) as ws:
+        response_id = None
+        for index, inputs in enumerate(
+            (
+                [user, _effort_update("high")],
+                [user, _effort_update("persistent")],
+                [user],
+                [user, _effort_update("disabled"), _effort_update("low")],
+                [user],
+            )
+        ):
+            frame = {**baseline, "input": inputs}
+            if response_id and index != 4:
+                frame["previous_response_id"] = response_id
+            ws.send_json(frame)
+            assert ws.receive_json()["type"] == "response.created"
+            done = ws.receive_json()
+            assert done["type"] == "response.completed"
+            response_id = done["response"]["id"]
+    [socket] = connections.opened
+    assert [item["reasoning"] for item in socket.frames] == [{"effort": "high"}] * 5
+    assert all(item.get("service_tier") == "priority" for item in socket.frames)
+    assert isinstance(socket.frames[1]["input"], list)
+    assert _effort_update("disabled") in socket.frames[1]["input"]
+    assert client.portal.call(app_instance.state.proxy_service.drain_persistence_tasks, 5.0)
+    logs = client.get("http://localhost/api/request-logs").json()["requests"]
+    assert [(row["reasoningEffort"], row["reasoningMode"]) for row in reversed(logs)] == [
+        ("high", None),
+        ("disabled", "persistent"),
+        ("disabled", "persistent"),
+        ("low", None),
+        ("high", None),
+    ]
+
+
+def test_websocket_persistent_deadline_rejects_conflict_then_accepts_clock(
+    client: TestClient, connections: _Connections
+) -> None:
+    reasoning = {"experimental": {"persistent": {"deadline": "24h"}}}
+    clock = [{"type": "clock"}]
+    with client.websocket_connect(_WS_URL) as ws:
+        ws.send_json({**_CREATE, "reasoning": {**reasoning, "effort": "high"}, "tools": clock})
+        error = ws.receive_json()
+        assert error["type"] == "error"
+        assert error["error"]["code"] == "invalid_request_error"
+        assert error["error"]["param"] == "reasoning.effort"
+        assert not connections.opened
+        ws.send_json({**_CREATE, "reasoning": reasoning, "tools": clock})
+        assert ws.receive_json()["type"] == "response.created"
+        assert ws.receive_json()["type"] == "response.completed"
+    [socket] = connections.opened
+    [frame] = socket.frames
+    assert frame["reasoning"] == reasoning
+    assert frame["tools"] == clock
+
+
+def test_websocket_key_checks_each_mode_update(client: TestClient, connections: _Connections) -> None:
+    key = client.post(
+        "http://localhost/api/api-keys/",
+        json={
+            "name": "mode policy",
+            "allowedReasoningEfforts": ["persistent", "high"],
+        },
+    ).json()
+    assert client.put("http://localhost/api/settings", json={"apiKeyAuthEnabled": True}).status_code == 200
+    client.headers["authorization"] = f"Bearer {key['key']}"
+    baseline = {**_CREATE, "reasoning": {"effort": "high"}}
+    with client.websocket_connect(_WS_URL) as ws:
+        for effort in ("disabled", "max", "high"):
+            ws.send_json({**baseline, "input": [_effort_update(effort), {"role": "user", "content": effort}]})
+            event = ws.receive_json()
+            if effort == "max":
+                assert event["type"] == "error"
+                assert event["error"]["code"] == "reasoning_effort_not_allowed"
+            else:
+                assert event["type"] == "response.created"
+                assert ws.receive_json()["type"] == "response.completed"
+    [socket] = connections.opened
+    assert len(socket.frames) == 2
+    assert isinstance(socket.frames[0]["input"], list)
+    assert isinstance(socket.frames[1]["input"], list)
+    assert _effort_update("disabled") in socket.frames[0]["input"]
+    assert _effort_update("high") in socket.frames[1]["input"]
+
+
+@pytest.mark.parametrize(("selection", "wire"), [("ultra", "xhigh"), ("persistent", "disabled")])
+def test_http_bridge_preserves_mode_and_speed(
+    app_instance: FastAPI, client: TestClient, connections: _Connections, selection: str, wire: str
+) -> None:
+    assert client.portal is not None
+    client.portal.call(_publish_catalog)
+    body = {
+        "model": _MODEL,
+        "input": "test",
+        "reasoning": {"effort": selection},
+        "stream": True,
+        "service_tier": "fast",
+        "prompt_cache_key": "modes",
+    }
+    response = client.post("http://localhost/v1/responses", json=body)
+    assert response.status_code == 200 and "response.completed" in response.text
+    [socket] = connections.opened
+    [frame] = socket.frames
+    assert frame["reasoning"] == {"effort": wire}
+    assert frame["service_tier"] == "priority"
+    assert client.portal.call(app_instance.state.proxy_service.drain_persistence_tasks, 5.0)
+    [row] = client.get("http://localhost/api/request-logs").json()["requests"]
+    assert (row["reasoningEffort"], row["reasoningMode"], row["requestedServiceTier"]) == (wire, selection, "priority")
+
+
+@pytest.mark.parametrize(("effort", "observed"), [("disabled", "persistent"), ("xhigh", None)])
+def test_bridge_owner_observes_only_signed_wire_evidence(
+    app_instance: FastAPI,
+    client: TestClient,
+    connections: _Connections,
+    effort: str,
+    observed: str | None,
+) -> None:
+    assert client.portal is not None
+    client.portal.call(_publish_catalog)
+    payload = ResponsesRequest.model_validate(
+        {
+            "model": _MODEL,
+            "input": [_effort_update(effort), {"role": "user", "content": "continue"}],
+            "instructions": "hi",
+            "reasoning": {"effort": "high"},
+            "service_tier": "priority",
+            "stream": True,
+            "prompt_cache_key": "mode-owner",
+        }
+    )
+    headers = build_owner_forward_headers(
+        headers={"authorization": client.headers["authorization"]},
+        payload=payload,
+        context=HTTPBridgeForwardContext(
+            origin_instance="origin-instance",
+            target_instance=get_settings().http_responses_session_bridge_instance_id,
+            codex_session_affinity=True,
+            downstream_turn_state=None,
+        ),
+    )
+    response = client.post(
+        "http://localhost/internal/bridge/responses", headers=headers, json=payload.model_dump_for_forwarding()
+    )
+    assert response.status_code == 200 and "response.completed" in response.text
+    [socket] = connections.opened
+    assert socket.frames[0]["reasoning"] == {"effort": "high"}
+    assert client.portal.call(app_instance.state.proxy_service.drain_persistence_tasks, 5.0)
+    [row] = client.get("http://localhost/api/request-logs").json()["requests"]
+    assert (row["reasoningEffort"], row["reasoningMode"]) == (effort, observed)
 
 
 @pytest.mark.parametrize("block_fast", [False, True])

@@ -3284,6 +3284,14 @@ class _WebSocketMixin:
         service_tier_was_enforced = apply_api_key_enforcement(
             responses_payload,
             refreshed_api_key,
+            previous_turn=(
+                continuity_state.last_reasoning_turn
+                if continuity_state is not None
+                and responses_payload.previous_response_id is not None
+                and responses_payload.previous_response_id == continuity_state.last_completed_response_id
+                and raw_source_model == continuity_state.last_reasoning_model
+                else None
+            ),
             prohibit_fast_mode=prohibit_fast_mode,
             prohibit_ultrafast_mode=prohibit_ultrafast_mode,
         ).service_tier_was_enforced
@@ -6702,6 +6710,7 @@ class _WebSocketMixin:
                     cached_input_tokens=cached_input_tokens,
                     reasoning_tokens=reasoning_tokens,
                     reasoning_effort=request_state.reasoning_effort,
+                    reasoning_mode=request_state.reasoning_turn.mode if request_state.reasoning_turn else None,
                     transport=request_state.transport,
                     upstream_transport=request_state.upstream_transport,
                     service_tier=response_service_tier,
@@ -6864,6 +6873,7 @@ class _WebSocketMixin:
             failure_detail=request_state.failure_detail_override,
             upstream_error_code=request_state.upstream_error_code_override,
             reasoning_effort=request_state.reasoning_effort,
+            reasoning_mode=request_state.reasoning_turn.mode if request_state.reasoning_turn else None,
             transport=request_state.transport,
             upstream_transport=request_state.upstream_transport,
             service_tier=request_state.service_tier,
@@ -7249,6 +7259,7 @@ class _WebSocketMixin:
                     failure_detail=request_state.failure_detail_override,
                     upstream_error_code=request_state.upstream_error_code_override,
                     reasoning_effort=request_state.reasoning_effort,
+                    reasoning_mode=request_state.reasoning_turn.mode if request_state.reasoning_turn else None,
                     transport=request_state.transport,
                     upstream_transport=request_state.upstream_transport,
                     service_tier=request_state.service_tier,

@@ -4,7 +4,10 @@ from datetime import datetime
 
 from pydantic import Field
 
+from app.core.openai.reasoning import SELECTABLE_REASONING_EFFORTS
 from app.modules.shared.schemas import DashboardModel, TokenUsageCoverage
+
+_ENFORCED_REASONING_PATTERN = rf"(?i)^(none|{'|'.join(SELECTABLE_REASONING_EFFORTS)})$"
 
 
 class LimitRuleCreate(DashboardModel):
@@ -29,9 +32,7 @@ class ApiKeyCreateRequest(DashboardModel):
     allowed_models: list[str] | None = None
     apply_to_codex_model: bool = False
     enforced_model: str | None = Field(default=None, min_length=1)
-    enforced_reasoning_effort: str | None = Field(
-        default=None, pattern=r"(?i)^(none|minimal|low|medium|high|xhigh|max|ultra)$"
-    )
+    enforced_reasoning_effort: str | None = Field(default=None, pattern=_ENFORCED_REASONING_PATTERN)
     allowed_reasoning_efforts: list[str] | None = None
     enforced_service_tier: str | None = Field(default=None, pattern=r"(?i)^(auto|default|priority|flex|(ultra)?fast)$")
     traffic_class: str | None = Field(default=None, pattern=r"(?i)^(foreground|opportunistic)$")
@@ -50,9 +51,7 @@ class ApiKeyUpdateRequest(DashboardModel):
     allowed_models: list[str] | None = None
     apply_to_codex_model: bool | None = None
     enforced_model: str | None = Field(default=None, min_length=1)
-    enforced_reasoning_effort: str | None = Field(
-        default=None, pattern=r"(?i)^(none|minimal|low|medium|high|xhigh|max|ultra)$"
-    )
+    enforced_reasoning_effort: str | None = Field(default=None, pattern=_ENFORCED_REASONING_PATTERN)
     allowed_reasoning_efforts: list[str] | None = None
     enforced_service_tier: str | None = Field(default=None, pattern=r"(?i)^(auto|default|priority|flex|(ultra)?fast)$")
     traffic_class: str | None = Field(default=None, pattern=r"(?i)^(foreground|opportunistic)$")

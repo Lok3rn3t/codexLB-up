@@ -164,6 +164,7 @@ from app.core.openai.models import (
     OpenAIErrorEnvelope as OpenAIErrorEnvelopeModel,
 )
 from app.core.openai.parsing import classify_event_type, parse_response_payload
+from app.core.openai.reasoning import CODEX_MODES, SELECTABLE_REASONING_EFFORTS, ReasoningTurn
 from app.core.openai.requests import (
     ResponsesCompactRequest,
     ResponsesRequest,
@@ -306,17 +307,18 @@ from app.modules.proxy.request_policy import (
     apply_service_tier_policy,
     enforce_strict_function_tools_format,
     enforce_strict_text_format,
+    forwarded_reasoning_turn,
     model_alias_requests_fast_mode,
     normalize_responses_request_payload,
-    normalize_source_reasoning_aliases,
     openai_client_payload_error,
     openai_validation_error,
     resolve_model_alias,
-    resolve_wire_reasoning_effort,
     responses_source_route_excluded,
     restore_source_reasoning_effort,
     sanitize_source_chat_payload,
     service_tier_policy_from_settings,
+    shape_source_reasoning,
+    source_reasoning_turn,
     strip_terminal_compaction_trigger_input,
     validate_model_access,
     validate_top_level_compaction_trigger_input_shape,
@@ -1528,6 +1530,7 @@ async def internal_bridge_responses(
             )
         except ProxyResponseError as exc:
             return _logged_error_json_response(request, exc.status_code, exc.payload)
+    payload._codex_lb_reasoning_turn = forwarded_reasoning_turn(payload, api_key)
     skip_limit_enforcement = api_key is None or forwarded_request_context.context.reservation is not None
     forwarded_headers = _strip_internal_bridge_headers(request.headers)
     if forwarded_request_context.context.original_request_unanchored:
@@ -4166,7 +4169,7 @@ def _is_codex_backend_catalog_model(model: UpstreamModel) -> bool:
     return model.raw.get("shell_type") == "shell_command"
 
 
-_CODEX_WIRE_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"})
+_CODEX_WIRE_REASONING_EFFORTS = frozenset({"none", *SELECTABLE_REASONING_EFFORTS})
 
 
 def _codex_model_truncation_policy(model: UpstreamModel) -> CodexTruncationPolicy:
@@ -4537,7 +4540,8 @@ async def v1_chat_completions(
             api_key=api_key,
             allowed_reasoning_effort=(
                 responses_payload._codex_lb_client_reasoning_effort
-                if api_key is not None and api_key.allowed_reasoning_efforts is not None
+                if (api_key is not None and api_key.allowed_reasoning_efforts is not None)
+                or responses_payload._codex_lb_client_reasoning_effort in CODEX_MODES
                 else None
             ),
             reservation=reservation,
@@ -5196,6 +5200,7 @@ async def _source_responses_response(
         raise
     try:
         source_payload = _shape_source_responses_payload(payload, source, api_key=api_key)
+        owner.reasoning_turn = source_reasoning_turn(source_payload, payload.reasoning_turn.mode)
         if payload.stream:
             await open_with_disconnect_watch(request, owner, _open_owned_source_stream(owner, source_payload))
             stream = owner.stream
@@ -5258,40 +5263,19 @@ def _shape_source_responses_payload(
     """Project the client body onto what the source may see (telemetry stripped, reasoning aliases resolved)."""
 
     source_payload = strip_source_telemetry(payload.model_dump_for_forwarding())
-    preserve_materialized_provider_alias = payload._codex_lb_provider_reasoning_effort_materialized and (
-        api_key is None or (api_key.enforced_reasoning_effort is None and api_key.allowed_reasoning_efforts is None)
-    )
-    if preserve_materialized_provider_alias:
-        reasoning = source_payload.get("reasoning")
-        if isinstance(reasoning, dict):
-            reasoning = {key: value for key, value in reasoning.items() if key != "effort"}
-            if reasoning:
-                source_payload["reasoning"] = reasoning
-            else:
-                source_payload.pop("reasoning")
-    if api_key is not None and (
-        api_key.enforced_reasoning_effort is not None
-        or (api_key.allowed_reasoning_efforts is not None and payload._codex_lb_client_reasoning_effort is not None)
-    ):
-        normalize_source_reasoning_aliases(source_payload)
-    source_reasoning_effort = (
-        api_key.enforced_reasoning_effort
-        if api_key is not None and api_key.enforced_reasoning_effort is not None
-        else payload._codex_lb_client_reasoning_effort
-    )
-    if source_reasoning_effort is not None and not preserve_materialized_provider_alias:
-        source_reasoning_effort = resolve_wire_reasoning_effort(source_reasoning_effort)
-        reasoning = source_payload.get("reasoning")
-        if isinstance(reasoning, dict):
-            source_payload["reasoning"] = {
-                **reasoning,
-                "effort": source_reasoning_effort,
-            }
-        else:
-            source_payload["reasoning"] = {"effort": source_reasoning_effort}
+    shape_source_reasoning(source_payload, payload, source, api_key)
     strip_replayed_tool_call_namespaces_from_payload(source_payload)
     source_payload["stream"] = bool(payload.stream)
-    _apply_source_response_request_overrides(source_payload, source_model_request_overrides(source, payload.model))
+    overrides = source_model_request_overrides(source, payload.model)
+    if overrides and (
+        payload.reasoning_turn.mode
+        or (
+            api_key is not None and (api_key.enforced_reasoning_effort or api_key.allowed_reasoning_efforts is not None)
+        )
+    ):
+        # A source override must not undo key enforcement or add a fixed effort to a deadline.
+        overrides = {key: value for key, value in overrides.items() if key not in _SOURCE_REASONING_OVERRIDE_KEYS}
+    _apply_source_response_request_overrides(source_payload, overrides)
     _drop_unsupported_source_response_tools(
         source_payload,
         supported_tool_types=source_model_supported_tool_types(source, payload.model),
@@ -5371,6 +5355,9 @@ def _model_source_busy_error() -> OpenAIErrorEnvelope:
 # is owned by source selection, and the stream flag drives SSE-vs-JSON response
 # handling on the proxy side.
 _SOURCE_RESPONSE_OVERRIDE_PROTECTED_KEYS = frozenset({"model", "stream"})
+_SOURCE_REASONING_OVERRIDE_KEYS = frozenset(
+    {"reasoning", "reasoning_effort", "reasoningEffort", "thinking", "enable_thinking", "input"}
+)
 
 
 def _apply_source_response_request_overrides(
@@ -5563,6 +5550,7 @@ async def _source_chat_completion_response(
         api_key,
         allowed_reasoning_effort=allowed_reasoning_effort,
         materialize_allowed_reasoning_effort=allowed_reasoning_effort is not None,
+        source=source,
     )
     apply_service_tier_policy(
         source_payload, prohibit_fast_mode=prohibit_fast_mode, prohibit_ultrafast_mode=prohibit_ultrafast_mode
@@ -5570,6 +5558,10 @@ async def _source_chat_completion_response(
     sanitize_source_chat_payload(
         source_payload,
         allow_reasoning=source_model_supports_reasoning(source, model),
+    )
+    selected = (api_key.enforced_reasoning_effort if api_key else None) or allowed_reasoning_effort
+    request.state.source_reasoning_turn = source_reasoning_turn(
+        source_payload, selected if selected in CODEX_MODES else None
     )
 
     if payload.stream:
@@ -6394,6 +6386,7 @@ async def _stream_responses(
                 if payload.conversation is not None:
                     compact_payload_data["conversation"] = payload.conversation
                 compact_payload = ResponsesCompactRequest.model_validate(compact_payload_data)
+                compact_payload._codex_lb_reasoning_turn = payload.reasoning_turn
                 # Validate the exact compact wire payload before admission or
                 # reservation work so an untrimmable trigger is a client 400,
                 # not a late service exception that reaches the global 500.
@@ -8805,6 +8798,7 @@ async def _log_source_chat_completion(
     upstream_status_code: int | None = None,
 ) -> None:
     conversation_id = _request_log_client_fields(request.headers)[2]
+    turn = getattr(request.state, "source_reasoning_turn", ReasoningTurn(None))
     try:
         async with get_background_session() as session:
             await RequestLogsRepository(session).add_log(
@@ -8814,6 +8808,8 @@ async def _log_source_chat_completion(
                 api_key_id=api_key.id if api_key is not None else None,
                 request_id=ensure_request_id(),
                 model=model,
+                reasoning_effort=turn.effort,
+                reasoning_mode=turn.mode,
                 input_tokens=usage.input_tokens if usage is not None else None,
                 output_tokens=usage.output_tokens if usage is not None else None,
                 cached_input_tokens=usage.cached_input_tokens if usage is not None else None,

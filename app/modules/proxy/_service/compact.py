@@ -591,6 +591,7 @@ def _compact_account_neutral_replay_payload(
         return None
     try:
         replay_payload = ResponsesCompactRequest.model_validate(replay_source)
+        replay_payload._codex_lb_reasoning_turn = payload.reasoning_turn
         replay_wire_payload = replay_payload.to_payload()
     except (ValidationError, ClientPayloadError):
         return None
@@ -2135,7 +2136,6 @@ class _CompactMixin:
             raise
         finally:
             usage = response.usage if response else None
-            reasoning_effort = payload.reasoning.effort if payload.reasoning else None
             await proxy._write_request_log(
                 affinity_observation=affinity_observation,
                 account_id=account_id_value,
@@ -2154,7 +2154,8 @@ class _CompactMixin:
                 reasoning_tokens=(
                     usage.output_tokens_details.reasoning_tokens if usage and usage.output_tokens_details else None
                 ),
-                reasoning_effort=reasoning_effort,
+                reasoning_effort=payload.reasoning_turn.effort,
+                reasoning_mode=payload.reasoning_turn.mode,
                 transport=_REQUEST_TRANSPORT_HTTP,
                 service_tier=_effective_service_tier(request_service_tier, actual_service_tier),
                 requested_service_tier=request_service_tier,

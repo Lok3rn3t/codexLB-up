@@ -504,7 +504,6 @@ class _StreamingMixin(_StreamingRetryMixin):
         requested_service_tier = payload.service_tier
         service_tier = requested_service_tier
         actual_service_tier: str | None = None
-        reasoning_effort = payload.reasoning.effort if payload.reasoning else None
         session_id = _owner_lookup_session_id_from_headers(headers)
         # Keep selection/failover waits out of latency and TTFT, record them as
         # queue time, then re-anchor after this attempt's admission wait.
@@ -1062,7 +1061,8 @@ class _StreamingMixin(_StreamingRetryMixin):
                 output_tokens=output_tokens,
                 cached_input_tokens=cached_input_tokens,
                 reasoning_tokens=reasoning_tokens,
-                reasoning_effort=reasoning_effort,
+                reasoning_effort=payload.reasoning_turn.effort,
+                reasoning_mode=payload.reasoning_turn.mode,
                 transport=request_transport,
                 upstream_transport=upstream_stream_transport,
                 service_tier=service_tier,

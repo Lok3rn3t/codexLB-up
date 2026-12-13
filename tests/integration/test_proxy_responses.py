@@ -540,9 +540,7 @@ async def test_backend_responses_preserves_responses_lite_tools_and_outputs(asyn
         custom_tool_output,
         {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "inspect"}]},
     ]
-    # Catalog-advertised ``ultra`` must be aliased to ``max`` on the wire,
-    # exactly like the reference Codex client (codex-rs core/src/client.rs
-    # ``reasoning_effort_for_request`` at rust-v0.144.1).
+    # This Sol entry has no multi-agent override and advertises max.
     reasoning = cast("dict[str, JsonValue]", seen_payload["reasoning"])
     assert reasoning["effort"] == "max"
     # This monkeypatch observes the validated request model before core egress;
@@ -912,6 +910,7 @@ async def test_proxy_responses_compaction_trigger_preserves_conversation(async_c
         del headers, access_token, kwargs
         seen_payload["payload"] = payload.model_dump(mode="json", exclude_none=True)
         seen_payload["conversation"] = getattr(payload, "conversation", None)
+        seen_payload["reasoning_mode"] = payload.reasoning_turn.mode
         seen_payload["account_id"] = account_id
         return CompactResponsePayload.model_validate(
             {
@@ -933,6 +932,7 @@ async def test_proxy_responses_compaction_trigger_preserves_conversation(async_c
             {"type": "compaction_trigger"},
         ],
         "conversation": "conv_compact_anchor",
+        "reasoning": {"effort": "persistent"},
         "include": [],
         "stream": True,
     }
@@ -957,6 +957,8 @@ async def test_proxy_responses_compaction_trigger_preserves_conversation(async_c
     assert seen_payload["account_id"] == raw_account_id
     compact_payload = cast(Mapping[str, object], seen_payload["payload"])
     assert compact_payload["conversation"] == "conv_compact_anchor"
+    assert compact_payload["reasoning"] == {"effort": "disabled"}
+    assert seen_payload["reasoning_mode"] == "persistent"
     assert "include" not in compact_payload
     assert "stream" not in compact_payload
 

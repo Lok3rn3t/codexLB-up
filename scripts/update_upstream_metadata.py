@@ -71,8 +71,21 @@ def public_release_models(payload: JsonValue) -> list[dict[str, JsonValue]]:
             or not name.strip()
         ):
             raise ValueError(f"Invalid or duplicate public Codex model: {slug}")
-        # As in the compatibility bundle, account discovery supplies upstream prompt text.
+        # Only bundle timing and instructions for advertised Persistent mode.
+        # Other vendor prompt fields are supplied by live discovery.
         models[slug] = {k: v for k, v in entry.items() if k not in {"base_instructions", "model_messages"}}
+        levels = entry.get("supported_reasoning_levels")
+        messages = entry.get("model_messages")
+        if (
+            isinstance(messages, dict)
+            and isinstance(levels, list)
+            and any(isinstance(level, dict) and level.get("effort") == "persistent" for level in levels)
+        ):
+            mode = {
+                key: messages[key] for key in ("persistent_instructions", "persistent_turn_budget") if key in messages
+            }
+            if mode:
+                models[slug]["model_messages"] = mode
     if not models:
         raise ValueError("Codex supplied no public models")
     return list(models.values())
