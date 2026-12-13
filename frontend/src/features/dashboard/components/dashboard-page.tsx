@@ -38,6 +38,7 @@ import { useConversations } from "@/features/dashboard/hooks/use-conversations";
 import { useRequestLogTablePreferences } from "@/features/dashboard/hooks/use-request-log-table-preferences";
 import { useRequestLogs } from "@/features/dashboard/hooks/use-request-logs";
 import { REQUEST_LOG_COLUMN_OPTIONS } from "@/features/dashboard/request-log-columns";
+import { upstreamOptionsForLogs } from "@/features/dashboard/upstream-options";
 import { buildDashboardView } from "@/features/dashboard/utils";
 import {
   DEFAULT_OVERVIEW_TIMEFRAME,
@@ -86,6 +87,7 @@ export function DashboardPage() {
   // account actions `accounts:write`, the API-key filter `api_keys:read`.
   const canWriteAccounts = usePermission("accounts:write");
   const canReadApiKeys = usePermission("api_keys:read");
+  const canManageSources = usePermission("ops:write");
   const initialized = useAuthStore((state) => state.initialized);
   const hasConversationsRead = usePermission("conversations:read");
   const canReadConversations = initialized && hasConversationsRead;
@@ -129,6 +131,7 @@ export function DashboardPage() {
   const { filters, emptyStateFiltersApplied, logsQuery, optionsQuery, updateFilters } = useRequestLogs({
     enabled: dashboardView === "request-logs",
     allowApiKeyFilters: canReadApiKeys,
+    allowUpstreamFilters: canManageSources,
   });
   const { resumeMutation, limitWarmupMutation } = useAccountMutations();
   type ResetCreditDialogTarget = { accountId: string; availableResetCredits: number };
@@ -268,6 +271,15 @@ export function DashboardPage() {
     [optionsQuery.data?.apiKeys],
   );
 
+  const upstreamOptions = useMemo(
+    () => canManageSources ? upstreamOptionsForLogs(optionsQuery.data?.upstreams ?? [], t) : [],
+    [canManageSources, optionsQuery.data?.upstreams, t],
+  );
+  const upstreamLabels = useMemo(
+    () => canManageSources ? new Map(upstreamOptions.map(({ value, label }) => [value, label])) : undefined,
+    [canManageSources, upstreamOptions],
+  );
+
   const modelOptions = useMemo(
     () =>
       (optionsQuery.data?.modelOptions ?? []).map((option) => ({
@@ -307,6 +319,13 @@ export function DashboardPage() {
         return formatModelLabel(model, effort || null);
       });
       suffixParts.push(labels.join(", "));
+    }
+    if (filters.upstreams?.length && upstreamLabels) {
+      suffixParts.push(filters.upstreams.map((id) => upstreamLabels.get(id) ?? id).join(", "));
+    }
+    if (filters.tierStatus) {
+      const labels = { matched: "matchedTier", different: "differentTier", unconfirmed: "unconfirmedTier" } as const;
+      suffixParts.push(t(`dashboard.filters.${labels[filters.tierStatus]}`));
     }
     if (filters.accountIds.length > 0) {
       const labels = filters.accountIds.map((id) => {
@@ -357,7 +376,7 @@ export function DashboardPage() {
         ]}
       />
     );
-  }, [logPage?.conversation, filters, t, accountOptions, apiKeyOptions, modelOptions, blurred]);
+  }, [logPage?.conversation, filters, t, accountOptions, apiKeyOptions, modelOptions, upstreamLabels, blurred]);
 
   const statusOptions = useMemo(
     () =>
@@ -600,6 +619,8 @@ export function DashboardPage() {
                       modelOptions={modelOptions}
                       statusOptions={statusOptions}
                       showApiKeyFilter={canReadApiKeys}
+                      upstreamOptions={canManageSources ? upstreamOptions : undefined}
+                      onUpstreamChange={(upstreams) => updateFilters({ upstreams, offset: 0 })}
                       onSearchChange={(search) => updateFilters({ search, offset: 0 })}
                       onTimeframeChange={(timeframe) => updateFilters({ timeframe, offset: 0 })}
                       onAccountChange={(accountIds) => updateFilters({ accountIds, offset: 0 })}
@@ -620,6 +641,7 @@ export function DashboardPage() {
                           statuses: [],
                           conversationId: null,
                           tierStatus: undefined,
+                          upstreams: [],
                           offset: 0,
                         })
                       }
@@ -632,6 +654,7 @@ export function DashboardPage() {
                     <div className="transition-opacity duration-200">
                       <RecentRequestsTable
                         requests={view.requestLogs}
+                        upstreamLabels={upstreamLabels}
                         accounts={overview?.accounts ?? []}
                         total={logPage.total}
                         visibleColumns={visibleColumns}

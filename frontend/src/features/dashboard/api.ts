@@ -27,6 +27,7 @@ export type RequestLogsListFilters = {
   statuses?: string[];
   modelOptions?: string[];
   tierStatus?: TierStatus;
+  upstreams?: string[];
   timeframe?: Exclude<RequestLogTimeframe, "all">;
   since?: string;
   until?: string;
@@ -34,6 +35,7 @@ export type RequestLogsListFilters = {
 };
 
 export type RequestLogFacetFilters = {
+  statuses?: string[];
   timeframe?: Exclude<RequestLogTimeframe, "all">;
   since?: string;
   until?: string;
@@ -41,6 +43,7 @@ export type RequestLogFacetFilters = {
   apiKeyIds?: string[];
   modelOptions?: string[];
   tierStatus?: TierStatus;
+  upstreams?: string[];
 };
 
 export type DashboardOverviewParams = {
@@ -82,6 +85,7 @@ export function getRequestLogs(params: RequestLogsListFilters = {}) {
   appendMany(query, "accountId", params.accountIds);
   appendMany(query, "apiKeyId", params.apiKeyIds);
   appendMany(query, "status", params.statuses);
+  appendMany(query, "upstream", params.upstreams);
   appendMany(query, "modelOption", params.modelOptions);
   if (params.tierStatus) query.set("tierStatus", params.tierStatus);
   if (params.conversationId) {
@@ -102,6 +106,7 @@ export function getRequestLogs(params: RequestLogsListFilters = {}) {
 
 export function getRequestLogOptions(params: RequestLogFacetFilters = {}) {
   const query = new URLSearchParams();
+  appendMany(query, "status", params.statuses);
   if (params.timeframe) {
     query.set("timeframe", params.timeframe);
   }
@@ -113,6 +118,7 @@ export function getRequestLogOptions(params: RequestLogFacetFilters = {}) {
   }
   appendMany(query, "accountId", params.accountIds);
   appendMany(query, "apiKeyId", params.apiKeyIds);
+  appendMany(query, "upstream", params.upstreams);
   appendMany(query, "modelOption", params.modelOptions);
   if (params.tierStatus) query.set("tierStatus", params.tierStatus);
   const suffix = query.size > 0 ? `?${query.toString()}` : "";

@@ -99,6 +99,24 @@ function openRequestDetails() {
 }
 
 describe("RecentRequestsTable", () => {
+  it("identifies external sources in the account column and shows exact IDs in details", () => {
+    const row = { ...LAYOUT_REQUEST, accountId: null, modelSourceId: "src_stage" };
+    render(<RecentRequestsTable {...PAGINATION_PROPS} accounts={[]} requests={[row]}
+      upstreamLabels={new Map([["src_stage", "Staging"]])} />);
+    expect(screen.getByText("Account / source")).toBeInTheDocument();
+    expect(screen.getByText("Staging")).toHaveAttribute("title", "src_stage");
+    const details = within(openRequestDetails());
+    expect(details.getByText("Model source ID")).toBeInTheDocument();
+    expect(details.getByText("src_stage")).toBeInTheDocument();
+  });
+
+  it("does not add source inventory or detail labels for viewers", () => {
+    const row = { ...LAYOUT_REQUEST, accountId: null, modelSourceId: "src_hidden" };
+    render(<RecentRequestsTable {...PAGINATION_PROPS} accounts={[]} requests={[row]} />);
+    expect(screen.queryByText("src_hidden")).not.toBeInTheDocument();
+    expect(within(openRequestDetails()).queryByText("Model source ID")).not.toBeInTheDocument();
+  });
+
   it.each([["ultra", "xhigh", "Ultra"], ["persistent", "disabled", "Persistent"]] as const)(
     "separates %s from wire effort and service tiers", (reasoningMode, reasoningEffort, label) => {
       render(<RecentRequestsTable {...PAGINATION_PROPS} accounts={[]} requests={[{

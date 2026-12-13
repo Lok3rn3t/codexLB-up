@@ -79,12 +79,12 @@ export function MultiSelectFilter({ label, values, options, onChange }: MultiSel
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="min-w-[7rem] justify-between gap-1.5">
-          {summary}
+        <Button type="button" variant="outline" size="sm" className="min-w-[7rem] max-w-full justify-between gap-1.5">
+          <span className="max-w-56 truncate">{summary}</span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-80 min-w-56 overflow-y-auto">
+      <DropdownMenuContent align="start" className="max-h-80 max-w-[min(28rem,90vw)] min-w-56 overflow-y-auto">
         <DropdownMenuLabel>{label}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         {renderedOptions.length === 0 ? (

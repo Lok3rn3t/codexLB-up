@@ -277,7 +277,16 @@ const RequestLogApiKeyOptionSchema = z.object({
   keyPrefix: z.string().nullable().optional().default(null),
 });
 
+const RequestUpstreamSchema = z.object({
+  id: z.string().min(1),
+  displayName: z.string().nullable(),
+  modelSourceKind: z.string().nullable(),
+  isDeleted: z.boolean(),
+});
+export type RequestUpstream = z.infer<typeof RequestUpstreamSchema>;
+
 export const RequestLogFilterOptionsSchema = z.object({
+  upstreams: z.array(RequestUpstreamSchema).optional(),
   accountIds: z.array(z.string()),
   modelOptions: z.array(RequestLogModelOptionSchema),
   apiKeys: z.array(RequestLogApiKeyOptionSchema),
@@ -297,6 +306,7 @@ export const FilterStateSchema = z.object({
   modelOptions: z.array(z.string()),
   statuses: z.array(z.string()),
   tierStatus: TierStatusSchema.optional().catch(undefined),
+  upstreams: z.array(z.string()).optional(),
   conversationId: z.string().nullable().optional().default(null),
   limit: z.number().int().positive(),
   offset: z.number().int().nonnegative(),

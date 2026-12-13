@@ -165,3 +165,20 @@ it("can select only requests whose returned tier differs", async () => {
   await user.click(await screen.findByRole("option", { name: "Tier differs" }));
   expect(props.onTierStatusChange).toHaveBeenCalledWith("different");
 });
+
+it("keeps a selected source removable even when new facets no longer contain it", async () => {
+  const user = userEvent.setup();
+  const onUpstreamChange = vi.fn();
+  renderFilters({ upstreams: ["src_missing"] }, [], { upstreamOptions: [], onUpstreamChange });
+  await user.click(screen.getByRole("button", { name: "src_missing" }));
+  await user.click(screen.getByRole("menuitemcheckbox", { name: /src_missing/ }));
+  expect(onUpstreamChange).toHaveBeenCalledWith([]);
+});
+
+it("omits the upstream picker when history contains only subscriptions", () => {
+  renderFilters({}, [], {
+    upstreamOptions: [{ value: "subscription_pool", label: "Subscription pool" }],
+    onUpstreamChange: vi.fn(),
+  });
+  expect(screen.queryByRole("button", { name: "Upstreams" })).not.toBeInTheDocument();
+});

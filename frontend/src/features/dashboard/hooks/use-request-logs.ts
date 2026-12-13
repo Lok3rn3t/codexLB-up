@@ -31,6 +31,7 @@ export function requestLogFiltersApplied(filters: FilterState): boolean {
     filters.modelOptions.length > 0 ||
     filters.statuses.length > 0 ||
     Boolean(filters.tierStatus) ||
+    Boolean(filters.upstreams?.length) ||
     Boolean(filters.conversationId)
   );
 }
@@ -43,6 +44,7 @@ const REQUEST_LOG_PARAM_KEYS = [
   "modelOption",
   "status",
   "tierStatus",
+  "upstream",
   "conversationId",
   "limit",
   "offset",
@@ -65,6 +67,7 @@ function parseFilterState(params: URLSearchParams): FilterState {
     modelOptions: params.getAll("modelOption"),
     statuses: params.getAll("status"),
     tierStatus: params.get("tierStatus") ?? undefined,
+    upstreams: [...new Set(params.getAll("upstream").map((id) => id.trim()).filter(Boolean))],
     conversationId: params.get("conversationId") || null,
     limit: parseNumber(params.get("limit"), DEFAULT_FILTER_STATE.limit),
     offset: parseNumber(params.get("offset"), DEFAULT_FILTER_STATE.offset),
@@ -93,6 +96,9 @@ function writeFilterState(state: FilterState, base?: URLSearchParams): URLSearch
   for (const value of state.apiKeyIds) {
     params.append("apiKeyId", value);
   }
+  for (const value of state.upstreams ?? []) {
+    params.append("upstream", value);
+  }
   for (const value of state.modelOptions) {
     params.append("modelOption", value);
   }
@@ -117,27 +123,31 @@ export type UseRequestLogsOptions = {
    * sent as an invisible restriction.
    */
   allowApiKeyFilters?: boolean;
+  allowUpstreamFilters?: boolean;
 };
 
 export function useRequestLogs(options: UseRequestLogsOptions = {}) {
   const enabled = options.enabled ?? true;
   const allowApiKeyFilters = options.allowApiKeyFilters ?? true;
+  const allowUpstreamFilters = options.allowUpstreamFilters ?? false;
   const [searchParams, setSearchParams] = useSearchParams();
 
   const filters = useMemo(() => {
     const parsed = parseFilterState(searchParams);
-    if (allowApiKeyFilters || parsed.apiKeyIds.length === 0) {
-      return parsed;
-    }
-    return { ...parsed, apiKeyIds: [] };
-  }, [allowApiKeyFilters, searchParams]);
-  const hasHiddenApiKeyParams = !allowApiKeyFilters && searchParams.has("apiKeyId");
+    return {
+      ...parsed,
+      apiKeyIds: allowApiKeyFilters ? parsed.apiKeyIds : [],
+      upstreams: allowUpstreamFilters ? parsed.upstreams : undefined,
+    };
+  }, [allowApiKeyFilters, allowUpstreamFilters, searchParams]);
+  const hasHiddenParams = (!allowApiKeyFilters && searchParams.has("apiKeyId"))
+    || (!allowUpstreamFilters && searchParams.has("upstream"));
   useEffect(() => {
-    if (!hasHiddenApiKeyParams) {
+    if (!hasHiddenParams) {
       return;
     }
     setSearchParams(writeFilterState(filters, searchParams), { replace: true });
-  }, [filters, hasHiddenApiKeyParams, searchParams, setSearchParams]);
+  }, [filters, hasHiddenParams, searchParams, setSearchParams]);
   const filtersApplied = requestLogFiltersApplied(filters);
   const timeframe = filters.timeframe === "all" ? undefined : filters.timeframe;
   const listFilters = useMemo<RequestLogsListFilters>(
@@ -150,6 +160,7 @@ export function useRequestLogs(options: UseRequestLogsOptions = {}) {
       statuses: filters.statuses,
       modelOptions: filters.modelOptions,
       tierStatus: filters.tierStatus,
+      upstreams: filters.upstreams,
       timeframe,
       conversationId: filters.conversationId ?? undefined,
     }),
@@ -158,12 +169,16 @@ export function useRequestLogs(options: UseRequestLogsOptions = {}) {
   const facetFilters = useMemo<RequestLogFacetFilters>(
     () => ({
       timeframe,
+      // Status narrows upstream choices only. The status facet remains independent.
+      statuses: allowUpstreamFilters ? filters.statuses : undefined,
       accountIds: filters.accountIds,
       apiKeyIds: filters.apiKeyIds,
       modelOptions: filters.modelOptions,
       tierStatus: filters.tierStatus,
+      upstreams: filters.upstreams,
     }),
-    [filters.accountIds, filters.apiKeyIds, filters.modelOptions, filters.tierStatus, timeframe],
+    [allowUpstreamFilters, filters.statuses, filters.accountIds, filters.apiKeyIds, filters.modelOptions,
+      filters.tierStatus, filters.upstreams, timeframe],
   );
 
   const {
@@ -210,7 +225,7 @@ export function useRequestLogs(options: UseRequestLogsOptions = {}) {
     isSuccess: optionsIsSuccess,
     refetch: refetchOptions,
   } = useQuery({
-    queryKey: ["dashboard", "request-log-options", facetFilters],
+    queryKey: ["dashboard", "request-log-options", facetFilters, allowUpstreamFilters],
     queryFn: () => getRequestLogOptions(facetFilters),
     enabled,
     refetchInterval: 30_000,

@@ -86,3 +86,9 @@ Sequential imports reuse the existing single-file request and refresh hook. A ba
 Query completion can precede React's DOM commit. For example, `/settings#organisation-scim` can finish loading while its card still has not replaced the group's loading placeholder. A single animation-frame lookup can miss the target permanently.
 
 The expanded settings group observes its own DOM until the requested target is available, retaining the existing layout-query gate. It schedules at most one frame at a time and disconnects after scrolling. Closing, unmounting, or changing the target cancels pending work. This avoids perpetual frame polling and ignores unrelated page mutations. There is no static layout change; tests cover delayed mounting, one-time scrolling, and cancellation.
+
+## Upstream selection in request logs
+
+The upstream filter appears for operators with `ops:write` when external sources are present or selected. A URL such as `/dashboard?upstream=src_a&upstream=src_b&tierStatus=different` restores both sources and the tier comparison. Changing the selection resets the offset. Other roles discard source parameters and never display cached source labels.
+
+The account column shows the source for external rows. The detail view includes the exact ID. Duplicate names include their IDs and a removed source keeps a stable label. A source excluded by other filters remains removable as a stale selection. For example, a source used only for successful calls disappears from the available choices under an error filter.

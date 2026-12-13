@@ -635,3 +635,53 @@ it("restores and clears the service tier filter without losing other parameters"
   expect(new URLSearchParams(search).has("tierStatus")).toBe(false);
   expect(new URLSearchParams(search).get("keep")).toBe("1");
 });
+
+it("preserves repeated upstreams and tier comparison in list, facet and URL state", async () => {
+  let search = "";
+  const calls: URLSearchParams[] = [];
+  server.use(
+    http.get("/api/request-logs", ({ request }) => {
+      calls.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ requests: [], total: 0, hasMore: false });
+    }),
+    http.get("/api/request-logs/options", ({ request }) => {
+      calls.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ accountIds: [], apiKeys: [], modelOptions: [], statuses: [], upstreams: [] });
+    }),
+  );
+  const wrapper = createWrapper(createTestQueryClient(),
+    "/dashboard?upstream=src_a&upstream=src_a&upstream=subscription_pool&status=ok&tierStatus=different&keep=yes",
+    (value) => { search = value; });
+  const { result } = renderHook(() => useRequestLogs({ allowUpstreamFilters: true }), { wrapper });
+  await waitFor(() => expect(calls).toHaveLength(2));
+  for (const params of calls) {
+    expect(params.getAll("upstream")).toEqual(["src_a", "subscription_pool"]);
+    expect(params.get("tierStatus")).toBe("different");
+    expect(params.get("status")).toBe("ok");
+  }
+  act(() => result.current.updateFilters({ upstreams: ["src_a", "src_b"], offset: 0 }));
+  expect(new URLSearchParams(search).getAll("upstream")).toEqual(["src_a", "src_b"]);
+  act(() => result.current.updateFilters({ upstreams: [], tierStatus: undefined, statuses: [] }));
+  expect(new URLSearchParams(search).has("upstream")).toBe(false);
+  expect(new URLSearchParams(search).get("keep")).toBe("yes");
+  expect(requestLogFiltersApplied(result.current.filters)).toBe(false);
+  expect(requestLogFiltersApplied({ ...result.current.filters, upstreams: ["src_b"] })).toBe(true);
+});
+
+it("removes hidden source and key restrictions before either query", async () => {
+  let search = "";
+  const wrapper = createWrapper(createTestQueryClient(),
+    "/dashboard?apiKeyId=key_1&upstream=src_hidden&keep=1&tierStatus=unconfirmed",
+    (value) => { search = value; });
+  const { result } = renderHook(() => useRequestLogs({
+    allowApiKeyFilters: false, allowUpstreamFilters: false, enabled: false,
+  }), { wrapper });
+  await waitFor(() => expect(new URLSearchParams(search).get("keep")).toBe("1"));
+  for (const filters of [result.current.listFilters, result.current.facetFilters]) {
+    expect(filters.upstreams).toBeUndefined();
+    expect(filters.apiKeyIds).toEqual([]);
+    expect(filters.tierStatus).toBe("unconfirmed");
+  }
+  expect(new URLSearchParams(search).has("upstream")).toBe(false);
+  expect(new URLSearchParams(search).has("apiKeyId")).toBe(false);
+});
