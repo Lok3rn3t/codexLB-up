@@ -355,6 +355,7 @@ async def propagate_account_routing_change() -> bool:
 # Repository bulk writes publish explicitly. A tracked ORM edit bypasses
 # those methods. Buffer only availability changes until the outer commit.
 _ROUTING_EDITS = "codex_lb_routing_edits"
+_ROUTING_COMMIT = "codex_lb_routing_commit"
 
 
 @event.listens_for(Account, "after_update")
@@ -375,28 +376,33 @@ def _capture_account_edit(_mapper: Mapper[Account], connection: Connection, acco
 
 
 @event.listens_for(Session, "after_commit")
-def _publish_account_edits(session: Session) -> None:
+def _record_account_commit(session: Session) -> None:
     pending = session.info.get(_ROUTING_EDITS)
     if not pending:
         return
     transaction = session.get_nested_transaction() or session.get_transaction()
-    edits = pending.pop(transaction, {})
-    if transaction is not None and transaction.parent is not None:
-        pending.setdefault(transaction.parent, {}).update(edits)
+    if transaction is None:
         return
-    if edits:
-        for account_id, unavailable in edits.items():
-            if unavailable:
-                mark_account_routing_unavailable(account_id)
-            else:
-                clear_account_routing_unavailable(account_id)
-        get_account_selection_cache().invalidate()
+    if transaction.parent is not None:
+        pending.setdefault(transaction.parent, {}).update(pending.pop(transaction, {}))
+    else:
+        session.info[_ROUTING_COMMIT] = transaction
 
 
 @event.listens_for(Session, "after_transaction_end")
-def _discard_account_edits(session: Session, transaction: SessionTransaction) -> None:
+def _finish_account_edits(session: Session, transaction: SessionTransaction) -> None:
+    """Publish synchronously after outer commit listeners, discarding rolled-back edits."""
     pending = session.info.get(_ROUTING_EDITS)
-    if pending is not None:
-        pending.pop(transaction, None)
-        if not pending:
-            session.info.pop(_ROUTING_EDITS, None)
+    if pending is None:
+        return
+    edits = pending.pop(transaction, {})
+    if not pending:
+        session.info.pop(_ROUTING_EDITS, None)
+    if transaction.parent is not None or session.info.pop(_ROUTING_COMMIT, None) is not transaction or not edits:
+        return
+    for account_id, unavailable in edits.items():
+        if unavailable:
+            mark_account_routing_unavailable(account_id)
+        else:
+            clear_account_routing_unavailable(account_id)
+    get_account_selection_cache().invalidate()
