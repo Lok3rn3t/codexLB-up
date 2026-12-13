@@ -1,0 +1,3 @@
+- [x] 1. Test exact parity, slash-containing IDs, missing, hidden, disabled, key-scoped and forced model behavior, quota cleanup, trailing slash and Codex client versions.
+- [x] 2. Test opt-in visibility, valid model creation timestamps, picker labels and automation filtering.
+- [x] 3. Verify client metadata, dashboard tests, static checks and OpenSpec.

@@ -58,8 +58,6 @@ async def get_projections(
 async def list_models() -> dict:
     registry = get_model_registry()
     models_by_slug = registry.get_models_with_fallback()
-    if not models_by_slug:
-        return {"models": []}
 
     def _normalize_effort(value: str | None) -> str | None:
         if not isinstance(value, str):
@@ -69,11 +67,15 @@ async def list_models() -> dict:
             return normalized
         return None
 
+    # Offer every model that becomes listable once selected. That includes Codex
+    # shell-command models upstream flags API-unsupported: naming one in a key's
+    # allowlist is the only way to list it in that key's OpenAI-compatible catalog.
     models = [
         {
             "id": slug,
             "name": model.display_name or slug,
             "sourceOnly": False,
+            "apiUnsupported": not model.supported_in_api,
             "supportedReasoningEfforts": list(
                 dict.fromkeys(
                     effort
@@ -84,11 +86,11 @@ async def list_models() -> dict:
             "defaultReasoningEffort": _normalize_effort(model.default_reasoning_level),
         }
         for slug, model in models_by_slug.items()
-        if is_public_model(model, None)
+        if is_public_model(model, {model.slug})
     ]
     # The API-key "allowed models" picker must offer OpenAI-compatible source
     # models too, or source-scoped allowlists cannot be configured in the UI.
-    seen_slugs = set(models_by_slug)
+    seen_slugs = {entry["id"] for entry in models}
     async with get_background_session() as session:
         sources = await ModelSourcesRepository(session).list_enabled_sources()
         detach_session_objects(session)
@@ -101,6 +103,7 @@ async def list_models() -> dict:
                 "id": source_model.slug,
                 "name": source_model.display_name or source_model.slug,
                 "sourceOnly": True,
+                "apiUnsupported": False,
             }
         )
     return {"models": models}

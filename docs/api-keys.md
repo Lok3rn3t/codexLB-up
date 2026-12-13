@@ -46,6 +46,14 @@ Adding a rule reconstructs the active window from this key's metered request log
 3. Start the upgraded replicas together. Existing whole values carry over once. The upgrade does not recalculate earlier usage. Review existing credit limits before resuming traffic because they now take effect.
 4. To downgrade, drain and stop all writers again. Downgrade the schema before starting old processes. Downgrade discards fractions. Restore the backup to return to the pre-upgrade state.
 
+## Looking up a single model
+
+Use `GET /v1/models/{model_id}` with the same key as `GET /v1/models`. The response is the matching OpenAI model object, including any advertised speed tiers and context window overrides. A source model ID can contain slashes. An unavailable ID returns `404 model_not_found`, including when the key cannot see the model. No generation runs during lookup.
+
+Some Codex shell models have the upstream API flag turned off. The key editor marks them **Explicit selection only**. Select the exact model in the key's restrictions to include it in that key's public catalog. The unrestricted catalog omits these entries. Check that the selected account can actually use the model.
+
+See the [model catalog specification](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/model-catalog-compat/spec.md).
+
 ## Reasoning effort policies
 
 A key can either enforce one reasoning effort or allow a selected non-empty set of client-requested efforts.

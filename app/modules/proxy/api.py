@@ -153,7 +153,12 @@ from app.core.openai.images import (
     V1ImagesEditsForm,
     V1ImagesGenerationsRequest,
 )
-from app.core.openai.model_registry import UpstreamModel, get_model_registry, is_public_model
+from app.core.openai.model_registry import (
+    UpstreamModel,
+    get_model_registry,
+    is_codex_shell_command_model,
+    is_public_model,
+)
 from app.core.openai.models import (
     CompactResponsePayload,
     CompactResponseResult,
@@ -1735,6 +1740,7 @@ async def models(
 
 
 @v1_router.get("/models", response_model=None)
+@v1_router.get("/models/", response_model=None, include_in_schema=False)
 async def v1_models(
     request: Request,
     api_key: ApiKeyData | None = Security(validate_proxy_api_key),
@@ -1748,7 +1754,18 @@ async def v1_models(
     # Codex clients and keep the OpenAI-compatible shape for everyone else.
     if request.query_params.get("client_version"):
         return await _build_codex_models_response(api_key)
-    return await _build_models_response(api_key)
+    return await _build_models_response(request, api_key)
+
+
+@v1_router.get("/models/{model_id:path}", response_model=None)
+async def v1_model_retrieve(
+    request: Request,
+    model_id: str,
+    api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+) -> Response:
+    # Always return the OpenAI-compatible single-model object regardless of
+    # `client_version`, matching OpenAI's GET /v1/models/{model} endpoint.
+    return await _build_models_response(request, api_key, model_id=model_id)
 
 
 @v1_router.get("/usage", response_model=V1UsageResponse)
@@ -3958,7 +3975,7 @@ async def _build_codex_models_response_body(
             entry = _to_codex_model_entry(model, context_window_overrides=context_window_overrides)
             entries.append(entry)
             seen_slugs.add(slug)
-            if model.supported_in_api and entry.visibility == "list":
+            if is_public_model(model, allowed_models) and entry.visibility == "list":
                 data.append(
                     _to_model_list_item(
                         slug,
@@ -3975,7 +3992,7 @@ async def _build_codex_models_response_body(
         )
         entries.append(entry)
         seen_slugs.add(slug)
-        if model.supported_in_api and entry.visibility == "list":
+        if is_public_model(model, allowed_models) and entry.visibility == "list":
             data.append(
                 _to_model_list_item(
                     slug,
@@ -4033,26 +4050,43 @@ async def _build_codex_models_response_body(
     return JSONResponse(content=CodexModelsResponse(models=entries, data=data).model_dump(mode="json"))
 
 
-async def _build_models_response(api_key: ApiKeyData | None) -> Response:
+async def _build_models_response(
+    request: Request,
+    api_key: ApiKeyData | None,
+    *,
+    model_id: str | None = None,
+) -> Response:
     reservation = await _enforce_request_limits(
         api_key,
         request_model=None,
         request_service_tier=None,
     )
     try:
-        return await _build_models_response_body(api_key)
+        items = await _build_v1_model_items(api_key)
+        if model_id is None:
+            return JSONResponse(content=_dump_v1_models_response(ModelListResponse(data=items)))
+        for item in items:
+            if item.id == model_id:
+                return JSONResponse(content=_dump_v1_model_item(item))
+        return _logged_error_json_response(
+            request,
+            status_code=404,
+            content=openai_error(
+                "model_not_found",
+                "The requested model does not exist or you do not have access to it.",
+                error_type="invalid_request_error",
+            ),
+        )
     finally:
         if reservation is not None:
             await _release_reservation_deferring_cancellation(reservation)
 
 
-async def _build_models_response_body(
+async def _build_v1_model_items(
     api_key: ApiKeyData | None,
-) -> Response:
-
+) -> list[ModelListItem]:
     allowed_models = _allowed_models_for_api_key(api_key)
     exact_source_allowed_models = _exact_source_allowed_models_for_api_key(api_key)
-    created = int(time.time())
     context_window_overrides = await _effective_context_window_overrides()
 
     registry = get_model_registry()
@@ -4060,7 +4094,7 @@ async def _build_models_response_body(
     source_models = await _list_enabled_source_catalog_models(api_key)
 
     if not models and not source_models:
-        return JSONResponse(content=_dump_v1_models_response(ModelListResponse(data=[])))
+        return []
 
     items: list[ModelListItem] = []
     seen_slugs: set[str] = set()
@@ -4068,7 +4102,12 @@ async def _build_models_response_body(
         if not is_public_model(model, allowed_models):
             continue
         items.append(
-            _to_model_list_item(slug, model, created=created, context_window_overrides=context_window_overrides)
+            _to_model_list_item(
+                slug,
+                model,
+                created=_model_list_created_at(model),
+                context_window_overrides=context_window_overrides,
+            )
         )
         seen_slugs.add(slug)
     for model in source_models:
@@ -4080,10 +4119,15 @@ async def _build_models_response_body(
         elif not is_public_model(model, allowed_models):
             continue
         items.append(
-            _to_model_list_item(model.slug, model, created=created, context_window_overrides=context_window_overrides)
+            _to_model_list_item(
+                model.slug,
+                model,
+                created=_model_list_created_at(model),
+                context_window_overrides=context_window_overrides,
+            )
         )
         seen_slugs.add(model.slug)
-    return JSONResponse(content=_dump_v1_models_response(ModelListResponse(data=items)))
+    return items
 
 
 async def _list_enabled_source_catalog_models(
@@ -4105,15 +4149,24 @@ async def _list_enabled_source_catalog_models(
     return source_models_to_upstream_models(sources)
 
 
-def _dump_v1_models_response(response: ModelListResponse) -> dict[str, JsonValue]:
-    payload = response.model_dump(mode="json")
-    for item in payload["data"]:
-        metadata = item.get("metadata")
-        if not isinstance(metadata, dict):
-            continue
+def _strip_null_model_metadata_fields(payload: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    metadata = payload.get("metadata")
+    if isinstance(metadata, dict):
         for key in ("additional_speed_tiers", "service_tiers", "default_service_tier"):
             if metadata.get(key) is None:
                 metadata.pop(key, None)
+    return payload
+
+
+def _dump_v1_model_item(item: ModelListItem) -> dict[str, JsonValue]:
+    return _strip_null_model_metadata_fields(item.model_dump(mode="json"))
+
+
+def _dump_v1_models_response(response: ModelListResponse) -> dict[str, JsonValue]:
+    payload = response.model_dump(mode="json")
+    for item in payload["data"]:
+        if isinstance(item, dict):
+            _strip_null_model_metadata_fields(item)
     return payload
 
 
@@ -4172,9 +4225,9 @@ def _to_model_list_item(
 def _model_list_created_at(model: UpstreamModel) -> int:
     for key in ("created", "created_at", "createdAt"):
         raw_value = model.raw.get(key)
-        if isinstance(raw_value, int):
+        if isinstance(raw_value, int) and not isinstance(raw_value, bool):
             return raw_value
-        if isinstance(raw_value, float):
+        if isinstance(raw_value, float) and math.isfinite(raw_value):
             return int(raw_value)
     return 0
 
@@ -4186,9 +4239,7 @@ def _codex_model_visibility_allowed_models(api_key: ApiKeyData | None) -> set[st
 
 
 def _is_codex_backend_catalog_model(model: UpstreamModel) -> bool:
-    if model.supported_in_api:
-        return True
-    return model.raw.get("shell_type") == "shell_command"
+    return model.supported_in_api or is_codex_shell_command_model(model)
 
 
 _CODEX_WIRE_REASONING_EFFORTS = frozenset({"none", *SELECTABLE_REASONING_EFFORTS})

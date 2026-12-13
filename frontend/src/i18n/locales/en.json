@@ -265,6 +265,7 @@
   "apiKeys.modelSelect.all": "All models",
   "apiKeys.modelSelect.empty": "No models found",
   "apiKeys.modelSelect.loading": "Loading",
+  "apiKeys.modelSelect.notInAll": "Explicit selection only",
   "apiKeys.modelSelect.search": "Search",
   "apiKeys.modelSelect.selected": "{{count}} model selected",
   "apiKeys.modelSelect.selected_one": "{{count}} model selected",

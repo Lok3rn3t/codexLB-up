@@ -40,3 +40,9 @@ support. A client need not send a top-level clock tool on every Codex request.
 
 See [mode resolution](../responses-api-compat/context.md#codex-reasoning-modes)
 and [client activation](../../../docs/client-setup.md#ultra-and-persistent-on-gpt-63-astra).
+
+## Exact model lookup
+
+Clients can verify an ID before starting inference. A single-model lookup uses the public list projection, including key and source restrictions. For example, a key that can list `team/model-a` can fetch `/v1/models/team/model-a`. A hidden or unknown ID gives the same error. A client version only switches the list route to the Codex envelope. The public item uses the upstream creation timestamp or zero when it is unavailable, so adjacent reads agree.
+
+Codex shell-command entries may be usable despite the upstream public API flag. Explicitly selecting a slug on a key makes that entry discoverable by that key. Unrestricted catalogs and automation defaults do not include these entries. Account eligibility is still checked at inference time.
