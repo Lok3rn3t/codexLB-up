@@ -172,6 +172,7 @@ def _stream(
     raise_for_status: bool = False,
     routed: bool = False,
     own_codex_client: bool = False,
+    http_limits: proxy_module.HttpStreamLimits | None = None,
 ) -> AsyncIterator[str]:
     session = _UnexpectedPythonSession()
     route = (
@@ -199,6 +200,7 @@ def _stream(
         allow_direct_egress=False,
         suppress_live_usage=True,
         native_egress_client=native_worker,
+        http_limits=http_limits,
     )
 
 
@@ -342,6 +344,27 @@ async def test_native_proxy_flushes_ready_event_before_reading_quiet_upstream(
             assert await asyncio.wait_for(_collect(events), timeout=2.0) == [completed.decode()]
         finally:
             await cast(AsyncGenerator[str, None], events).aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", ["event", "aggregate"])
+async def test_native_diagnostic_read_limits(
+    native_worker: SubprocessNativeEgressClient, routed: bool, limit: str
+) -> None:
+    frame = b'data: {"type":"response.output_text.delta","delta":"token"}\n\n'
+    limits = proxy_module.HttpStreamLimits(
+        event_bytes=len(frame) - 4 if limit == "event" else len(frame) * 2, stream_bytes=len(frame) * 2
+    )
+
+    async def handler(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter, _head: bytes, _body: bytes) -> None:
+        await _start_chunked_response(writer)
+        await _write_chunk(writer, frame * 3)
+        await _finish_chunks(writer)
+
+    async with _serve_http(handler) as base_url:
+        events = await _collect(_stream(base_url, native_worker, "bounded", routed=routed, http_limits=limits))
+    assert len(events) == (1 if limit == "event" else 3)
+    assert "stream_event_too_large" in events[-1]
 
 
 @pytest.mark.asyncio
@@ -680,7 +703,9 @@ async def test_routed_native_selection_stops_after_response_head(
     assert len(accepted_heads) == 1
     assert accepted_heads[0].startswith(b"POST http://upstream.invalid/codex/responses ")
     assert not unexpected_replays
-    assert trace == proxy_module.UpstreamProxyRouteTrace("account_bound", "fallback-pool", "selected", True)
+    assert trace == proxy_module.UpstreamProxyRouteTrace(
+        "account_bound", "fallback-pool", "selected", True, http_status=200
+    )
     assert session.closed
     assert not native_worker._streams
     if outcome == "completed":
@@ -746,7 +771,9 @@ async def test_routed_missing_helper_uses_python_parser_on_resolved_proxy(
     assert scan_count > 0
     assert len(hits) == 1
     assert hits[0].startswith(b"POST http://upstream.invalid/codex/responses ")
-    assert trace == proxy_module.UpstreamProxyRouteTrace("account_bound", "python-fallback", "python-proxy", False)
+    assert trace == proxy_module.UpstreamProxyRouteTrace(
+        "account_bound", "python-fallback", "python-proxy", False, http_status=200
+    )
     assert missing._process is None
 
 

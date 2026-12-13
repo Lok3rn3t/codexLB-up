@@ -24,12 +24,15 @@ from app.core.multipart import ACCOUNT_IMPORT_MULTIPART_POLICY, bounded_multipar
 from app.core.multipart_fields import required_upload
 from app.core.upstream_proxy import UpstreamProxyRouteError
 from app.dependencies import AccountsContext, get_accounts_context, get_proxy_service_for_app
+from app.modules.accounts.diagnostics import DiagnosticBlockedError
 from app.modules.accounts.repository import AccountIdentityConflictError
 from app.modules.accounts.schemas import (
     AccountAliasRequest,
     AccountAliasResponse,
     AccountAuthExportResponse,
     AccountDeleteResponse,
+    AccountDiagnosticRequest,
+    AccountDiagnosticResponse,
     AccountImportResponse,
     AccountLimitWarmupUpdateRequest,
     AccountLimitWarmupUpdateResponse,
@@ -289,6 +292,34 @@ async def update_account(
         },
     )
     return AccountUpdateResponse(status="updated")
+
+
+@router.post("/{account_id}/diagnostic", response_model=AccountDiagnosticResponse)
+async def test_account_response(
+    request: Request,
+    account_id: str,
+    body: AccountDiagnosticRequest,
+    principal: DashboardPrincipal = Depends(require_dashboard_permission(Permission.ACCOUNTS_WRITE)),
+    context: AccountsContext = Depends(get_accounts_context),
+) -> AccountDiagnosticResponse:
+    try:
+        result = await context.service.run_diagnostic(account_id, body)
+    except DiagnosticBlockedError as exc:
+        raise DashboardConflictError(str(exc), code="account_diagnostic_blocked") from exc
+    except RefreshError as exc:
+        raise DashboardConflictError(
+            "The account credentials could not be refreshed.", code="account_diagnostic_refresh_failed"
+        ) from exc
+    if result is None:
+        raise DashboardNotFoundError("Account not found", code="account_not_found")
+    AuditService.log_async(
+        "account_diagnostic",
+        actor_ip=request.client.host if request.client else None,
+        actor=AuditActor.from_principal(principal),
+        target=AuditTarget("account", account_id),
+        details={"outcome": result.outcome, "http_status": result.http_status},
+    )
+    return result
 
 
 @router.post("/{account_id}/probe", response_model=AccountProbeResponse)

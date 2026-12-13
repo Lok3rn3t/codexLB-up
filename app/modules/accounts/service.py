@@ -42,6 +42,7 @@ from app.db.models import Account, AccountStatus, DashboardSettings
 from app.db.session import get_background_session
 from app.modules.accounts.auth_manager import AuthManager
 from app.modules.accounts.deletion import request_account_deletion_run
+from app.modules.accounts.diagnostics import diagnose_account
 from app.modules.accounts.mappers import build_account_summaries, build_account_usage_trends
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.accounts.schemas import (
@@ -49,6 +50,8 @@ from app.modules.accounts.schemas import (
     AccountAdditionalWindow,
     AccountAuthExportResponse,
     AccountAuthExportTokens,
+    AccountDiagnosticRequest,
+    AccountDiagnosticResponse,
     AccountImportResponse,
     AccountOpenCodeAuthExportAccount,
     AccountProbeResponse,
@@ -683,6 +686,13 @@ class AccountsService:
         if normalized == "":
             normalized = None
         return await self._repo.update_alias(account_id, normalized)
+
+    async def run_diagnostic(
+        self,
+        account_id: str,
+        request: AccountDiagnosticRequest,
+    ) -> AccountDiagnosticResponse | None:
+        return await diagnose_account(account_id, request, encryptor=self._encryptor, auth_manager=self._auth_manager)
 
     async def probe_account(
         self,

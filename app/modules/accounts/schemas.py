@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import List
+from typing import List, Literal
 
-from pydantic import Field, PrivateAttr, field_validator
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from app.modules.shared.schemas import DashboardModel, TokenUsageCoverage
 
@@ -200,6 +200,37 @@ class AccountRoutingPolicyUpdateResponse(DashboardModel):
 
 class AccountDeleteResponse(DashboardModel):
     status: str
+
+
+class AccountDiagnosticRequest(DashboardModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    model: str = Field(min_length=1, max_length=128)
+    service_tier: Literal["priority", "ultrafast"] | None = None
+    confirm_usage: bool
+
+    @field_validator("confirm_usage")
+    @classmethod
+    def require_confirmation(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("Confirm quota use before running the diagnostic")
+        return value
+
+
+DiagnosticOutcome = Literal[
+    "completed", "failed", "incomplete", "timeout", "stream_limit", "http_error", "transport_error", "route_error"
+]
+
+
+class AccountDiagnosticResponse(DashboardModel):
+    outcome: DiagnosticOutcome
+    model: str
+    requested_service_tier: str | None
+    actual_service_tier: str | None = None
+    http_status: int | None = None
+    elapsed_ms: int = 0
+    first_event_ms: int | None = None
+    response_created_ms: int | None = None
 
 
 class AccountProbeRequest(DashboardModel):

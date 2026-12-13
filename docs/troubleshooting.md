@@ -6,6 +6,12 @@
 codex-lb refreshes usage on its own schedule and treats upstream samples conservatively. The full policy — refresh cadence, expiry, and why displays can briefly disagree with upstream — is documented in the
 [usage refresh policy context](https://github.com/Soju06/codex-lb/blob/main/openspec/specs/usage-refresh-policy/context.md).
 
+**How can I check whether one account can finish a response?**
+
+Use `POST /api/accounts/{account_id}/diagnostic` with account write permission. Each confirmed test consumes real subscription quota. For example, `{"model":"gpt-6.3-astra","serviceTier":"priority","confirmUsage":true}` asks for Fast. Omit `serviceTier` for standard service. The test sends a fixed prompt and discards the text. Check `outcome` for completion and `actualServiceTier` for the provider's report. A missing tier means the speed is unconfirmed. Use Force Probe separately to refresh usage and check recovery.
+
+[Account test policy](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/usage-refresh-policy/context.md#single-account-completion-test) · [Transport limits](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/outbound-http-clients/context.md#account-diagnostic-stream)
+
 ## Streaming
 
 **Codex CLI falls back to POST instead of WebSockets.**
