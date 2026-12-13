@@ -62,3 +62,9 @@ The subsequent invite migration converges through a second no-op join. Pending, 
 A comma can separate authentication parameters within one header. For example, Digest can place a response after a quoted realm. Warning and error formatters mask ambiguous authorization text up to the line break. A structured field provides its own boundary. Verified Basic and Bearer tokens retain their existing delimiters. A raw redaction marker provides no evidence about the safety of the rest of the field.
 
 The error response logger and the asyncio exception handler may have already masked a value before the formatter sees it. Preserve those fields only when they match the internal rendering. On a mismatch the formatter masks the full ambiguous value again. This can remove additional same-line diagnostics. Keep identifiers and status codes in separate structured fields.
+
+## HTTP phase measurements
+
+Direct Responses streaming shares phase columns and histogram labels with WebSocket requests. The first frame is timed before releasing admission so a delayed release cannot inflate the event sample. Each retry has a fresh clock origin. A normalized upstream error with a locally generated ID still establishes upstream activity. A client disconnect, local transport failure or keepalive alone does not.
+
+For example, a provider may send an in-progress event at 100 ms and response.created at 250 ms. The row records both values. A retry that never sees creation leaves its creation time null. Later verbatim frames still skip JSON parsing once the phases have settled.
