@@ -218,32 +218,34 @@ async def test_failed_sign_ins_record_reason_without_an_actor(async_client: Asyn
         ({"username": "ghost", "password": "second-password-1"}, 401, "disabled_user", "ghost"),
         ({"username": "has space", "password": "wrong-password"}, 401, "invalid_username", None),
     ]
-    for payload, status, _, _ in attempts:
+    expected: dict[str, tuple[str, str | None]] = {}
+    for payload, status, reason, username in attempts:
         response = await async_client.post("/api/dashboard-auth/password/login", json=payload)
         assert response.status_code == status, response.text
         assert response.json()["error"]["code"] == "invalid_credentials"
+        expected[response.headers["x-request-id"]] = (reason, username)
 
     await _insert_user("ops")  # a second password holder makes the username mandatory
     ambiguous = await async_client.post("/api/dashboard-auth/password/login", json={"password": "password123"})
     assert ambiguous.status_code == 422
     assert ambiguous.json()["error"]["code"] == "username_required"
+    expected[ambiguous.headers["x-request-id"]] = ("username_required", None)
 
+    # Background writers may commit in a different order from the HTTP requests.
     rows = await _rows("login_failed")
-    assert [json.loads(row.details or "{}")["reason"] for row in rows] == [
-        *(reason for _, _, reason, _ in attempts),
-        "username_required",
-    ]
-    assert [json.loads(row.details or "{}")["username"] for row in rows] == [
-        *(username for _, _, _, username in attempts),
-        None,
-    ]
+    assert len(rows) == len(expected) == len(attempts) + 1
     for row in rows:
+        assert row.request_id is not None
+        details = json.loads(row.details or "{}")
+        expected_details = expected.pop(row.request_id)
+        assert (details["reason"], details["username"]) == expected_details
         assert row.severity == "warning"
         assert row.actor_user_id is None
         assert row.actor_username is None
         assert row.actor_role_slug is None
         assert row.auth_method is None
-        assert json.loads(row.details or "{}")["method"] == "password"
+        assert details["method"] == "password"
+    assert not expected
 
 
 @pytest.mark.asyncio
