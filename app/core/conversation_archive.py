@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import queue
+import stat
 import threading
 import time
 import zlib
@@ -347,8 +348,9 @@ def _append_records(items: Sequence[tuple[Path, Mapping[str, Any], int]]) -> Non
             return
         for path, records in grouped.items():
             try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.parent.chmod(_ARCHIVE_DIR_MODE)
+                path.parent.mkdir(mode=_ARCHIVE_DIR_MODE, parents=True, exist_ok=True)
+                if stat.S_IMODE(path.parent.stat().st_mode) != _ARCHIVE_DIR_MODE:
+                    path.parent.chmod(_ARCHIVE_DIR_MODE)
                 _recover_corrupt_gzip_archive(path)
                 if len(records) == 1:
                     _write_gzip_jsonl_record(path, records[0])
@@ -441,7 +443,8 @@ def _write_gzip_jsonl_records(path: Path, records: list[Mapping[str, Any]]) -> N
         return
     fd = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, _ARCHIVE_FILE_MODE)
     try:
-        os.fchmod(fd, _ARCHIVE_FILE_MODE)
+        if stat.S_IMODE(os.fstat(fd).st_mode) != _ARCHIVE_FILE_MODE:
+            os.fchmod(fd, _ARCHIVE_FILE_MODE)
         with os.fdopen(fd, "ab") as fh:
             fd = -1
             with gzip.open(fh, "at", encoding="utf-8") as gzip_fh:

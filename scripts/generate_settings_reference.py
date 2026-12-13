@@ -131,7 +131,7 @@ _PROCESS_ENV_CONVENTIONS: tuple[tuple[str, str], ...] = (
     ),
     (
         "`POD_IP`, `POD_NAME`, `HOSTNAME`, `KUBERNETES_SERVICE_HOST`",
-        "Kubernetes/pod identity used for multi-replica validation and deployment-kind telemetry.",
+        "Kubernetes/pod identity used for multi-replica validation.",
     ),
     (
         "`CODEX_HOME`, `USERPROFILE`, `WSL_DISTRO_NAME`",
@@ -238,6 +238,8 @@ _DASHBOARD_COLUMNS = frozenset(column.name for column in DashboardSettings.__tab
 
 
 def _render_tier_cell(name: str) -> str:
+    if name in {"telemetry_enabled", "telemetry_endpoint"}:
+        return f"{SETTING_TIERS[name]} (ignored in this fork)"
     tier = SETTING_TIERS.get(name, "unassigned")
     # A T3 setting with a same-name dashboard_settings column (or a DASHBOARD_HOMES
     # table) is managed from the dashboard; the env var is only the fallback while

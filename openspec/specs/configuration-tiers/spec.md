@@ -2,7 +2,9 @@
 
 ## Purpose
 Defines where every codex-lb setting lives and how its value is resolved. Each setting belongs to exactly one tier — T0 bootstrap, T1 instance topology, T2 secret, T3 behaviour tunable, T4 incident debug — chosen by whether the value may legitimately differ between two replicas. The dashboard is the primary configuration surface: T3 values resolve as code default, then environment, then a non-NULL dashboard value; the environment is a fallback, never a seed copied into the dashboard row and never an override of a persisted dashboard value. This capability also fixes the single resolver and snapshot-consumer rule, the settings API provenance shape, the tier registry (`SETTING_TIERS` / `MIGRATING`), the settings-field budget, confinement of `os.environ` reads to the settings module, T0/T1-only operator documentation, and the one-release retirement path for environment names, together with the `make lint` checks that enforce them.
+
 ## Requirements
+
 ### Requirement: Every setting declares a tier
 
 `app/core/config/tiers.py` SHALL map every `Settings` field name to exactly one tier in `T0` (bootstrap), `T1` (instance topology), `T2` (secret), `T3` (behaviour tunable or feature flag), `T4` (incident debug). A T3 field that has no `dashboard_settings` column of the same name MUST either be mapped in `DASHBOARD_HOMES` to its existing database home as `table.column` or be listed in `MIGRATING` with its target dashboard home or `backlog`. `scripts/check_settings_tiers.py`, run by `make lint`, SHALL fail when a field has no tier, when a tier value is unknown, when a T3 field has none of a same-name `dashboard_settings` column, a `DASHBOARD_HOMES` mapping or a `MIGRATING` entry, or when a `DASHBOARD_HOMES` target is not of the form `table.column` or names a column that does not exist in the database metadata. A tier, `DASHBOARD_HOMES` or `MIGRATING` entry for a field that no longer exists, a `MIGRATING` or `DASHBOARD_HOMES` entry whose field already has a same-name dashboard column or is no longer T3, or a `MIGRATING` entry for a field that `DASHBOARD_HOMES` already maps, SHALL be reported as a warning and SHALL NOT fail the check; a redundant `DASHBOARD_HOMES` entry is classified before its target is validated, so its target may be malformed or name a dropped column without failing the check.
@@ -118,7 +120,9 @@ The tier is decided in order: a value that is needed before the database is reac
 
 ### Requirement: Precedence is code default, then environment, then dashboard
 
-For every T3 setting the effective value MUST be resolved as: the dashboard value when it is non-NULL; otherwise the environment value when the setting has an environment fallback and the variable is set; otherwise the code default. An environment value MUST NOT override a non-NULL dashboard value, and no code path MAY invert this order (environment-wins kill switches, environment values that gate whether a dashboard value is honoured, sentinel dashboard values that defer to the environment, or `max()`/`min()` merges of environment and dashboard values are all prohibited). A field whose dashboard home is declared in `DASHBOARD_HOMES` follows the same order: the persisted value in the target column wins, the environment variable applies only while that column holds no decision (the `telemetry` specification mandates exactly this for `CODEX_LB_TELEMETRY_ENABLED` and `dashboard_settings.telemetry_consent`). Where another capability specification currently mandates an inversion (the `rate-limit-reset-credits` polling toggle that gates `auto_redeem_reset_credits_before_expiry`), that specification MUST be amended to this precedence in the same change that removes the inversion from code; until then the inversion is a tracked defect, not an exception to this requirement.
+For an available T3 setting, a non-NULL dashboard value MUST take precedence over any environment fallback. The code default applies when neither source has a value. This applies equally to fields mapped by `DASHBOARD_HOMES`. Environment overrides, sentinel values, environment gates and min/max merges MUST NOT invert the order. Neither source can activate a feature that is unavailable in this distribution.
+
+Where a capability still mandates an inversion, such as the `rate-limit-reset-credits` toggle gating `auto_redeem_reset_credits_before_expiry`, that specification MUST be amended in the same change that removes the inversion. Until then the inversion remains a tracked defect.
 
 #### Scenario: Dashboard value wins over environment
 
@@ -140,9 +144,15 @@ For every T3 setting the effective value MUST be resolved as: the dashboard valu
 
 #### Scenario: Environment fallback ends when a decision is persisted
 
-- **GIVEN** `CODEX_LB_TELEMETRY_ENABLED=false` and no telemetry decision saved in the dashboard
-- **WHEN** the operator enables telemetry in the dashboard
-- **THEN** the persisted decision is the effective value and the environment variable no longer applies while it stays set
+- **GIVEN** a dashboard setting with a configured environment fallback
+- **WHEN** the operator persists a different value
+- **THEN** the persisted value takes precedence over the environment
+
+#### Scenario: Saved preferences do not enable unavailable features
+
+- **GIVEN** a stored telemetry decision or a legacy telemetry environment value
+- **WHEN** a fork build runs
+- **THEN** the disabled telemetry feature cannot be activated by either preference
 
 ### Requirement: Environment values are fallbacks, never seeds
 
@@ -324,4 +334,3 @@ When a T3 setting gains a database home, its environment field SHALL be removed 
 - **GIVEN** a `Settings` field that no module under `app/` reads
 - **WHEN** the field is discovered
 - **THEN** it is deleted in that change without a deprecation release
-

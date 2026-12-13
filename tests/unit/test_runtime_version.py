@@ -33,11 +33,12 @@ async def test_runtime_version_reports_update_available_for_newer_github_release
     with patch("app.modules.runtime.service.aiohttp.ClientSession", return_value=session):
         status = await service.get_version_status()
 
+    assert session.get.call_args.args == ("https://api.github.com/repos/Lok3rn3t/codexLB-up/releases/latest",)
     assert status.current_version == "1.19.0"
     assert status.latest_version == "1.20.0"
     assert status.update_available is True
     assert status.source == "github"
-    assert status.release_url == "https://github.com/Soju06/codex-lb/releases/latest"
+    assert status.release_url == "https://github.com/Lok3rn3t/codexLB-up/releases/latest"
 
 
 @pytest.mark.asyncio

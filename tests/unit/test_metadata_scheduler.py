@@ -62,6 +62,23 @@ async def test_stop_cancels_owned_fetch_and_no_follower_backfill(setup, monkeypa
     leader.run_if_leader.assert_not_called()
 
 
+async def test_valid_disk_cache_survives_damaged_bundle(setup, monkeypatch):
+    broken = setup / "broken.json"
+    broken.write_text("{")
+    monkeypatch.setattr(module, "BUNDLE_PATH", broken)
+    monkeypatch.setattr(catalog, "BUNDLE_PATH", broken)
+    saved = ModelPrice(3, 9)
+    (setup / "pricing-cache.json").write_text(catalog.encode_snapshot({"gpt-test": saved}))
+    scheduler = module.MetadataRefreshScheduler()
+    monkeypatch.setattr(scheduler, "_run_loop", AsyncMock())
+    await scheduler.start()
+    try:
+        assert get_pricing_for_model("gpt-test") == ("gpt-test", saved)
+        assert catalog.get_active_prices()["gpt-6.3-astra"].input_per_1m == 8
+    finally:
+        await scheduler.stop()
+
+
 async def test_newer_bundle_beats_old_disk_cache(setup, monkeypatch):
     stale = json.loads(catalog.encode_snapshot({"gpt-6-astra": ModelPrice(1, 2)}))
     stale["updated_at"] = "2000-01-01T00:00:00+00:00"

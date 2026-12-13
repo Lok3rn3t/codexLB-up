@@ -10,6 +10,7 @@ import aiohttp
 from app.core.config.settings import get_settings
 from app.core.utils.time import utcnow
 from app.db.session import get_background_session
+from app.modules import telemetry
 from app.modules.telemetry.consent import TelemetryConsentStore, TelemetryIdentity
 from app.modules.telemetry.schemas import (
     DeploymentMethod,
@@ -44,6 +45,8 @@ class TelemetrySender:
         self._activated_instance_id: str | None = None
 
     async def send_snapshot(self, snapshot: TelemetrySnapshot) -> None:
+        if not telemetry.AVAILABLE:
+            return
         try:
             active, identity = await self._context_provider()
             if not active:
@@ -67,6 +70,8 @@ class TelemetrySender:
         deployment_mode: DeploymentMethod,
         os_arch: str,
     ) -> None:
+        if not telemetry.AVAILABLE:
+            return
         try:
             event = TelemetryOptOut(
                 app_version=app_version,

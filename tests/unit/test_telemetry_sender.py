@@ -12,7 +12,7 @@ from app.modules.telemetry.consent import TelemetryIdentity
 from app.modules.telemetry.schemas import TelemetrySnapshot, build_snapshot_envelope
 from app.modules.telemetry.sender import TelemetrySender
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("upstream_telemetry_protocol")]
 
 
 class _FakeResponse:

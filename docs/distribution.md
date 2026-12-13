@@ -10,13 +10,13 @@ It is published independently by [Lok3rn3t](https://github.com/Lok3rn3t/codexLB-
 Requires Python 3.13 or newer. Run the release in an isolated environment with uv:
 
 ```sh
-uvx --from "https://github.com/Lok3rn3t/codexLB-up/releases/download/v1.27.2/codexlb_up-1.27.2-py3-none-any.whl" codex-lb
+uvx --from "https://github.com/Lok3rn3t/codexLB-up/releases/download/v1.27.3/codexlb_up-1.27.3-py3-none-any.whl" codex-lb
 ```
 
 Or install it inside a dedicated Python virtual environment:
 
 ```sh
-python -m pip install "https://github.com/Lok3rn3t/codexLB-up/releases/download/v1.27.2/codexlb_up-1.27.2-py3-none-any.whl"
+python -m pip install "https://github.com/Lok3rn3t/codexLB-up/releases/download/v1.27.3/codexlb_up-1.27.3-py3-none-any.whl"
 codex-lb --help
 codex-lb
 ```
@@ -38,7 +38,7 @@ docker run -d --name codex-lb --restart unless-stopped \
   --network codex-lb-net \
   -p 2455:2455 -p 1455:1455 \
   -v codex-lb-data:/var/lib/codex-lb \
-  ghcr.io/lok3rn3t/codexlb-up:1.27.2
+  ghcr.io/lok3rn3t/codexlb-up:1.27.3
 ```
 
 Open the dashboard at `http://localhost:2455`. The volume stores the database,
@@ -50,17 +50,62 @@ encryption key, and account data. Docker Compose examples are available in the
 The chart uses the fork image by default and is published to GHCR:
 
 ```sh
-helm pull oci://ghcr.io/lok3rn3t/charts/codex-lb --version 1.27.2
+helm pull oci://ghcr.io/lok3rn3t/charts/codex-lb --version 1.27.3
 ```
 
 Follow the [chart installation guide](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/deploy/helm/codex-lb/README.md)
 for bundled or external PostgreSQL and cluster configuration.
 
+## Checking for updates
+
+Starting in 1.27.3 the dashboard footer checks the [latest stable fork release](https://github.com/Lok3rn3t/codexLB-up/releases/latest).
+Previous builds checked the original project, so upgrade to 1.27.3 manually.
+The icon opens the release page. Installation stays under your control.
+The server caches a successful check for six hours and retries failures after
+15 minutes when queried. A failed lookup leaves the current version visible.
+
+For a Python installation, stop the service, back up the database and
+encryption key, then run `python -m pip install --upgrade "codexLB-up==1.27.3"`
+in its virtual environment and restart it. For containers, pin the new image
+or Helm version and preserve existing storage and credentials. Upgrade all
+replicas to stop anonymous reporting across the deployment.
+
+## GPT-6.3 Astra
+
+The bundled [Codex 0.177.4 catalog](https://github.com/openai/codex/releases/tag/rust-v0.177.4)
+includes `gpt-6.3-astra`. On a cold start, Codex sees 272,000 context tokens
+by default, a configurable ceiling of 872,000 and reasoning effort up to
+`max`. The compatibility API reports up to 128,000 output tokens. Live
+account availability and API key restrictions still apply.
+
+Reasoning effort and processing speed are separate. `(max, default)` means
+maximum reasoning at standard speed. Codex Fast uses `service_tier: "priority"`.
+A requested tier can differ from the tier the provider reports. The bundled
+catalog advertises Fast for this model and omits Ultrafast.
+
+The following [OpenAI rates](https://developers.openai.com/api/docs/pricing)
+are in USD per million tokens as of December 13, 2026.
+
+| Speed | Total input tokens | Uncached input | Cached read | Output |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | Up to 272,000 | $8 | $0.40 | $40 |
+| Fast | Up to 272,000 | $16 | $0.80 | $80 |
+| Standard | Over 272,000 | $16 | $0.80 | $60 |
+| Fast | Over 272,000 | $32 | $1.60 | $120 |
+
+Count cached reads toward the input threshold. Once exceeded, the higher
+rates apply to the whole request. For 1,000 input tokens including 500 cached
+reads and 100 output tokens, the estimate is $0.0082 at Standard speed or
+$0.0164 at Fast speed. The dashboard estimates USD from recorded tokens.
+It does not measure subscription credits or separate API cache-write fees.
+Background repair fills missing estimates in retained logs and preserves
+existing amounts, including zero. See the [model reference](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
+
 ## Upgrading from the original beta.9
 
 The supported source is upstream `codex-lb==1.25.0b9`, whose Docker tag is
 `ghcr.io/soju06/codex-lb:1.25.0-beta.9`. The target is
-`ghcr.io/lok3rn3t/codexlb-up:1.27.2`. Keep the existing database engine,
+`ghcr.io/lok3rn3t/codexlb-up:1.27.3`. Keep the existing database engine,
 data mounts, encryption key, environment, published ports, and Docker networks.
 There is no need to export and re-import accounts or create another database.
 
@@ -68,7 +113,8 @@ This is an application upgrade with existing schema updates, not a PostgreSQL
 major-version upgrade or a SQLite-to-PostgreSQL conversion. All 261 beta.9
 migration files are retained unchanged. Three inherited revisions add SCIM
 storage, remove the retired subscription-overflow storage, and merge their
-revision heads. The old application must stop before those updates run; it
+revision heads. A further migration adds the default-off Prohibit Ultrafast
+setting to the dashboard. The old application must stop before those updates run; it
 cannot safely use the upgraded schema. Retired overflow fields are not retained
 in the live schema, so keep the backup if you used that withdrawn feature.
 
@@ -88,7 +134,7 @@ secrets and must not be shared publicly.
 
 ```bash
 set -e
-docker pull ghcr.io/lok3rn3t/codexlb-up:1.27.2
+docker pull ghcr.io/lok3rn3t/codexlb-up:1.27.3
 docker inspect codex-lb --format '{{.Config.Image}}'
 docker inspect codex-lb --format '{{range .Mounts}}{{println .Source "->" .Destination}}{{end}}'
 
@@ -115,7 +161,7 @@ docker run -d --name codex-lb --restart unless-stopped \
   --network codex-lb-net \
   -p 2455:2455 -p 1455:1455 \
   --volumes-from codex-lb-upstream-backup \
-  ghcr.io/lok3rn3t/codexlb-up:1.27.2
+  ghcr.io/lok3rn3t/codexlb-up:1.27.3
 
 docker logs --tail 100 codex-lb
 curl --fail --retry 30 --retry-delay 2 --retry-all-errors \

@@ -19,7 +19,7 @@ Load balancer for ChatGPT accounts. Pool multiple accounts, track usage, manage 
 - [Getting Started](getting-started.md) — Docker / uvx quick start, remote bootstrap token
 - [Client Setup](client-setup.md) — Codex CLI, OpenCode, OpenClaw, Python SDK
 - [Configuration](configuration.md) — the few settings that matter
-- [Anonymous Telemetry](telemetry.md) — collected fields, consent, disabling, and retention
+- [Anonymous Telemetry](telemetry.md) — disabled reporting and upgrade behavior in this fork
 - [Authentication](authentication.md) — dashboard auth modes
 - [Company Sign-In](sso.md) — local sign-in policy, the emergency account, host recovery commands
 - [Conversations](conversations.md) — dashboard view and conversation APIs

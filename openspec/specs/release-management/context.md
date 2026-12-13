@@ -118,3 +118,7 @@ CI and release builds pull selected maintained base tags while retaining frozen 
 ## Stable 1.27.2 publication
 
 See the [release decision and verification evidence](releases/1.27.2.md).
+
+## Stable 1.27.3 publication
+
+See the [release decision, migration review and upstream selection](releases/1.27.3.md).

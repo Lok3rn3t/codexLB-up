@@ -76,9 +76,16 @@ BACKGROUND_LOOP_BUILDERS: tuple[str, ...] = (
     "build_rate_limit_reset_credits_scheduler",
     "build_account_usage_rollup_scheduler",
     "build_data_retention_scheduler",
-    "build_telemetry_scheduler",
     "build_account_deletion_scheduler",
 )
+
+
+@pytest.fixture
+def upstream_telemetry_protocol(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise retained upstream protocol code only in its isolated unit tests."""
+    from app.modules import telemetry
+
+    monkeypatch.setattr(telemetry, "AVAILABLE", True)
 
 
 class _NoopLeaderElection:

@@ -8,7 +8,7 @@ import pytest
 
 from app.core.config.settings import get_settings
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("upstream_telemetry_protocol")]
 
 
 @pytest.fixture(autouse=True)

@@ -184,7 +184,9 @@ def merge_catalogs(primary: dict[str, ModelPrice], secondary: dict[str, ModelPri
                     (price.cached_input_per_1m, other.cached_input_per_1m),
                 )
             )
-            and price.long_context_threshold_tokens == other.long_context_threshold_tokens
+            # A source that only publishes base prices must not erase known
+            # long-context rates. Explicit thresholds must still agree.
+            and price.long_context_threshold_tokens in (None, other.long_context_threshold_tokens)
             and all(
                 value is None or asdict(other)[key] is None or math.isclose(value, asdict(other)[key], rel_tol=1e-6)
                 for key, value in values.items()
@@ -269,7 +271,12 @@ _prices: dict[str, ModelPrice] | None = None
 def get_active_prices() -> dict[str, ModelPrice]:
     global _prices
     if _prices is None:
-        _prices = {**DEFAULT_PRICING_MODELS, **decode_snapshot(json.loads(BUNDLE_PATH.read_text()))}
+        try:
+            bundled = decode_snapshot(json.loads(BUNDLE_PATH.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            logger.warning("Cannot read bundled prices. Using built-in rates.", exc_info=True)
+            bundled = {}
+        _prices = merge_catalogs(bundled, DEFAULT_PRICING_MODELS)
     return _prices
 
 

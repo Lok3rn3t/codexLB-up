@@ -115,7 +115,8 @@ export function StatusBar({ onHeightChange }: StatusBarProps = {}) {
     queryKey: ["runtime", "version"],
     queryFn: getRuntimeVersion,
     retry: false,
-    staleTime: 6 * 60 * 60 * 1000,
+    staleTime: 15 * 60 * 1000,
+    refetchInterval: (query) => (query.state.data?.latestVersion ? 6 * 60 : 15) * 60 * 1000,
   });
   const dateDisplayFormat = useDateDisplayFormatStore((state) => state.dateDisplayFormat);
   const lastSync = formatTimeLong(lastSyncAt, dateDisplayFormat);

@@ -913,7 +913,7 @@ export const handlers = [
       updateAvailable: false,
       checkedAt: "2026-05-26T00:00:00Z",
       source: "github",
-      releaseUrl: "https://github.com/Soju06/codex-lb/releases/latest",
+      releaseUrl: "https://github.com/Lok3rn3t/codexLB-up/releases/latest",
     });
   }),
 

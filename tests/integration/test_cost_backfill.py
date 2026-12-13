@@ -78,6 +78,32 @@ async def fold():
     await run_report_fold_pass(now=NOW)
 
 
+async def test_backfill_gpt_6_3_astra_uses_settled_tier_and_preserves_known_costs(db_setup):
+    async with SessionLocal() as session:
+        for tier, cost in (("default", None), ("priority", None), ("priority", 0.0), ("ultrafast", None)):
+            session.add(
+                RequestLog(
+                    request_id=f"astra-{tier}-{cost}",
+                    requested_at=NOW,
+                    model="gpt-6.3-astra",
+                    input_tokens=272_001,
+                    cached_input_tokens=100_000,
+                    output_tokens=100_000,
+                    requested_service_tier="priority",
+                    actual_service_tier=tier,
+                    service_tier=tier,
+                    cost_usd=cost,
+                    status="success",
+                )
+            )
+        await session.commit()
+        assert (await backfill_missing_costs(session)).updated == 2
+        assert (await backfill_missing_costs(session)).updated == 0
+        costs = list(await session.scalars(select(RequestLog.cost_usd).order_by(RequestLog.id)))
+        assert costs[:3] == pytest.approx([8.832016, 17.664032, 0.0])
+        assert costs[3] is None
+
+
 async def test_backfill_preserves_folded_history_filters_and_idempotency(async_client):
     await seed()
     await fold()

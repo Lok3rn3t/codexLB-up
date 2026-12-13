@@ -495,7 +495,7 @@ The dashboard footer SHALL show the running application version and SHALL displa
 
 - **WHEN** `GET /api/runtime/version` returns `updateAvailable: true` with a `latestVersion`
 - **THEN** the footer renders an accessible update icon beside the current version
-- **AND** the icon links to `https://github.com/Soju06/codex-lb/releases/latest`
+- **AND** the icon links to `https://github.com/Lok3rn3t/codexLB-up/releases/latest`
 - **AND** the icon title or accessible label includes the latest version
 
 #### Scenario: Version lookup is unavailable
@@ -3931,44 +3931,6 @@ The dashboard SPA MUST reset the window to the top when a client-side `PUSH` or 
 - **THEN** the route shell does not reset the window to the top
 - **AND** the existing Settings hash behavior brings the Firewall target into view
 
-### Requirement: Affected Settings dialogs restore invoker focus
-
-The Settings `View collected data` telemetry preview and `Set password` setup dialogs SHALL retain the exact button that invoked them. When either dialog is dismissed with Escape or its explicit Close/Cancel action, the dialog SHALL restore focus to that connected invoking button without changing the Settings page scroll position. After restoration, `document.body` MUST NOT be the active element.
-
-Focus restoration MUST preserve the telemetry preview's on-demand fetch and conditional mounting behavior and the password setup flow's authentication request, session refresh, toast, form reset, and conditional mounting behavior. Password change, remove, verify, and TOTP dialogs are outside this requirement.
-
-#### Scenario: Telemetry preview closes with Escape
-
-- **GIVEN** an operator opened `View collected data` from its Settings button
-- **WHEN** the operator presses Escape
-- **THEN** the preview dialog closes
-- **AND** focus returns to that exact `View collected data` button without scrolling Settings
-- **AND** `document.body` is not active
-
-#### Scenario: Telemetry preview closes explicitly
-
-- **GIVEN** an operator opened `View collected data` from its Settings button
-- **WHEN** the operator activates the dialog's Close action
-- **THEN** the preview dialog closes
-- **AND** focus returns to that exact `View collected data` button without scrolling Settings
-- **AND** `document.body` is not active
-
-#### Scenario: Password setup closes with Escape
-
-- **GIVEN** an operator opened password setup from the `Set password` button
-- **WHEN** the operator presses Escape
-- **THEN** the setup dialog closes without submitting password setup
-- **AND** focus returns to that exact `Set password` button without scrolling Settings
-- **AND** `document.body` is not active
-
-#### Scenario: Password setup closes explicitly
-
-- **GIVEN** an operator opened password setup from the `Set password` button
-- **WHEN** the operator activates Cancel
-- **THEN** the setup dialog closes without submitting password setup
-- **AND** focus returns to that exact `Set password` button without scrolling Settings
-- **AND** `document.body` is not active
-
 ### Requirement: API key create dialog remains usable in compact viewports
 
 The dashboard API key create dialog MUST constrain its outer shell to the visible viewport. Its title, Close control, and Create action MUST remain fully visible at a 320x568 viewport, and every form field MUST remain reachable through exactly one internal vertical scroll region. The header and footer MUST remain outside that scroll region. The dialog SHALL retain its stacked compact layout, two-column desktop layout, shared Dialog primitive, field behavior, and overlay and Escape dismissal behavior.
@@ -4300,3 +4262,25 @@ An expanded settings group MUST scroll to its deep-link target once layout queri
 - **WHEN** the group closes or unmounts
 - **THEN** its pending scroll frame is cancelled
 - **AND** subsequent DOM changes do not schedule a scroll for that group
+
+### Requirement: Password setup restores invoker focus
+
+The Settings `Set password` setup dialog SHALL retain its invoking button. Dismissal with Escape or Cancel SHALL restore focus to that connected button without scrolling Settings. Focus MUST NOT remain on `document.body`.
+
+Focus restoration MUST preserve authentication, session refresh, the toast, form reset and conditional mounting. Password change, remove, verify and TOTP dialogs are outside this requirement.
+
+#### Scenario: Password setup closes with Escape
+
+- **GIVEN** an operator opened password setup from the `Set password` button
+- **WHEN** the operator presses Escape
+- **THEN** the setup dialog closes without submitting password setup
+- **AND** focus returns to that exact `Set password` button without scrolling Settings
+- **AND** `document.body` is not active
+
+#### Scenario: Password setup closes explicitly
+
+- **GIVEN** an operator opened password setup from the `Set password` button
+- **WHEN** the operator activates Cancel
+- **THEN** the setup dialog closes without submitting password setup
+- **AND** focus returns to that exact `Set password` button without scrolling Settings
+- **AND** `document.body` is not active

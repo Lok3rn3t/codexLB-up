@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.27.3](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.2...v1.27.3) (2026-12-13)
+
+
+### Features
+
+* **proxy:** separate Ultrafast controls and fix WebSocket tier handling ([6bbac39](https://github.com/Lok3rn3t/codexLB-up/commit/6bbac39cbd34d25790570e4568bf08ea9eb37a2f))
+
+
+### Bug Fixes
+
+* **archive:** avoid redundant permission changes on append ([cf7de20](https://github.com/Lok3rn3t/codexLB-up/commit/cf7de206a424512e9da3b3beb9ce31f8d4933ba3))
+* **models:** support GPT-6.3 Astra and preserve long-context prices ([f4b9aba](https://github.com/Lok3rn3t/codexLB-up/commit/f4b9abae6f11e7669faa0a5691724527d4bcfcd2))
+* **proxy:** preserve Responses-Lite tool settings and absent bridge cooldowns ([6e3d4bc](https://github.com/Lok3rn3t/codexLB-up/commit/6e3d4bca9576fa4b2346b71e7494c22033c5b04a))
+* **runtime:** check fork releases and disable anonymous usage reporting ([658f4a8](https://github.com/Lok3rn3t/codexLB-up/commit/658f4a8f1f99e5a0dc1670f93e79ef8e113cacd2))
+
 ## [1.27.2](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.1...v1.27.2) (2026-12-10)
 
 
