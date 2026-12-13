@@ -77,6 +77,7 @@ def _to_response(row: ApiKeyData) -> ApiKeyResponse:
                 limit_window=li.limit_window,
                 max_value=li.max_value,
                 current_value=li.current_value,
+                current_credits=li.current_credits,
                 model_filter=li.model_filter,
                 reset_at=li.reset_at,
             )

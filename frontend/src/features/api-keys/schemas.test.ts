@@ -42,6 +42,11 @@ describe("ApiKeySchema", () => {
     expect(parsed.limits).toHaveLength(1);
     expect(parsed.limits[0].limitType).toBe("total_tokens");
     expect(parsed.trafficClass).toBe("foreground");
+    const withCredits = ApiKeySchema.parse({
+      ...parsed,
+      limits: [{ ...parsed.limits[0], limitType: "credits", currentValue: 0, currentCredits: "0.625" }],
+    });
+    expect(withCredits.limits[0].currentCredits).toBe("0.625");
   });
 
   it("defaults limits to empty array when not provided", () => {

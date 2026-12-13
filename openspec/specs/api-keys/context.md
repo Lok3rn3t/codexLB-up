@@ -60,3 +60,11 @@ the result. The proxy never forwards the internal policy state as model input.
 
 See [request examples](../responses-api-compat/context.md#codex-reasoning-modes)
 and [key configuration](../../../docs/api-keys.md#reasoning-effort-policies).
+
+## Per-key purchased-credit budgets
+
+A `credits` limit uses the published [purchased-credit reference](https://learn.chatgpt.com/docs/pricing#token-rates) independently of plan-specific allowances, USD prices and pooled account usage. Keep local limits in whole credits at the API boundary and use 100,000,000 units per credit in the ledger. This represents the smallest fractional rate in the reference table without rounding each response. Fast on GPT-6.3 Astra at 100,000 uncached input and 100 output costs 40.2 credits. A one-credit reservation admits that request and blocks a follow-up once it settles.
+
+Store the requested tier with the admitted model and reservation time. The GPT-6.2 Astra and Sol Ultrafast multiplier changes from 3 to 6 on March 1, 2027 at 08:00 UTC. A rebuild groups complete token reports by key, model, requested tier and pricing period. It skips warmups and partial usage. Missing prices block only the affected credit rules. Historical rows without a requested tier use Standard.
+
+Drain incoming work, close pending credit reservations, back up the database and stop every writer before upgrading or downgrading. The conversion preserves whole counters without repricing earlier logs. Older processes interpret the same columns in different units. A downgrade truncates fractions. See the [operator guide](../../../docs/api-keys.md#upgrade-and-rollback).
