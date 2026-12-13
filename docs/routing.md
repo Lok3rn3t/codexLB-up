@@ -55,6 +55,12 @@ Idle HTTP bridges check the current dashboard stream cap when the next turn need
 
 [Routing rules](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/account-routing) · [Admission rules](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-admission-control)
 
+### Pausing or repairing an account
+
+Pause stops new turns on existing connections as well as new connections. An accepted response can finish. A continuation tied to an unavailable account fails until access is restored. Other replicas apply the change on their next successful routing refresh.
+
+An expired refresh token can leave usable access. The proxy skips proactive refresh in this case. If the provider rejects the access token as expired, revoked or invalidated, sign in again or import fresh credentials. A future expiry in the stored token cannot override a rejection.
+
 ### Prefer earlier reset
 
 When enabled and several accounts are otherwise eligible, selection is restricted to the accounts whose selected quota window (5h or weekly) resets soonest. Weekly resets are compared in whole-day buckets; when the selected window has no known reset time, the other window is used as a fallback. The preference applies to the `Capacity weighted`, `Usage weighted`, and `Fill first` strategies; the fixed-order and draw-based strategies (`Round robin`, `Relative availability`, `Sequential drain`, `Reset drain`, `Single account`) ignore it.

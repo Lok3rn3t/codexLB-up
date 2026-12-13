@@ -18,6 +18,7 @@ from app.core.auth.refresh import (
     pop_token_refresh_timeout_override,
     push_token_refresh_timeout_override,
 )
+from app.core.balancer import PERMANENT_FAILURE_CODES
 from app.core.crypto import TokenEncryptor
 from app.core.upstream_proxy import UpstreamProxyRouteError
 from app.core.utils.time import utcnow
@@ -307,6 +308,13 @@ async def test_ensure_fresh_uses_stored_access_token_when_reauth_is_required(mon
 
     assert result is account
     assert result.status is AccountStatus.REAUTH_REQUIRED
+    assert refresh_called is False
+
+    account.deactivation_reason = PERMANENT_FAILURE_CODES["token_invalidated"]
+    with pytest.raises(RefreshError) as exc_info:
+        await manager.ensure_fresh(account)
+    assert exc_info.value.is_permanent
+    assert exc_info.value.code == "token_invalidated"
     assert refresh_called is False
 
 

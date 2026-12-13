@@ -22417,7 +22417,8 @@ async def test_http_bridge_nonreplayable_auth_failure_marks_account_permanent(mo
 
 
 @pytest.mark.asyncio
-async def test_http_bridge_recovery_permanent_auth_failure_keeps_auth_classification(monkeypatch):
+@pytest.mark.parametrize("rejection", [None, "token_revoked"])
+async def test_http_bridge_recovery_permanent_auth_failure_keeps_auth_classification(monkeypatch, rejection):
     service = proxy_service.ProxyService(_repo_factory(_RequestLogsRecorder()))
     account = _make_account("acc_bridge_recovery_auth_failed")
     reconnect = AsyncMock()
@@ -22427,6 +22428,7 @@ async def test_http_bridge_recovery_permanent_auth_failure_keeps_auth_classifica
     replay_kind, replay_key = make_http_bridge_account_neutral_replay_key("permanent-auth")
     request_state = proxy_service._WebSocketRequestState(
         request_id="bridge_req_recovery_auth_failed",
+        auth_rejections_by_account={account.id: rejection} if rejection else {},
         model="gpt-5.1",
         service_tier=None,
         reasoning_effort=None,
@@ -22462,7 +22464,7 @@ async def test_http_bridge_recovery_permanent_auth_failure_keeps_auth_classifica
 
     assert result == "not_replayable"
     reconnect.assert_not_awaited()
-    mark_permanent_failure.assert_awaited_once_with(account, "account_session_expired")
+    mark_permanent_failure.assert_awaited_once_with(account, rejection or "account_session_expired")
     assert request_state.excluded_account_ids == {account.id}
     assert request_state.error_code_override is None
     assert request_state.error_message_override is None
@@ -52559,7 +52561,7 @@ async def test_submit_http_bridge_request_reinlines_final_text(monkeypatch):
         headers={},
         affinity=proxy_service._AffinityPolicy(key="sid-submit-inline"),
         request_model="gpt-5.5",
-        account=cast(Account, SimpleNamespace(id="acc-submit-inline")),
+        account=cast(Account, SimpleNamespace(id="acc-submit-inline", status=AccountStatus.ACTIVE)),
         upstream=upstream,
         upstream_control=proxy_service._WebSocketUpstreamControl(),
         pending_requests=deque(),

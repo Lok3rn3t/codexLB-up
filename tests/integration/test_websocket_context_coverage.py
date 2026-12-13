@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 import app.modules.proxy.api as proxy_api
 import app.modules.proxy.service as proxy_service
+from app.modules.proxy.account_cache import clear_account_routing_unavailable
 from tests.integration.test_proxy_websocket_responses import (
     _assert_previous_response_not_found_error,
     _FakeUpstreamMessage,
@@ -73,6 +74,8 @@ def test_injected_anchor_cannot_promote_delta_to_full_context(app_instance, monk
         for text in ("first delta", "second delta", "injected follow-up", "final follow-up")
     ]
     with TestClient(app_instance) as client:
+        # The fake connection models an imported, active account.
+        clear_account_routing_unavailable("acct_coverage")
         with client.websocket_connect(
             "/backend-api/codex/responses", headers={"session_id": "context-coverage-chain"}
         ) as websocket:

@@ -100,6 +100,7 @@ from app.modules.proxy.api_key_usage import estimate_api_key_request_usage
 from app.modules.proxy.continuity import resolve_required_account_id
 from app.modules.proxy.helpers import (
     _apply_error_metadata,
+    _forced_refresh_failure_code,
     _is_account_model_unsupported_error,
     _normalize_error_code,
     _parse_openai_error,
@@ -3072,10 +3073,12 @@ class _StreamingRetryMixin:
                         except (RefreshError, aiohttp.ClientError, asyncio.TimeoutError) as refresh_exc:
                             if isinstance(refresh_exc, RefreshError):
                                 if refresh_exc.is_permanent:
-                                    await proxy._load_balancer.mark_permanent_failure(account, refresh_exc.code)
-                                    # Keep the warning account routable for later
-                                    # requests, but exclude it from this request's
-                                    # retry pool after upstream rejected its token.
+                                    # A failed refresh must not erase an explicit
+                                    # access rejection. Settle keyed usage first.
+                                    failure_code = _forced_refresh_failure_code(refresh_exc.code, exc.payload)
+                                    await _handle_or_defer_keyed_stream_health(
+                                        account, {}, failure_code, http_status=401
+                                    )
                                     await _release_tracked_stream_lease(current_account_lease)
                                     current_account_lease = None
                                     excluded_account_ids.add(account.id)

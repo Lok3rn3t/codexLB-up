@@ -11,6 +11,7 @@ from typing import Any, cast
 
 import anyio
 
+from app.core.balancer.logic import effective_forced_refresh_permanent_code
 from app.core.balancer.types import UpstreamError
 from app.core.clients.files import create_file as core_create_file  # noqa: F401
 from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
@@ -1163,6 +1164,11 @@ def _websocket_precreated_replay_fallback_error(
     )
 
 
+_WEBSOCKET_AUTH_FAILURE_CODES = frozenset(
+    {"invalid_api_key", "invalid_authentication", "token_invalidated", "token_expired", "token_revoked"}
+)
+
+
 def _websocket_precreated_auth_error_code(
     request_state: _WebSocketRequestState | None,
     *,
@@ -1196,8 +1202,8 @@ def _websocket_precreated_auth_error_code(
         _websocket_event_error_type(event_type, payload),
     )
     error_type = _websocket_event_error_type(event_type, payload)
-    if error_code in _facade()._WEBSOCKET_AUTH_FAILURE_CODES or error_type == "authentication_error":
-        return "invalid_api_key"
+    if error_code in _WEBSOCKET_AUTH_FAILURE_CODES or error_type == "authentication_error":
+        return error_code or "invalid_api_key"
     return None
 
 
@@ -1208,9 +1214,11 @@ def _websocket_auth_failure_requires_reauth(message: str | None) -> bool:
     return any(marker in lowered for marker in _facade()._WEBSOCKET_REAUTH_REQUIRED_MESSAGE_MARKERS)
 
 
-def _websocket_auth_failure_permanent_code(message: str | None) -> str:
+def _websocket_auth_failure_permanent_code(message: str | None, *, rejection: str | None = None) -> str:
     if _websocket_auth_failure_requires_reauth(message):
-        return _facade()._WEBSOCKET_SESSION_EXPIRED_FAILURE_CODE
+        return effective_forced_refresh_permanent_code(
+            _facade()._WEBSOCKET_SESSION_EXPIRED_FAILURE_CODE, upstream_error_code=rejection
+        )
     return _facade()._WEBSOCKET_AUTH_INVALIDATED_FAILURE_CODE
 
 

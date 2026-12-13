@@ -8,7 +8,8 @@ from typing import Any, cast
 
 import pytest
 
-from app.core.balancer import AccountState, select_account
+from app.core.balancer import PERMANENT_FAILURE_CODES, AccountState, select_account
+from app.core.balancer.logic import effective_forced_refresh_permanent_code
 from app.core.crypto import TokenEncryptor
 from app.db.models import Account, AccountStatus
 from app.modules.proxy._service.http_bridge.helpers import _http_bridge_session_account_active
@@ -112,3 +113,32 @@ def test_http_bridge_rejects_expired_reauth_session() -> None:
     )
 
     assert not _http_bridge_session_account_active(cast(Any, session))
+
+
+@pytest.mark.parametrize("code", ["token_expired", "token_revoked", "token_invalidated", "account_auth_invalidated"])
+def test_provider_rejection_overrides_future_expiry_and_permanent_refresh_warning(code: str) -> None:
+    now = 1_700_000_000.0
+    reason = PERMANENT_FAILURE_CODES[code]
+    candidate = AccountState(
+        "rejected",
+        AccountStatus.REAUTH_REQUIRED,
+        access_token_expires_at=now + 3600,
+        deactivation_reason=reason,
+    )
+    selected = select_account([candidate], now=now, hard_owner_pool=True)
+    assert selected.account is None
+    assert selected.error_message == "All accounts require re-authentication"
+    bridge = SimpleNamespace(
+        account=SimpleNamespace(id="rejected", status=candidate.status, deactivation_reason=reason),
+        access_token_expires_at=4_102_444_800,
+    )
+    assert not _http_bridge_session_account_active(cast(Any, bridge))
+    assert effective_forced_refresh_permanent_code("invalid_grant", upstream_error_code=code) == code
+    assert effective_forced_refresh_permanent_code("account_deleted", upstream_error_code=code) == "account_deleted"
+
+
+def test_unspecified_401_preserves_refresh_warning() -> None:
+    assert (
+        effective_forced_refresh_permanent_code("invalid_grant", upstream_error_code="invalid_api_key")
+        == "invalid_grant"
+    )

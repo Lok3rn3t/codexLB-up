@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from app.core.balancer import PERMANENT_FAILURE_CODES
 from app.db.models import Account, AccountStatus
 from app.modules.automations.repository import AutomationRunRecord, run_claim_timeout_seconds
 from app.modules.automations.service import (
@@ -213,6 +214,8 @@ def test_is_account_eligible_for_automation_allows_reauth_required() -> None:
         )
         is True
     )
+    account.deactivation_reason = PERMANENT_FAILURE_CODES["token_expired"]
+    assert not AutomationsService._is_account_eligible_for_automation(account, include_paused_accounts=True)
 
 
 def test_pick_dispatch_offsets_seconds_always_includes_zero_anchor() -> None:

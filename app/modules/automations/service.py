@@ -14,7 +14,11 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.auth.refresh import RefreshError
-from app.core.balancer import PERMANENT_FAILURE_CODES, account_status_for_permanent_failure
+from app.core.balancer import (
+    PERMANENT_FAILURE_CODES,
+    account_status_for_permanent_failure,
+    reauth_reason_blocks_routing,
+)
 from app.core.clients.proxy import ProxyResponseError
 from app.core.clients.proxy import compact_responses as core_compact_responses
 from app.core.config.background_jobs import resolve_background_job_toggle
@@ -2088,7 +2092,9 @@ class AutomationsService:
         *,
         include_paused_accounts: bool,
     ) -> bool:
-        if account.status in _AUTOMATION_ALWAYS_SKIPPED_ACCOUNT_STATUSES:
+        if account.status in _AUTOMATION_ALWAYS_SKIPPED_ACCOUNT_STATUSES or reauth_reason_blocks_routing(
+            account.deactivation_reason
+        ):
             return False
         if account.status == AccountStatus.PAUSED and not include_paused_accounts:
             return False
@@ -2152,7 +2158,7 @@ class AutomationsService:
         account.deactivation_reason = reason
         account.reset_at = None
         account.blocked_at = None
-        if status == AccountStatus.DEACTIVATED:
+        if status == AccountStatus.DEACTIVATED or reauth_reason_blocks_routing(reason):
             mark_account_routing_unavailable(account.id)
         get_account_selection_cache().invalidate()
 

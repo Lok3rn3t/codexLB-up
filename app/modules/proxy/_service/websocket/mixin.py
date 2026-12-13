@@ -27,6 +27,7 @@ from app.core.balancer import (
     RoutingStrategy,
     failover_decision,
 )
+from app.core.balancer.logic import effective_forced_refresh_permanent_code
 from app.core.balancer.types import ClassifiedFailure, UpstreamError
 from app.core.clients.files import create_file as core_create_file  # noqa: F401
 from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
@@ -439,6 +440,7 @@ from app.modules.proxy._service.websocket.helpers import (
     _upstream_websocket_disconnect_message,
     _websocket_accepted_replay_can_switch_account,
     _websocket_accepted_replay_may_exclude_account,
+    _websocket_auth_failure_permanent_code,
     _websocket_auth_failure_requires_reauth,
     _websocket_capability_metadata_values,
     _websocket_client_previous_response_full_resend_is_retry_safe,
@@ -463,6 +465,8 @@ from app.modules.proxy._service.websocket.helpers import (
     _wrapped_websocket_error_event,
 )
 from app.modules.proxy._service.websocket.protocol import _WebSocketServiceProtocol
+from app.modules.proxy.account_cache import get_routing_availability_cache, is_account_routing_unavailable
+from app.modules.proxy.account_eligibility import account_access_token_expires_at, reauth_account_is_routing_blocked
 from app.modules.proxy.affinity import (
     _AffinityPolicy,
     _is_synthesized_turn_state,
@@ -492,6 +496,7 @@ from app.modules.proxy.durable_bridge_coordinator import (
     DurableBridgeLookup as DurableBridgeLookup,
 )
 from app.modules.proxy.helpers import (
+    _forced_refresh_failure_code,
     _header_account_id,
     _normalize_error_code,
     _parse_openai_error,
@@ -1558,6 +1563,8 @@ class _WebSocketMixin:
             synthesized_turn_state=synthesized_turn_state,
         )
         account: Account | None = None
+        first_send_on_upstream = False
+        access_expiry: float | None = None
         account_lease: AccountLease | None = None
         upstream_requires_security_work_authorized: bool | None = None
         upstream_turn_state: str | None = _sticky_key_from_turn_state_header(headers)
@@ -2716,6 +2723,8 @@ class _WebSocketMixin:
                         # owner when a transparent replay reconnects.
                         upstream_turn_state = None
                     upstream_account_id = account.id
+                    first_send_on_upstream = True
+                    access_expiry = account_access_token_expires_at(account, proxy._encryptor)
                     upstream_requires_security_work_authorized = request_state.require_security_work_authorized
                     upstream_turn_state = _facade()._upstream_turn_state_from_socket(upstream) or upstream_turn_state
                     upstream_control = _WebSocketUpstreamControl(
@@ -2744,6 +2753,7 @@ class _WebSocketMixin:
                         )
                     )
 
+                unavailable_account_rejection = False
                 try:
                     if (
                         text_data is not None
@@ -2784,6 +2794,17 @@ class _WebSocketMixin:
                             request_state.fresh_upstream_request_text = fresh_upstream_request_text
                         request_state.request_text = text_data
                         _facade()._enforce_response_create_size_limit(request_state)
+                    if (
+                        first_send_on_upstream
+                        and text_data is not None
+                        and request_state is not None
+                        and payload is not None
+                        and account is not None
+                        and _is_websocket_response_create(payload)
+                    ):
+                        first_send_on_upstream = False
+                        if is_account_routing_unavailable(account.id):
+                            await get_routing_availability_cache().observe_missing_status(account.id)
                     if (
                         text_data is not None
                         and request_state is not None
@@ -2868,6 +2889,31 @@ class _WebSocketMixin:
                     if text_data is not None:
                         archive_request_id = None if request_state is None else request_state.archive_request_id
                         if request_state is not None and payload is not None and _is_websocket_response_create(payload):
+                            # Admission can wait while the socket account is paused.
+                            # Reject this unsent frame without interrupting other responses.
+                            if account is not None and (
+                                is_account_routing_unavailable(account.id)
+                                or reauth_account_is_routing_blocked(
+                                    AccountStatus.REAUTH_REQUIRED
+                                    if get_routing_availability_cache().requires_reauth(account.id)
+                                    else getattr(account, "status", AccountStatus.ACTIVE),
+                                    getattr(account, "deactivation_reason", None),
+                                    access_expiry,
+                                    now=clock.time(),
+                                )
+                            ):
+                                unavailable_account_rejection = True
+                                raise ProxyResponseError(
+                                    503,
+                                    openai_error(
+                                        "previous_response_owner_unavailable"
+                                        if request_state.previous_response_id is not None
+                                        and not request_state.proxy_injected_previous_response_id
+                                        else "preferred_account_unavailable",
+                                        "The socket account is unavailable. Retry after access is restored.",
+                                        error_type="server_error",
+                                    ),
+                                )
                             if account is None or not _bind_websocket_request_dispatch_owner(
                                 request_state,
                                 account_id=account.id,
@@ -2899,6 +2945,16 @@ class _WebSocketMixin:
                                 request_state,
                                 response_create_gate,
                                 scheduler=scheduler_for(proxy),
+                            )
+                        if unavailable_account_rejection:
+                            # No account accepted this frame. The socket's old
+                            # account may have been deleted before the log write.
+                            await proxy._write_websocket_connect_failure(
+                                account_id=None,
+                                api_key=request_state.api_key or api_key,
+                                request_state=request_state,
+                                error_code=error_code,
+                                error_message=error_message,
                             )
                         await proxy._emit_websocket_terminal_error(
                             websocket,
@@ -4458,6 +4514,7 @@ class _WebSocketMixin:
             return await proxy._retry_websocket_connect_after_401(
                 account,
                 headers,
+                rejected_payload=exc.payload,
                 deadline=deadline,
                 api_key=api_key,
                 request_state=request_state,
@@ -4467,7 +4524,13 @@ class _WebSocketMixin:
             )
         except RefreshError as exc:
             if exc.is_permanent:
-                await proxy._load_balancer.mark_permanent_failure(account, exc.code)
+                code = effective_forced_refresh_permanent_code(
+                    exc.code,
+                    upstream_error_code=request_state.auth_rejections_by_account.get(account.id)
+                    if force_refresh
+                    else None,
+                )
+                await proxy._load_balancer.mark_permanent_failure(account, code)
             elif can_transient_failover and is_transient_refresh_contention(exc):
                 # Transient CROSS-REPLICA refresh contention on the proactive
                 # freshness check: benign claim contention (the account's refresh
@@ -4564,6 +4627,7 @@ class _WebSocketMixin:
         account: Account,
         headers: dict[str, str],
         *,
+        rejected_payload: Mapping[str, object] | None = None,
         deadline: float,
         api_key: ApiKeyData | None,
         request_state: _WebSocketRequestState,
@@ -4591,7 +4655,9 @@ class _WebSocketMixin:
             )
         except RefreshError as refresh_exc:
             if refresh_exc.is_permanent:
-                await proxy._load_balancer.mark_permanent_failure(account, refresh_exc.code)
+                await proxy._load_balancer.mark_permanent_failure(
+                    account, _forced_refresh_failure_code(refresh_exc.code, rejected_payload or {})
+                )
             elif can_transient_failover and is_transient_refresh_contention(refresh_exc):
                 # Transient CROSS-REPLICA refresh contention on the post-401 forced
                 # refresh: benign claim contention (the account's refresh claim is
@@ -5965,6 +6031,7 @@ class _WebSocketMixin:
             has_other_pending_requests=has_other_pending_requests,
         )
         if auth_error_code is not None:
+            request_state.auth_rejections_by_account[account.id] = auth_error_code
             handled_auth_failure = await proxy._handle_precreated_websocket_auth_failure(
                 account=account,
                 request_state=request_state,
@@ -6311,14 +6378,12 @@ class _WebSocketMixin:
         _ = proxy
         bound_to_current_account = request_state.replay_required_account_id == account.id
         requires_reauth = _websocket_auth_failure_requires_reauth(error_message)
+        failure_code = _websocket_auth_failure_permanent_code(
+            error_message, rejection=request_state.auth_rejections_by_account.get(account.id)
+        )
         if bound_to_current_account and (
             requires_reauth or request_state.auth_replay_counts_by_account.get(account.id, 0) > 0
         ):
-            failure_code = (
-                _facade()._WEBSOCKET_SESSION_EXPIRED_FAILURE_CODE
-                if requires_reauth
-                else _facade()._WEBSOCKET_AUTH_INVALIDATED_FAILURE_CODE
-            )
             await proxy._load_balancer.mark_permanent_failure(account, failure_code)
             request_state.force_refresh_account_id = None
             request_state.preferred_account_id = None
@@ -6333,9 +6398,7 @@ class _WebSocketMixin:
         ):
             return False
 
-        if requires_reauth:
-            failure_code = _facade()._WEBSOCKET_SESSION_EXPIRED_FAILURE_CODE
-        elif request_state.auth_replay_counts_by_account.get(account.id, 0) == 0:
+        if not requires_reauth and request_state.auth_replay_counts_by_account.get(account.id, 0) == 0:
             request_state.auth_replay_counts_by_account[account.id] = 1
             request_state.force_refresh_account_id = account.id
             request_state.preferred_account_id = account.id
@@ -6343,8 +6406,6 @@ class _WebSocketMixin:
             upstream_control.suppress_downstream_event = True
             upstream_control.replay_request_state = request_state
             return True
-        else:
-            failure_code = _facade()._WEBSOCKET_AUTH_INVALIDATED_FAILURE_CODE
 
         await proxy._load_balancer.mark_permanent_failure(account, failure_code)
         request_state.force_refresh_account_id = None

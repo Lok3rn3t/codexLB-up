@@ -1374,3 +1374,34 @@ async def test_retire_without_timeout_still_waits_for_pending_lock() -> None:
     await holder
     assert await asyncio.wait_for(retire_task, timeout=1) is True
     close_bounded.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_pause_after_admission_never_dispatches_or_claims_a_send(monkeypatch) -> None:
+    session = _make_bridge_session()
+    send = AsyncMock()
+    session.upstream = cast(UpstreamWebSocket, SimpleNamespace(send_text=send))
+    state = proxy_service._WebSocketRequestState(
+        request_id="paused-late",
+        model="gpt-5.2",
+        service_tier=None,
+        reasoning_effort=None,
+        api_key_reservation=None,
+        started_at=1.0,
+        awaiting_response_created=True,
+        previous_response_id="resp_owner",
+    )
+    started: list[bool] = []
+    monkeypatch.setattr(
+        "app.modules.proxy._service.http_bridge.helpers.is_account_routing_unavailable",
+        lambda account_id: account_id == session.account.id,
+    )
+    with pytest.raises(proxy_service.ProxyResponseError) as exc:
+        await http_bridge_request_submit_module._send_http_bridge_request_text_with_archive_id(
+            session, state, '{"type":"response.create"}', on_send_started=lambda: started.append(True)
+        )
+    assert exc.value.status_code == 503
+    assert exc.value.payload["error"]["code"] == "previous_response_owner_unavailable"
+    assert exc.value.local_pre_dispatch_refusal
+    assert not started and state.response_create_attempt_count == 0
+    send.assert_not_awaited()

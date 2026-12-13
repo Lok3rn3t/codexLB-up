@@ -8,16 +8,17 @@ routing without becoming permanently invisible behind healthier accounts.
 
 ## Reauthentication warning state
 
-`reauth_required` means refresh-token exchange needs operator repair; it does not
-prove that the stored access token is unusable. Such accounts remain eligible
-for ordinary requests and retain sticky, bridge, file, response, and realtime
-ownership while the access token remains unexpired. Proactive refresh is skipped.
-At known access-token expiry, selection and bridge reuse reject the account
-locally: movable soft affinity may fail over, while hard account-owned continuity
-remains fail-closed. Before expiry, an upstream rejection plus permanent forced-
-refresh failure excludes the account only from that request's remaining movable
-retries. Paused, deactivated, deleted, and security-ineligible accounts retain
-their hard exclusions.
+A refresh-only warning allows ordinary requests until the stored access token
+expires. Explicit rejection overrides a future JWT expiry, even when a forced
+refresh then reports an invalid grant. For example, after `token_expired`
+and a failed refresh, an unbound turn can move to a healthy account. A hard
+continuation cannot move to another owner.
+
+A replica checks its routing snapshot after admission and before sending a
+creation. A missing account on a new connection gets one bounded lookup.
+The existing invalidation bus carries committed changes to peers. Tracked
+account edits publish after the outer commit, and a rollback discards pending
+changes. A pause does not cancel work that the provider already accepted.
 
 ## Replica-local soft health
 
