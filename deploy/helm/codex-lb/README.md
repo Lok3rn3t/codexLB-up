@@ -212,6 +212,14 @@ The mode overlays define the installation contract. The environment overlays tun
 
 This chart intentionally keeps migration behavior explicit by install mode.
 
+The optional external `dbInit` pre-install Job and bundled readiness check use
+`docker.io/library/postgres:16-alpine` for `psql` and `pg_isready`. If you set
+`global.imageRegistry`, mirror `library/postgres:16-alpine` there. Bundled installs
+also require a registry accepted by the PostgreSQL subchart. The setup
+client stops on SQL errors. Check the Job logs and any roles or databases
+already created before retrying. The database server image is configured separately.
+See the [helper image contract](../../../openspec/specs/deployment-installation/spec.md#requirement-helm-postgresql-helper-jobs-use-a-supported-client-image).
+
 - In external DB and external secrets modes, the chart relies on the dedicated migration Job to advance schema.
 - Application pods use a schema gate initContainer when `migration.enabled=true`, `config.databaseMigrateOnStartup=false`, and `migration.schemaGate.enabled=true`.
 - That initContainer runs `python -m app.db.migrate wait-for-head` and blocks the app container until the database is at Alembic head.
@@ -645,6 +653,20 @@ overrides should retain additional helper-launch headroom.
 
 `helm upgrade` follows the [Upgrade Contract](#upgrade-contract) above. This
 section covers the upgrade paths that need operator attention.
+
+### Crossing the 1.27.5 credit migration
+
+Schedule downtime before upgrading a database that still stores whole credits.
+The migration Job runs **before** Helm updates the StatefulSet. A rolling update
+alone leaves old writers running during the conversion.
+
+1. Pause new work and drain requests. Finish or release pending credit reservations with the old application.
+2. Suspend any autoscaling or reconciliation that could restart old pods. Stop all application writers across releases sharing this database. Keep PostgreSQL available. Verify that no old application pods remain.
+3. Back up the database and encryption key. Allow time and disk for counter updates and a partial request history index. Check the Job and Helm timeouts against a rehearsal on a copy.
+4. Run the upgrade with one migration owner. Verify the new schema before bringing up the desired number of upgraded replicas. Restore autoscaling and traffic after checking key budgets. Keep the native worker and Python application on the same version.
+5. For rollback, stop new writers and restore the matching database backup before starting old code. Helm rollback alone cannot restore the old credit units.
+
+See the [migration details](../../../docs/api-keys.md#upgrade-and-rollback).
 
 ### From chart versions older than 1.13.0
 

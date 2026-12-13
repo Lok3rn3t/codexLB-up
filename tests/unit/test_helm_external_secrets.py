@@ -258,6 +258,47 @@ def test_statefulset_translates_legacy_recreate_strategy_to_rolling_update() -> 
     assert "type: Recreate" not in rendered
 
 
+@pytest.mark.parametrize("registry", ["", "mirror.example"])
+def test_external_postgres_setup_uses_official_client(registry: str) -> None:
+    options = ("--set-string", f"global.imageRegistry={registry}", "--set", "dbInit.enabled=true")
+    external = _helm_documents(
+        _helm_template(
+            *options,
+            "--set",
+            "postgresql.enabled=false",
+            "--set-string",
+            "externalDatabase.host=db.example",
+            "--set-string",
+            "dbInit.host=db.example",
+            "--show-only",
+            "templates/hooks/db-init-job.yaml",
+        )
+    )
+    (job,) = external
+    assert job["metadata"]["annotations"]["helm.sh/hook"] == "pre-install"
+    (client,) = job["spec"]["template"]["spec"]["containers"]
+    assert client["image"] == f"{registry or 'docker.io'}/library/postgres:16-alpine"
+    assert "psql -X -v ON_ERROR_STOP=1" in client["args"][0]
+
+
+# Use an override accepted by the bundled subchart's image validation.
+@pytest.mark.parametrize("registry", ["", "registry-1.docker.io"])
+def test_bundled_postgres_waiter_uses_official_client(registry: str) -> None:
+    options = ("--set-string", f"global.imageRegistry={registry}", "--set", "dbInit.enabled=true")
+    bundled = _helm_documents(_helm_template(*options, "--is-upgrade"))
+    jobs = [doc for doc in bundled if doc["kind"] == "Job"]
+    assert not any(job["metadata"]["name"].endswith("-db-init") for job in jobs)
+    migration = next(job for job in jobs if job["metadata"]["name"].endswith("-migrate"))
+    assert migration["metadata"]["annotations"]["helm.sh/hook"] == "pre-upgrade"
+    (waiter,) = migration["spec"]["template"]["spec"]["initContainers"]
+    assert waiter["image"] == f"{registry or 'docker.io'}/library/postgres:16-alpine"
+
+
+def test_external_database_initialization_is_opt_in() -> None:
+    rendered = _helm_template("--set", "postgresql.enabled=false", "--set-string", "externalDatabase.host=db.example")
+    assert "name: codex-lb-db-init" not in rendered
+
+
 def test_migration_hook_job_includes_image_pull_secrets() -> None:
     rendered = _helm_template(
         "--show-only",

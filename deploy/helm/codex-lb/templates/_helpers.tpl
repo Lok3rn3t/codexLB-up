@@ -85,6 +85,11 @@ ServiceAccount name resolution
 {{- end }}
 {{- end }}
 
+{{/* PostgreSQL utilities for the optional external setup and bundled readiness check. */}}
+{{- define "codex-lb.postgresClientImage" -}}
+{{- printf "%s/library/postgres:16-alpine" (.Values.global.imageRegistry | default "docker.io") -}}
+{{- end }}
+
 {{/*
 Secret name — returns existingSecret or generated name
 */}}
