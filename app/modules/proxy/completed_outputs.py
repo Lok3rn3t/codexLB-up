@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass, field
 
 from app.core.types import JsonValue
+from app.modules.proxy.replay_safety import is_retained_response_message
 
 _MAX_OUTPUTS = 128
 
@@ -16,7 +17,12 @@ def _fingerprint(item: JsonValue) -> bytes | None:
         return None
     kind = item.get("type", "message")
     if kind == "message":
-        if item.get("role") != "assistant" or not item.get("content"):
+        content = item.get("content")
+        if item.get("role") != "assistant" or not content:
+            return None
+        # Structured content can carry file citations or other owner state.
+        # Keep the same boundary as the full-history reconnect check.
+        if not isinstance(content, str) and not is_retained_response_message(item):
             return None
     elif kind in ("function_call", "custom_tool_call", "apply_patch_call"):
         call_id = item.get("call_id")

@@ -1,3 +1,4 @@
 - [x] 1. Cover direct and bridged resends using both item events and completion payloads.
 - [x] 2. Prove changed content, arguments, IDs, explicit continuations and unanchored history cannot use this optimization.
 - [x] 3. Check bounded state, retry cleanup, following turns and metadata preservation.
+- [x] 4. Preserve annotated content across reconnects and verify same-socket trimming separately.

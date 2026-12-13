@@ -411,7 +411,7 @@ def responses_input_suffix_retains_prior_output(
             pending_suffix_calls.popleft()
             continue
         if item_type in (None, "message") and item.get("role") == "assistant":
-            if pending_suffix_calls or not _is_retained_response_message(item):
+            if pending_suffix_calls or not is_retained_response_message(item):
                 return False
             retained_output_seen = True
             retained_output_is_final_answer = item.get("phase") == "final_answer"
@@ -714,7 +714,7 @@ def _fresh_developer_message_is_transparent(
     )
 
 
-def _is_retained_response_message(item: Mapping[str, JsonValue]) -> bool:
+def is_retained_response_message(item: Mapping[str, JsonValue]) -> bool:
     item_type = item.get("type")
     if (
         item_type not in (None, "message")

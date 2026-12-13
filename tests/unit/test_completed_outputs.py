@@ -55,3 +55,16 @@ def test_changed_message_with_same_id_and_unrecognized_outputs_remain() -> None:
     assert proof.trim("anchor", [changed, result]) == [changed, result]
     assert proof.trim("anchor", [old, opaque, result]) == [opaque, result]
     assert proof.trim("anchor", [old, old, result]) == [old, result]
+
+
+@pytest.mark.parametrize("annotation", [{"type": "file_citation", "file_id": "file_owner"}, {"type": "unknown"}])
+def test_annotated_replies_survive_even_when_the_output_matches_exactly(annotation: JsonValue) -> None:
+    response: JsonValue = {
+        "role": "assistant",
+        "type": "message",
+        "content": [{"type": "output_text", "text": "attached", "annotations": [annotation]}],
+    }
+    result: JsonValue = {"role": "user", "content": "next"}
+    proof = CompletedOutputs().finish("anchor", [response])
+    assert proof.items == ()
+    assert proof.trim("anchor", [response, result]) == [response, result]

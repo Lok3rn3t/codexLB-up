@@ -121,4 +121,4 @@ When a full conversation qualifies for safe recovery, the proxy keeps completed 
 
 ## Repeated outputs in a full conversation
 
-When Codex resends an entire conversation, the proxy may supply a `previous_response_id` for a verified prefix. On a live connection it can then omit exact copies of the completed assistant messages and tool calls immediately following that prefix. The next user message and tool results still go upstream. A changed argument, item ID or message stays in the request. The full history remains available for safe recovery if the connection fails.
+When Codex resends an entire conversation, the proxy may supply a `previous_response_id` for a verified prefix. On a live connection it can then omit exact copies of the completed assistant messages and tool calls immediately following that prefix. The next user message and tool results still go upstream. A changed argument, item ID or message stays in the request. Messages with file citations stay attached to the original account and remain in the input. The full history remains available for safe recovery if the connection fails.

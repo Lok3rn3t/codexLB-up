@@ -11332,3 +11332,7 @@ On an HTTP bridge or direct WebSocket full resend with a proxy-injected previous
 #### Scenario: A retry starts another attempt
 - **WHEN** an attempt is abandoned or the session anchor is retired
 - **THEN** its output fingerprints cannot justify removing items from another attempt
+
+#### Scenario: A retained message carries a file citation
+- **WHEN** a reconnect repeats a completed assistant response containing an account-bound file annotation
+- **THEN** the selected owner remains required and the annotated message stays in the request
