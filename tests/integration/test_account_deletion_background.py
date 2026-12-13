@@ -214,6 +214,8 @@ async def test_delete_api_marks_and_hides_immediately(async_client, db_setup):
     assert (await async_client.get(f"{base}/usage-reset-credits")).status_code == 404
     assert (await async_client.post(f"{base}/usage-reset-credits/consume")).status_code == 404
     assert (await async_client.post(f"{base}/probe")).status_code == 404
+    diagnostic = await async_client.post(f"{base}/diagnostic", json={"model": "gpt-6.3-astra", "confirmUsage": True})
+    assert diagnostic.status_code == 404
     assert (await async_client.post(f"{base}/pause")).status_code == 404
     assert (await async_client.patch(base, json={"securityWorkAuthorized": True})).status_code == 404
     assert (await async_client.put(f"{base}/alias", json={"alias": "ghost"})).status_code == 404

@@ -202,3 +202,9 @@ This fork deliberately omits the upstream patch's raw exception and close-reason
 A 13 MiB payload of quotation marks expands to over 26 MiB when sent in a JSON line. The IPC reader is shared and has a 24 MiB line budget. Text fragments of at most 3 MiB accommodate sixfold escaping. Binary fragments of at most 16 MiB fit after base64 encoding. Both leave room for the event envelope. Rust keeps interpreted Responses under its existing smaller limit.
 
 A client enables `ipc_fragments` for each socket after checking the worker capability. Events with `more: true` belong to the same message until a final event of the same kind. Acknowledgements may interleave. The original raw limit, receive credit and delivery accounting apply once per complete message. A partial failure discards the buffer. For package upgrades, replace the worker and adapter together.
+
+## Account diagnostic stream
+
+The account test reuses the HTTP Responses client and the configured account route. The client records the upstream status on receipt of headers, skips error bodies and suppresses diagnostic request traces and conversation capture. A timeout before headers has no HTTP status. An error event after headers can still have status 200.
+
+The test has a 30-second overall deadline and a 10-second idle timeout. It limits an event to 64 KiB and the stream to 256 KiB. The Python reader counts chunks and the native reader counts framed event bytes. For example, six 48 KiB events exceed the aggregate limit even though each event fits. Early exit, failed reads and cancellation release the upstream response. Ordinary user requests retain their own budgets.

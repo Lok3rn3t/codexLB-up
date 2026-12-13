@@ -151,3 +151,9 @@ does not count as evidence that the account is healthy.
 
 - [#676 - initial bug report on `/wham/usage` vs. Settings UI divergence](https://github.com/Soju06/codex-lb/issues/676)
 - [#677 - dashboard per-account force-probe action](https://github.com/Soju06/codex-lb/issues/677)
+
+## Single-account completion test
+
+Force Probe reads the response headers and refreshes quota information. To check whether a request actually completes, an operator with account write permission can send one `POST /api/accounts/{account_id}/diagnostic` with `{"model":"gpt-6.3-astra","serviceTier":"priority","confirmUsage":true}`. This spends real subscription quota. Omitting `serviceTier` leaves the speed up to the provider. Unknown or prohibited models and prohibited speeds are rejected. Exact account catalogs take precedence over plan-level tier information.
+
+Only the selected active account can run the fixed request. It can refresh its credentials first. The diagnostic never falls through to the balancer or a model source, settles recovery observations or refreshes the usage display. A later upstream usage sample may include the cost. For example, a 200 stream ending after `response.created` is incomplete. Missing provider tier information stays unknown, even if the response completes. The audit records the outcome and observed status without the response text.

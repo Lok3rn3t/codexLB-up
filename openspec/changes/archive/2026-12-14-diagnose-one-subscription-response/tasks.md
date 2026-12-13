@@ -1,0 +1,3 @@
+- [x] 1. Verify consent, permissions, model restrictions, pause, deletion, operator tier policy, account and route pinning and credential refresh failure.
+- [x] 2. Verify completed, failed, malformed, incomplete, interrupted, oversized and timed out streams, both HTTP paths, cleanup and redacted results.
+- [x] 3. Test existing Force Probe behavior and default streaming limits. Update guidance and validate OpenSpec.

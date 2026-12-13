@@ -358,12 +358,21 @@ _TRANSCRIBE_TOTAL_TIMEOUT_OVERRIDE: contextvars.ContextVar[float | None] = conte
 )
 
 
+@dataclass(frozen=True, slots=True)
+class HttpStreamLimits:
+    """Bound an HTTP diagnostic and discard non-success response bodies."""
+
+    event_bytes: int
+    stream_bytes: int
+
+
 @dataclass(slots=True)
 class UpstreamProxyRouteTrace:
     mode: str | None = None
     pool_id: str | None = None
     endpoint_id: str | None = None
     fallback_used: bool | None = None
+    http_status: int | None = None
 
     def record(self, *, route: ResolvedUpstreamRoute, fallback_used: bool) -> None:
         self.mode = route.mode
@@ -1489,13 +1498,20 @@ async def _iter_sse_events(
     resp: SSEResponse,
     idle_timeout_seconds: float,
     max_event_bytes: int,
+    *,
+    max_stream_bytes: int | None = None,
 ) -> AsyncGenerator[str, None]:
+    stream_bytes = 0
     if isinstance(resp, NativeEgressResponse) and resp.sse_framed:
         # Rust owns byte framing and upstream activity deadlines for this
         # attempt; waiting for an entire event here would time out active
         # streams that deliver a large event across many partial body reads.
         async with contextlib.aclosing(resp.iter_sse_events()) as events:
             async for event in events:
+                if max_stream_bytes is not None:
+                    stream_bytes += len(event.encode("utf-8"))
+                    if stream_bytes > max_stream_bytes:
+                        raise StreamEventTooLargeError(stream_bytes, max_stream_bytes)
                 yield event
         return
 
@@ -1538,6 +1554,10 @@ async def _iter_sse_events(
         if not chunk:
             continue
 
+        if max_stream_bytes is not None:
+            stream_bytes += len(chunk)
+            if stream_bytes > max_stream_bytes:
+                raise StreamEventTooLargeError(stream_bytes, max_stream_bytes)
         buffer.extend(chunk)
         if swallow_lf:
             swallow_lf = False
@@ -3668,6 +3688,7 @@ async def stream_responses(
     native_egress_client: NativeEgressClient | None = None,
     synthesize_routing_hint: bool = False,
     thread_cache_identity: ThreadCacheIdentity | None = None,
+    http_limits: HttpStreamLimits | None = None,
 ) -> AsyncIterator[str]:
     effective_allow_direct_egress = allow_direct_egress or (route is None and session is not None)
     # aclosing() at every hop lets a consumer's aclose() reach the upstream
@@ -3695,6 +3716,7 @@ async def stream_responses(
                 native_egress_client=native_egress_client,
                 synthesize_routing_hint=synthesize_routing_hint,
                 thread_cache_identity=thread_cache_identity,
+                http_limits=http_limits,
             )
         ) as upstream_events,
     ):
@@ -3728,8 +3750,11 @@ async def _stream_responses_with_session(
     native_egress_client: NativeEgressClient | None = None,
     synthesize_routing_hint: bool = False,
     thread_cache_identity: ThreadCacheIdentity | None = None,
+    http_limits: HttpStreamLimits | None = None,
 ) -> AsyncGenerator[str, None]:
     settings = with_dashboard_overrides(get_settings())
+    max_event_bytes = http_limits.event_bytes if http_limits else MAX_SSE_EVENT_BYTES
+    max_stream_bytes = http_limits.stream_bytes if http_limits else None
     headers = apply_codex_installation_headers(
         headers,
         codex_installation_id,
@@ -3926,7 +3951,7 @@ async def _stream_responses_with_session(
                 }
                 if not non_streaming_http:
                     request_kwargs["native_sse"] = NativeSseOptions(
-                        effective_idle_timeout, MAX_SSE_EVENT_BYTES, interpret_responses=True
+                        effective_idle_timeout, max_event_bytes, interpret_responses=True
                     )
                 request_with_metadata = getattr(active_codex_client, "request_with_route_metadata", None)
                 if callable(request_with_metadata):
@@ -3942,6 +3967,13 @@ async def _stream_responses_with_session(
                 # raw-content adapter is only needed for Python transports.
                 resp = raw_resp if isinstance(raw_resp, NativeEgressResponse) else _CodexSSEResponse(raw_resp)
                 status_code = resp.status
+                if route_trace is not None:
+                    route_trace.http_status = resp.status
+                if http_limits is not None and not 200 <= resp.status < 300:
+                    # Bounded diagnostics never read or expose provider error bodies.
+                    raise ProxyResponseError(
+                        resp.status, openai_error("upstream_http_error", "Upstream rejected the request.")
+                    )
                 last_stream_activity_at = time.monotonic()
                 # Error responses (429/403) carry the saturated-window
                 # snapshot — exactly when freshness matters most — so headers
@@ -4015,7 +4047,8 @@ async def _stream_responses_with_session(
                     _iter_sse_events(
                         cast(SSEResponse, resp),
                         effective_idle_timeout,
-                        MAX_SSE_EVENT_BYTES,
+                        max_event_bytes,
+                        max_stream_bytes=max_stream_bytes,
                     )
                 ) as routed_events:
                     async for event_block in routed_events:
@@ -4076,7 +4109,7 @@ async def _stream_responses_with_session(
                             response_head_timeout_seconds=current_timeout.sock_read,
                             proxy_url=resolve_http_proxy_from_env(url),
                             sse=(
-                                NativeSseOptions(effective_idle_timeout, MAX_SSE_EVENT_BYTES, interpret_responses=True)
+                                NativeSseOptions(effective_idle_timeout, max_event_bytes, interpret_responses=True)
                                 if not non_streaming_http
                                 else None
                             ),
@@ -4103,6 +4136,13 @@ async def _stream_responses_with_session(
             account_id=account_id,
         ) as resp:
             status_code = resp.status
+            if route_trace is not None:
+                route_trace.http_status = resp.status
+            if http_limits is not None and not 200 <= resp.status < 300:
+                # Bounded diagnostics never read or expose provider error bodies.
+                raise ProxyResponseError(
+                    resp.status, openai_error("upstream_http_error", "Upstream rejected the request.")
+                )
             last_stream_activity_at = time.monotonic()
             if not suppress_live_usage:
                 publish_live_usage(
@@ -4173,7 +4213,8 @@ async def _stream_responses_with_session(
                 _iter_sse_events(
                     resp,
                     effective_idle_timeout,
-                    MAX_SSE_EVENT_BYTES,
+                    max_event_bytes,
+                    max_stream_bytes=max_stream_bytes,
                 )
             ) as direct_events:
                 async for event_block in direct_events:
@@ -4204,14 +4245,15 @@ async def _stream_responses_with_session(
                     if seen_terminal:
                         break
 
-    _maybe_log_upstream_request_start(
-        kind="responses",
-        url=url,
-        headers=upstream_headers,
-        method=method,
-        payload_summary=_summarize_json_payload(payload_dict),
-        payload_json=payload_json if "upstream_payload" in settings.trace_channels else None,
-    )
+    if http_limits is None:
+        _maybe_log_upstream_request_start(
+            kind="responses",
+            url=url,
+            headers=upstream_headers,
+            method=method,
+            payload_summary=_summarize_json_payload(payload_dict),
+            payload_json=payload_json if "upstream_payload" in settings.trace_channels else None,
+        )
     if transport == "http":
         archive_json(
             direction="codex_to_server",
@@ -4712,20 +4754,21 @@ async def _stream_responses_with_session(
                 ),
             )
     finally:
-        _maybe_log_upstream_request_complete(
-            kind="responses",
-            url=url,
-            headers=upstream_headers,
-            method=method,
-            started_at=started_at,
-            status_code=status_code,
-            error_code=error_code,
-            error_message=error_message,
-            failure_phase=failure_phase,
-            failure_detail=failure_detail,
-            failure_exception_type=failure_exception_type,
-            retryable_same_contract=retryable_same_contract,
-        )
+        if http_limits is None:
+            _maybe_log_upstream_request_complete(
+                kind="responses",
+                url=url,
+                headers=upstream_headers,
+                method=method,
+                started_at=started_at,
+                status_code=status_code,
+                error_code=error_code,
+                error_message=error_message,
+                failure_phase=failure_phase,
+                failure_detail=failure_detail,
+                failure_exception_type=failure_exception_type,
+                retryable_same_contract=retryable_same_contract,
+            )
 
 
 def push_stream_timeout_overrides(
