@@ -72,3 +72,9 @@ branch. See the [repair context](../../changes/merge-overflow-transport-migratio
 ## Example
 
 Branch A and B each create migration revisions in parallel. After merge, CI detects multiple heads and fails. The resolver adds a merge revision, reruns CI, and proceeds. During deployment, a DB still storing old `013_add_dashboard_settings_routing_strategy` in `alembic_version` is auto-remapped to `20260225_000000_add_dashboard_settings_routing_strategy` before upgrade.
+
+## Live request source index
+
+Revision `20261213_030000_index_visible_request_sources` adds a partial index on `request_logs (model_source_id, status)` where `deleted_at IS NULL`. Visible history can be small compared with a deleted cohort. For example, if the last subscription account was deleted, a lookup for a remaining pool row should stop without visiting thousands of old pool rows. The index also supports the next-source probes.
+
+Build this transactional index as part of the credit migration maintenance window. Allow time and disk space for the index build, especially on large histories. Downgrading just this revision drops the index and preserves request history.

@@ -23,6 +23,10 @@ When a model name is shared by a subscription and an external source, a recorded
 
 See the [model source routing specification](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/model-source-routing/spec.md).
 
+## Compare request sources
+
+With `ops:write`, use `GET /api/request-logs/options` to find upstream IDs in visible history. For example, `GET /api/request-logs?upstream=subscription_pool&upstream=src_example&tierStatus=different` selects tier differences for the pool and one external source. Each ID is exact. Historical IDs remain usable after a source is removed. The pool includes failures with no source ID, even if no account was selected. [Source filter rules](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/model-source-routing/context.md#request-history-by-source)
+
 ## Inspect affinity decisions
 
 Request logs record `sticky_key_source`, `sticky_kind`, and `sticky_key_hash` for Responses and compact traffic without enabling trace logs. Callers with `conversations:read` permission can read them as `stickyKeySource`, `stickyKind`, and `stickyKeyHash` through `GET /api/request-logs`. Responses without that permission hide these fields.

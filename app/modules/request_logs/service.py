@@ -22,7 +22,7 @@ from app.modules.request_logs.schemas import (
     RequestLogConversation,
     RequestLogEntry,
 )
-from app.modules.request_logs.types import TierStatus
+from app.modules.request_logs.types import SUBSCRIPTION_POOL, TierStatus
 from app.modules.shared.schemas import TokenUsageCoverage
 
 
@@ -49,7 +49,16 @@ class RequestLogStatusFilter:
 
 
 @dataclass(frozen=True, slots=True)
+class RequestLogUpstreamOption:
+    id: str
+    display_name: str | None = None
+    model_source_kind: str | None = None
+    is_deleted: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class RequestLogFilterOptions:
+    upstreams: list[RequestLogUpstreamOption]
     account_ids: list[str]
     model_options: list[RequestLogModelOption]
     api_keys: list[RequestLogApiKeyOption]
@@ -102,6 +111,7 @@ class RequestLogsService:
         status: list[str] | None = None,
         *,
         tier_status: TierStatus | None = None,
+        upstreams: list[str] | None = None,
         cache_mode: str = "since",
         timeframe: str | None = None,
         include_sensitive_metadata: bool,
@@ -125,6 +135,7 @@ class RequestLogsService:
             models=models,
             reasoning_efforts=reasoning_efforts,
             tier_status=tier_status,
+            upstreams=upstreams,
             include_success=status_filter.include_success,
             include_cancelled=status_filter.include_cancelled,
             include_error_other=status_filter.include_error_other,
@@ -173,6 +184,10 @@ class RequestLogsService:
         models: list[str] | None = None,
         reasoning_efforts: list[str] | None = None,
         tier_status: TierStatus | None = None,
+        upstreams: list[str] | None = None,
+        *,
+        status: list[str] | None = None,
+        include_upstreams: bool = False,
     ) -> RequestLogFilterOptions:
         normalized_model_options = (
             [(option.model, option.reasoning_effort) for option in model_options] if model_options else None
@@ -191,6 +206,7 @@ class RequestLogsService:
             models=models,
             reasoning_efforts=reasoning_efforts,
             tier_status=tier_status,
+            upstreams=upstreams,
         )
         api_key_details = await self._repo.get_api_key_details_by_ids(option_api_key_ids)
         option_api_keys = [
@@ -202,7 +218,38 @@ class RequestLogsService:
             for key_id in option_api_key_ids
         ]
         option_api_keys.sort(key=lambda option: (option.name.lower(), (option.key_prefix or "").lower(), option.id))
+        upstream_options: list[RequestLogUpstreamOption] = []
+        if include_upstreams:
+            status_filter = _map_status_filter(status)
+            pool, source_ids = await self._repo.list_visible_upstreams(
+                since=since,
+                until=until,
+                account_ids=account_ids,
+                api_key_ids=api_key_ids,
+                model_options=normalized_model_options,
+                models=models,
+                reasoning_efforts=reasoning_efforts,
+                tier_status=tier_status,
+                include_success=status_filter.include_success,
+                include_cancelled=status_filter.include_cancelled,
+                include_error_other=status_filter.include_error_other,
+                error_codes_in=status_filter.error_codes_in,
+                error_codes_excluding=status_filter.error_codes_excluding,
+            )
+            labels = await self._repo.source_labels(source_ids)
+            if pool:
+                upstream_options.append(RequestLogUpstreamOption(id=SUBSCRIPTION_POOL))
+            for source_id in sorted(
+                source_ids, key=lambda key: (key not in labels, labels.get(key, (key, ""))[0].lower(), key)
+            ):
+                name, kind = labels.get(source_id, (None, None))
+                upstream_options.append(
+                    RequestLogUpstreamOption(
+                        id=source_id, display_name=name, model_source_kind=kind, is_deleted=source_id not in labels
+                    )
+                )
         return RequestLogFilterOptions(
+            upstreams=upstream_options,
             account_ids=option_account_ids,
             model_options=[
                 RequestLogModelOption(model=model, reasoning_effort=reasoning_effort)

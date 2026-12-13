@@ -24,6 +24,7 @@ from app.modules.request_logs.schemas import (
     RequestLogFilterOptionsResponse,
     RequestLogModelOption,
     RequestLogsResponse,
+    RequestLogUpstreamOption,
 )
 from app.modules.request_logs.service import RequestLogModelOption as ServiceRequestLogModelOption
 from app.modules.request_logs.types import TierStatus
@@ -61,6 +62,13 @@ def _parse_model_option(value: str) -> ServiceRequestLogModelOption | None:
     return ServiceRequestLogModelOption(model=model, reasoning_effort=effort or None)
 
 
+def _selected_upstreams(principal: DashboardPrincipal, values: list[str] | None) -> list[str] | None:
+    selected = sorted({value.strip() for value in values or [] if value.strip()})
+    if selected:
+        ensure_dashboard_permission(principal, Permission.OPS_WRITE)
+    return selected or None
+
+
 def _resolve_request_log_since(
     timeframe: str | None,
     since: datetime | None,
@@ -84,6 +92,7 @@ async def list_request_logs(
     model: list[str] | None = Query(default=None),
     reasoning_effort: list[str] | None = Query(default=None, alias="reasoningEffort"),
     tier_status: TierStatus | None = Query(default=None, alias="tierStatus"),
+    upstream: list[str] | None = Query(default=None),
     model_option: list[str] | None = Query(default=None, alias="modelOption"),
     timeframe: str | None = Query(default=None, pattern="^(1h|24h|7d)$"),
     since: datetime | None = Query(default=None),
@@ -112,6 +121,7 @@ async def list_request_logs(
         models=model,
         reasoning_efforts=reasoning_effort,
         tier_status=tier_status,
+        upstreams=_selected_upstreams(principal, upstream),
         status=status,
         cache_mode="timeframe" if cache_timeframe is not None else "since",
         timeframe=cache_timeframe,
@@ -135,6 +145,7 @@ async def list_request_log_filter_options(
     model: list[str] | None = Query(default=None),
     reasoning_effort: list[str] | None = Query(default=None, alias="reasoningEffort"),
     tier_status: TierStatus | None = Query(default=None, alias="tierStatus"),
+    upstream: list[str] | None = Query(default=None),
     model_option: list[str] | None = Query(default=None, alias="modelOption"),
     timeframe: str | None = Query(default=None, pattern="^(1h|24h|7d)$"),
     since: datetime | None = Query(default=None),
@@ -142,13 +153,14 @@ async def list_request_log_filter_options(
     principal: DashboardPrincipal = Depends(validate_dashboard_session),
     context: RequestLogsContext = Depends(get_request_logs_context),
 ) -> RequestLogFilterOptionsResponse:
-    _ = status  # Keep input backward compatible but do not self-filter status facet.
     parsed_options: list[ServiceRequestLogModelOption] | None = None
     if model_option:
         parsed = [_parse_model_option(value) for value in model_option]
         parsed_options = [value for value in parsed if value is not None] or None
     effective_since, _ = _resolve_request_log_since(timeframe, since)
     options = await context.service.list_filter_options(
+        include_upstreams=principal.has(Permission.OPS_WRITE),
+        status=status,
         since=effective_since,
         until=until,
         account_ids=account_id,
@@ -157,6 +169,7 @@ async def list_request_log_filter_options(
         models=model,
         reasoning_efforts=reasoning_effort,
         tier_status=tier_status,
+        upstreams=_selected_upstreams(principal, upstream),
     )
     return RequestLogFilterOptionsResponse(
         account_ids=options.account_ids,
@@ -172,6 +185,15 @@ async def list_request_log_filter_options(
         if principal.has(Permission.API_KEYS_READ)
         else [],
         statuses=options.statuses,
+        upstreams=[
+            RequestLogUpstreamOption(
+                id=item.id,
+                display_name=item.display_name,
+                model_source_kind=item.model_source_kind,
+                is_deleted=item.is_deleted,
+            )
+            for item in options.upstreams
+        ],
     )
 
 

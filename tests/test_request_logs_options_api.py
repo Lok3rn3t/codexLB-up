@@ -568,6 +568,7 @@ _PROBE_ROW_BOUND = 1
 # account probes have no live index (soft deletion detaches account_id).
 _LIVE_FACET_INDEX_BY_COLUMN: tuple[tuple[str, str | None], ...] = (
     ("request_logs.api_key_id", "idx_logs_live_api_key"),
+    ("request_logs.model_source_id", "idx_logs_live_model_source"),
     ("request_logs.model", "idx_logs_live_model_effort"),
     ("request_logs.account_id", None),
     ("request_logs.status", "idx_logs_live_status_error"),
@@ -610,6 +611,13 @@ async def _seed_live_facet_corpus() -> None:
                 f"FROM generate_series(1, :rows) AS n, LATERAL (SELECT {live_values}) AS v(k, m, e, s, c)"
             ),
             {"rows": _LIVE_FACET_SEED_ROWS},
+        )
+        # Include several upstreams on the same models, with a small pool cohort.
+        await session.execute(
+            text(
+                "UPDATE request_logs SET model_source_id = 'src_' || (id % 3) "
+                "WHERE deleted_at IS NULL AND id % 100 <> 0"
+            )
         )
         # Soft-deleted rows sharing the live values, older than the live rows.
         await session.execute(
@@ -677,6 +685,7 @@ async def test_request_logs_options_facet_probes_use_live_row_indexes_postgresql
     assert sorted({option["model"] for option in payload["modelOptions"]}) == ["gpt-4o", "gpt-5.1", "o4-mini"]
     assert [key["id"] for key in payload["apiKeys"]] == ["key_live_a", "key_live_b"]
     assert payload["statuses"] == ["ok", "cancelled", "rate_limit", "error"]
+    assert [item["id"] for item in payload["upstreams"]] == ["subscription_pool", "src_0", "src_1", "src_2"]
 
     facet_statements = [sql for sql in captured if "FROM request_logs" in sql]
     assert any("facet_skip" in sql for sql in facet_statements)
