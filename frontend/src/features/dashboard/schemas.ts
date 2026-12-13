@@ -246,6 +246,7 @@ export const RequestLogSchema = z.object({
   reasoningTokens: z.number().nullable().optional(),
   cachedInputTokens: z.number().nullable(),
   reasoningEffort: z.string().nullable(),
+  reasoningMode: z.enum(["ultra", "persistent"]).nullish(),
   costUsd: z.number().nullable(),
   costBreakdown: RequestLogCostBreakdownSchema.nullable().optional().default(null),
   latencyMs: z.number().nullable(),

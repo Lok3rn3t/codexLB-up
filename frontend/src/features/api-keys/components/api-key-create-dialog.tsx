@@ -27,6 +27,7 @@ import { AccountMultiSelect } from "@/features/api-keys/components/account-multi
 import { ExpiryPicker } from "@/features/api-keys/components/expiry-picker";
 import { LimitRulesEditor } from "@/features/api-keys/components/limit-rules-editor";
 import { ModelMultiSelect } from "@/features/api-keys/components/model-multi-select";
+import { REASONING_EFFORTS } from "@/schemas/reasoning";
 import { ReasoningEffortsMultiSelect } from "@/features/api-keys/components/reasoning-efforts-multi-select";
 import { UsageSectionsMultiSelect } from "@/features/api-keys/components/usage-sections-multi-select";
 import { ModelSourceMultiSelect } from "@/features/model-sources/components/model-source-multi-select";
@@ -229,13 +230,9 @@ function ApiKeyCreateForm({ busy, onClose, onSubmit }: ApiKeyCreateFormProps) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">{t("common.options.none")}</SelectItem>
-                  <SelectItem value="minimal">{t("common.reasoning.minimal")}</SelectItem>
-                  <SelectItem value="low">{t("common.reasoning.low")}</SelectItem>
-                  <SelectItem value="medium">{t("common.reasoning.medium")}</SelectItem>
-                  <SelectItem value="high">{t("common.reasoning.high")}</SelectItem>
-                  <SelectItem value="xhigh">{t("common.reasoning.xhigh")}</SelectItem>
-                  <SelectItem value="max">{t("common.reasoning.max")}</SelectItem>
-                  <SelectItem value="ultra">{t("common.reasoning.ultra")}</SelectItem>
+                  {REASONING_EFFORTS.map((effort) => (
+                    <SelectItem key={effort} value={effort}>{t(`common.reasoning.${effort}`)}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>

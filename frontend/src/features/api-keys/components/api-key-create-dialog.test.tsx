@@ -106,6 +106,31 @@ describe("ApiKeyCreateDialog", () => {
     expect(onSubmit.mock.calls[0][0].enforcedServiceTier).toBe("ultrafast");
   });
 
+  it("submits Persistent effort", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+
+    renderWithProviders(
+      <ApiKeyCreateDialog
+        open
+        busy={false}
+        onOpenChange={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("Name"), "Persistent key");
+    await user.click(screen.getByRole("combobox", { name: /enforced effort/i }));
+    await user.click(await screen.findByRole("option", { name: "Persistent" }));
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    expect(onSubmit.mock.calls[0][0].enforcedReasoningEffort).toBe("persistent");
+  });
+
   it("renders and submits a transport policy override", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);

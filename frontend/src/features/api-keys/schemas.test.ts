@@ -142,11 +142,11 @@ describe("ModelItemSchema", () => {
       id: "gpt-5.6-sol",
       name: "GPT-5.6-Sol",
       sourceOnly: false,
-      supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+      supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
       defaultReasoningEffort: "low",
     });
 
-    expect(parsed.supportedReasoningEfforts).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"]);
+    expect(parsed.supportedReasoningEfforts).toEqual(["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]);
   });
 });
 
