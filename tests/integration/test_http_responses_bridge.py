@@ -9623,7 +9623,8 @@ async def test_http_bridge_preserves_agent_message_full_resend(
         next_payload = json.loads(replacement_upstream.sent_text[1])
         if "previous_response_id" in next_payload:
             assert next_payload["previous_response_id"] == events[-1]["response"]["id"]
-            assert next_payload["input"] == next_input[-2:]
+            # The new owner already holds its own completed assistant reply.
+            assert next_payload["input"] == next_input[-1:]
         else:
             assert next_payload["input"] == next_input
 

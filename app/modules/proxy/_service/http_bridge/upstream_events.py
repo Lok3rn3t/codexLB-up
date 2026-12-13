@@ -1627,11 +1627,7 @@ async def _invalidate_denied_http_bridge_anchor(
             finally:
                 async with session.lifecycle_lock:
                     if session.last_completed_response_id == denied_response_id:
-                        session.last_completed_response_id = None
-                        session.last_completed_response_account_id = None
-                        session.last_completed_input_count = 0
-                        session.last_completed_input_prefix_fingerprint = None
-                        session.last_pending_tool_calls.clear()
+                        session.clear_completed_anchor()
                     if owner_matches_for_cleanup and (cleared or no_durable_owner) and unregister_succeeded:
                         session.denied_proxy_injected_anchor_ids.discard(denied_response_id)
                         session.denied_proxy_injected_anchor_cleanup_pending.discard(denied_response_id)
@@ -2786,10 +2782,12 @@ class _HTTPBridgeUpstreamEventsMixin:
                     matched_request_state.latency_first_upstream_event_ms = int(
                         max(0.0, now - matched_request_state.started_at) * 1000
                     )
-                if event_type == "response.created" and matched_request_state.latency_response_created_ms is None:
-                    matched_request_state.latency_response_created_ms = int(
-                        max(0.0, now - matched_request_state.started_at) * 1000
-                    )
+                if event_type == "response.created":
+                    matched_request_state.completed_outputs.clear()
+                    if matched_request_state.latency_response_created_ms is None:
+                        matched_request_state.latency_response_created_ms = int(
+                            max(0.0, now - matched_request_state.started_at) * 1000
+                        )
                 actual_service_tier = _service_tier_from_event_payload(payload)
                 if actual_service_tier is not None:
                     matched_request_state.actual_service_tier = actual_service_tier
@@ -2813,6 +2811,8 @@ class _HTTPBridgeUpstreamEventsMixin:
                 ):
                     matched_request_state.suppressed_duplicate_tool_call = True
                     return
+                if event_type == "response.output_item.done" and payload is not None:
+                    matched_request_state.completed_outputs.add(payload.get("item"))
                 if event_type in _TEXT_DELTA_EVENT_TYPES:
                     matched_request_state.downstream_visible = True
                 if event_type == "response.created" and matched_request_state.suppress_next_created_downstream:
@@ -4140,6 +4140,10 @@ class _HTTPBridgeUpstreamEventsMixin:
             # anchor for continuity lookups.
             if response_id is not None:
                 session.last_completed_response_id = response_id
+                completed_response = payload.get("response") if payload is not None else None
+                session.output_prefix = terminal_request_state.completed_outputs.finish(
+                    response_id, completed_response.get("output") if isinstance(completed_response, dict) else None
+                )
                 # This response was completed on the session's current account, so
                 # that account owns the anchor. Record it so the anchor is only
                 # replayed on the same account (never after a cross-account failover).
@@ -4149,6 +4153,8 @@ class _HTTPBridgeUpstreamEventsMixin:
                 # (interrupted turn) can receive synthetic interrupted
                 # outputs instead of an upstream missing-tool-output 400.
                 session.last_pending_tool_calls = dict(terminal_request_state.pending_tool_call_types)
+            else:
+                session.output_prefix = None
             # Prefix trimming is only meaningful for list-shaped inputs, so
             # keep the input-count / fingerprint update scoped to that path.
             if terminal_request_state.input_item_count > 0:

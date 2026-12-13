@@ -124,3 +124,7 @@ queue latency metrics should be compared alongside reuse when measuring benefits
 ## Tool discovery during recovery
 
 When a full conversation qualifies for safe recovery, the proxy keeps completed client tool searches and their returned function or custom tool definitions together. A missing result, an out-of-order call, a hosted tool or a private account reference blocks transfer. This preserves the tools a client discovered earlier in a long session. The [Responses contract](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/spec.md) describes the ownership and history checks.
+
+## Repeated outputs in a full conversation
+
+When Codex resends an entire conversation, the proxy may supply a `previous_response_id` for a verified prefix. On a live connection it can then omit exact copies of the completed assistant messages and tool calls immediately following that prefix. The next user message and tool results still go upstream. A changed argument, item ID or message stays in the request. Messages with file citations stay attached to the original account and remain in the input. The full history remains available for safe recovery if the connection fails.

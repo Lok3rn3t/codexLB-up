@@ -44,6 +44,7 @@ from app.modules.api_keys.service import (
 )
 from app.modules.proxy.affinity import _AffinityPolicy
 from app.modules.proxy.affinity_observation import AffinityObservation
+from app.modules.proxy.completed_outputs import CompletedOutputs, OutputPrefix
 from app.modules.proxy.helpers import _normalize_error_code, _parse_openai_error
 from app.modules.proxy.load_balancer import (
     AccountLease,
@@ -1274,6 +1275,7 @@ class _WebSocketRequestState:
     suppressed_duplicate_tool_call: bool = False
     pending_function_call_ids: list[str] = field(default_factory=list)
     pending_tool_call_types: dict[str, str] = field(default_factory=dict)
+    completed_outputs: CompletedOutputs = field(default_factory=CompletedOutputs)
     added_tool_call_types: dict[str, str] = field(default_factory=dict)
     tool_call_manifest_invalid: bool = False
     seen_tool_call_keys: dict[ToolCallDedupeKey, None] = field(default_factory=dict)
@@ -1420,6 +1422,7 @@ class _HTTPBridgeSession:
     # ``last_completed_response_id`` at every setter.
     last_completed_response_account_id: str | None = None
     last_completed_input_prefix_fingerprint: str | None = None
+    output_prefix: OutputPrefix | None = None
     last_pending_tool_calls: dict[str, str] = field(default_factory=dict)
     durable_session_id: str | None = None
     durable_owner_epoch: int | None = None
@@ -1462,6 +1465,15 @@ class _HTTPBridgeSession:
     # counter a pre-response bridge timeout cannot tell "upstream said nothing"
     # apart from "upstream spoke and our matching lost the frame".
     unmatched_upstream_liveness_count: int = 0
+
+    def clear_completed_anchor(self) -> None:
+        """Forget the response, its owner and all input and output evidence together."""
+        self.last_completed_response_id = None
+        self.output_prefix = None
+        self.last_completed_response_account_id = None
+        self.last_completed_input_count = 0
+        self.last_completed_input_prefix_fingerprint = None
+        self.last_pending_tool_calls.clear()
 
     def replace_connection(
         self,
@@ -1599,6 +1611,7 @@ class _WebSocketContinuityState:
     last_completed_input_count: int = 0
     last_completed_response_id: str | None = None
     last_completed_input_prefix_fingerprint: str | None = None
+    output_prefix: OutputPrefix | None = None
     # The stored count/fingerprint describe the completed response's full
     # context only when its request input covered it (see
     # ``_WebSocketRequestState.input_covers_anchor_context``).

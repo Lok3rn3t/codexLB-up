@@ -313,7 +313,8 @@ def test_reconnect_uses_portable_client_history_without_old_socket_anchor(app_in
     if resend == "same_socket":
         sent = json.loads(first.sent_text[1])
         assert sent["previous_response_id"] == _PARENT
-        assert sent["input"] == [answer, _DELTA]
+        # The live anchor already holds this exact assistant message.
+        assert sent["input"] == [_DELTA]
     else:
         sent = json.loads(replacement.sent_text[0])
         if resend in {"complete", "empty_metadata", "parallel_results"}:
