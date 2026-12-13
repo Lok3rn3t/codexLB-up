@@ -202,6 +202,28 @@ export const AccountActionResponseSchema = z.object({
   status: z.string(),
 });
 
+export const AccountDiagnosticRequestSchema = z.strictObject({
+  model: z.string().min(1).max(128),
+  serviceTier: z.enum(["priority", "ultrafast"]).optional(),
+  confirmUsage: z.literal(true),
+});
+export type AccountDiagnosticRequest = z.infer<typeof AccountDiagnosticRequestSchema>;
+
+export const AccountDiagnosticResponseSchema = z.object({
+  outcome: z.enum([
+    "completed", "failed", "incomplete", "timeout", "stream_limit",
+    "http_error", "transport_error", "route_error",
+  ]),
+  model: z.string(),
+  requestedServiceTier: z.enum(["priority", "ultrafast"]).nullable(),
+  actualServiceTier: z.enum(["default", "priority", "ultrafast", "auto", "scale", "flex"]).nullable(),
+  httpStatus: z.number().int().nullable(),
+  elapsedMs: z.number().int().nonnegative(),
+  firstEventMs: z.number().int().nonnegative().nullable(),
+  responseCreatedMs: z.number().int().nonnegative().nullable(),
+});
+export type AccountDiagnosticResponse = z.infer<typeof AccountDiagnosticResponseSchema>;
+
 export const AccountProbeRequestSchema = z.object({
   model: z.string().min(1).optional(),
 });

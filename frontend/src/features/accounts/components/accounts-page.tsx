@@ -228,6 +228,7 @@ export function AccountsPage() {
               });
             }}
             showResetCreditExpiryBadge={showResetCreditExpiryBadge}
+            speedPolicy={settingsQuery.data}
             onLimitWarmupChange={(accountId, enabled) =>
               void limitWarmupMutation.mutateAsync({ accountId, enabled })
             }

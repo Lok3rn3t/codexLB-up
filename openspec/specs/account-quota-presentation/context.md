@@ -36,3 +36,9 @@ An unknown refresh does not become zero or a current stale percentage. Existing
 row continuity is retained, with the old value used only as an animation starting
 point when a new observation arrives. Upstream observation freshness remains
 separate from the dashboard polling time.
+
+## Confirm a response test
+
+The **Test response** action is separate from **Force probe**. A confirmed test consumes subscription quota and can affect the next ordinary usage refresh. Selecting a model and speed does not spend quota. The model is selected explicitly so a catalog update cannot silently switch the test to a more expensive model.
+
+For example, a completed test can show **Requested** Fast (priority) and **Reported** default. This means the provider completed the response at a different reported speed. If it omitted speed information the result stays unconfirmed. A 200 status alone cannot establish completion. Compare elapsed time with the first upstream event and response creation time before retrying.

@@ -1,0 +1,3 @@
+- [x] 1. Implement the dialog, the typed request and response contract and the permission and active-account gates.
+- [x] 2. Test confirmation, pending and error handling, catalog filtering, tier labels and result isolation. Check desktop and narrow layouts with synthetic data.
+- [x] 3. Document the operator workflow and validate the dashboard and OpenSpec.
