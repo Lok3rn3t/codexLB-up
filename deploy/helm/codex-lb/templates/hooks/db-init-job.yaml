@@ -32,7 +32,7 @@ spec:
       {{- end }}
       containers:
         - name: db-init
-          image: {{ printf "%s/bitnami/postgresql:16" (.Values.global.imageRegistry | default "docker.io") }}
+          image: {{ include "codex-lb.postgresClientImage" . }}
           imagePullPolicy: IfNotPresent
           {{- with .Values.containerSecurityContext }}
           securityContext:
@@ -41,7 +41,7 @@ spec:
           command: ["sh", "-ec"]
           args:
             - |
-              PGPASSWORD="$ADMIN_PASSWORD" psql \
+              PGPASSWORD="$ADMIN_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
                 -h "$DB_HOST" -p "$DB_PORT" -U "$ADMIN_USER" -d postgres <<'SQL'
               {{- range .Values.dbInit.databases }}
               {{- $dbTag := printf "db_%s" ((printf "%s" .name) | sha256sum | trunc 12) }}

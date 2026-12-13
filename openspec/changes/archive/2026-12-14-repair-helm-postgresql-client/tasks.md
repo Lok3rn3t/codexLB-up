@@ -1,0 +1,3 @@
+- [x] 1. Check both platform manifests and reproduce the missing image in an external installation rendering.
+- [x] 2. Share the official client image between the hooks and check the external setup script on a disposable PostgreSQL database.
+- [x] 3. Test default and mirror renderings, disabled initialization, bundled upgrades and SQL failure handling. Update operator guidance.

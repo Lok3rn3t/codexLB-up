@@ -463,3 +463,9 @@ removed setting(s) ignored: CODEX_LB_LOG_UPSTREAM_REQUEST_PAYLOAD — values are
 and the equivalent incident-debugging behavior is re-enabled interactively
 with `CODEX_LB_TRACE=upstream_payload`. Startup never fails because of a
 removed setting, and the fixed built-in value is used.
+
+## PostgreSQL client image for Helm hooks
+
+The optional external initialization Job used a Docker Hub image tag that returned HTTP 404. Both helper Jobs use the same official PostgreSQL 16 Alpine client. They run specific client commands and do not start a database server. For example, a mirror at `registry.example` needs `registry.example/library/postgres:16-alpine` for both the external setup and the bundled readiness check.
+
+A shell configured to stop on nonzero exit still needs `psql` to return a failure on a rejected SQL statement. The client ignores local startup files and stops on the first SQL error. Setup is idempotent for existing roles and databases. Review partially completed setup before retrying. The [chart guide](../../../deploy/helm/codex-lb/README.md#schema-and-migration-behavior) describes the hook phases.
