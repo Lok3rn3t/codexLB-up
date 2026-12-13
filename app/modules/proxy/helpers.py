@@ -7,6 +7,7 @@ from typing import Iterable, cast
 from pydantic import ValidationError
 
 from app.core import usage as usage_core
+from app.core.balancer.logic import effective_forced_refresh_permanent_code
 from app.core.balancer.types import ClassifiedFailure, FailureClass, FailurePhase, UpstreamError
 from app.core.errors import OpenAIErrorDetail, OpenAIErrorParam, is_upstream_usage_limit_message
 from app.core.openai.chat_responses import _coerce_number
@@ -379,6 +380,13 @@ def _normalize_error_code(code: str | None, error_type: str | None) -> str:
     if not value:
         return "upstream_error"
     return value.lower()
+
+
+def _forced_refresh_failure_code(refresh_code: str, rejected_payload: Mapping[str, object]) -> str:
+    error = _parse_openai_error(rejected_payload)
+    return effective_forced_refresh_permanent_code(
+        refresh_code, upstream_error_code=_normalize_error_code(error.code, error.type) if error else None
+    )
 
 
 def _parse_openai_error(payload: Mapping[str, object]) -> OpenAIError | None:

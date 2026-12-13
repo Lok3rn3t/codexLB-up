@@ -21,11 +21,10 @@ PERMANENT_FAILURE_CODES = {
     "refresh_token_invalidated": "Refresh token was revoked - re-login required",
     "invalid_grant": "Refresh token grant invalid - re-login required",
     "token_invalidated": "Authentication token invalidated - re-login required",
-    # ``token_expired`` from the OAuth refresh endpoint means the refresh
-    # request itself failed because the refresh token (or the session it
-    # belonged to) is no longer usable -- access-token-only expiry would have
-    # returned a fresh token pair instead. Treat it as a permanent refresh
-    # failure while ordinary requests may continue with the stored access token.
+    "token_revoked": "Authentication token revoked - re-login required",
+    # ``token_expired`` (from OAuth refresh or an upstream resource 401) means
+    # the authentication token/session is no longer usable and must stop
+    # routing immediately, even if the stored JWT ``exp`` is still in the future.
     "token_expired": "Authentication token expired - re-login required",
     "app_session_terminated": "ChatGPT session ended - re-login required",
     "account_session_expired": "ChatGPT session ended - re-login required",
@@ -47,6 +46,7 @@ REAUTH_REQUIRED_FAILURE_CODES = frozenset(
         "refresh_token_invalidated",
         "invalid_grant",
         "token_invalidated",
+        "token_revoked",
         "token_expired",
         "app_session_terminated",
         "account_session_expired",
@@ -54,6 +54,45 @@ REAUTH_REQUIRED_FAILURE_CODES = frozenset(
         "invalid_refresh_token",
     }
 )
+
+ROUTING_BLOCKED_REAUTH_REASONS = frozenset(
+    PERMANENT_FAILURE_CODES[code]
+    for code in (
+        "token_invalidated",
+        "token_revoked",
+        "token_expired",
+        "account_auth_invalidated",
+    )
+)
+
+
+def reauth_reason_blocks_routing(deactivation_reason: str | None) -> bool:
+    """Return whether a re-auth reason proves the stored access token is unusable."""
+    return deactivation_reason in ROUTING_BLOCKED_REAUTH_REASONS
+
+
+def permanent_failure_code_blocks_routing(error_code: str | None) -> bool:
+    """Return whether a permanent failure code proves the stored access token is unusable."""
+    if error_code is None:
+        return False
+    return reauth_reason_blocks_routing(PERMANENT_FAILURE_CODES.get(error_code))
+
+
+def effective_forced_refresh_permanent_code(
+    refresh_error_code: str,
+    *,
+    upstream_error_code: str | None = None,
+) -> str:
+    """Preserve an upstream access-token rejection when forced refresh fails permanently."""
+    if (
+        refresh_error_code in REAUTH_REQUIRED_FAILURE_CODES
+        and not permanent_failure_code_blocks_routing(refresh_error_code)
+        and permanent_failure_code_blocks_routing(upstream_error_code)
+    ):
+        assert upstream_error_code is not None
+        return upstream_error_code
+    return refresh_error_code
+
 
 SECONDS_PER_DAY = 60 * 60 * 24
 SECONDS_PER_HOUR = 60 * 60
@@ -153,6 +192,10 @@ class AccountState:
     # neutral. The balancer derives it from the account's recent upstream
     # error rate. Deterministic strategies ignore it.
     selection_weight_multiplier: float = 1.0
+
+    @property
+    def blocks_routing(self) -> bool:
+        return self.status == AccountStatus.DEACTIVATED or reauth_reason_blocks_routing(self.deactivation_reason)
 
 
 @dataclass
@@ -457,11 +500,10 @@ def _fallback_secondary_capacity_credits(plan_type: str | None) -> float:
 
 
 def _known_expired_reauth(state: AccountState, current: float) -> bool:
-    """Return whether a warning-state account has crossed known token expiry."""
-    return (
-        state.status == AccountStatus.REAUTH_REQUIRED
-        and state.access_token_expires_at is not None
-        and state.access_token_expires_at <= current
+    """Return whether a warning-state account is known to be unroutable."""
+    return state.status == AccountStatus.REAUTH_REQUIRED and (
+        reauth_reason_blocks_routing(state.deactivation_reason)
+        or (state.access_token_expires_at is not None and state.access_token_expires_at <= current)
     )
 
 
@@ -576,9 +618,7 @@ def select_account(
             or bypass_quota_exceeded
             or (bypass_account_ids is not None and state.account_id in bypass_account_ids)
         )
-        if state.status == AccountStatus.DEACTIVATED:
-            continue
-        if state.status == AccountStatus.PAUSED:
+        if state.blocks_routing or state.status == AccountStatus.PAUSED:
             continue
         if _known_expired_reauth(state, current):
             continue
@@ -629,7 +669,8 @@ def select_account(
         in_error_backoff_ids = {state.account_id for state in in_error_backoff}
         hard_blocked_exists = any(
             (
-                state.status
+                state.blocks_routing
+                or state.status
                 in (
                     AccountStatus.PAUSED,
                     AccountStatus.DEACTIVATED,

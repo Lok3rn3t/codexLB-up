@@ -846,29 +846,27 @@ an owner, or fall back to an ordinary account.
 
 The system MUST classify an upstream OAuth `invalid_refresh_token` refresh
 failure as permanent, persist the affected account as re-authentication required
-through the guarded refresh-account status path, and exclude that account from
-normal account selection until an operator reauthenticates or imports fresh
-credentials.
+through the guarded refresh-account status path, and stop further proactive
+refresh until an operator reauthenticates or imports fresh credentials.
 
-#### Scenario: OAuth invalid-refresh-token response removes the account from routing
+#### Scenario: OAuth invalid-refresh-token response stops proactive refresh
 
 - **GIVEN** an active account attempts a token refresh
 - **WHEN** upstream OAuth returns `invalid_refresh_token`
 - **THEN** the refresh path persists the account status as `reauth_required`
-- **AND** the account is not selected for subsequent routed requests until fresh
-  credentials are supplied
+- **AND** ordinary requests remain eligible while the stored access token is usable
 
-### Requirement: Re-authentication-required accounts remain request-routable
+### Requirement: Re-authentication-required accounts require usable access
 
-The system MUST distinguish request routability from refresh-token eligibility. `active` accounts MUST be request-routable. A `reauth_required` account MUST remain request-routable only while its stored access token is not known to be expired; paused and deactivated accounts MUST remain excluded.
+The system MUST distinguish request routability from refresh-token eligibility. `active` accounts MUST be request-routable. A `reauth_required` account MUST remain request-routable only while its stored access token has neither expired nor been explicitly rejected. Paused and deactivated accounts MUST remain excluded.
 
 This status baseline is canonical for proxy selection, owner-bound affinity, warmup, automations, API-key account pools and scopes, probes, access-token-authenticated usage and reset-credit operations, and dashboard projections of routable capacity. Capability-specific references to active, eligible, or hard-unavailable accounts MUST apply this baseline unless a stricter credential-expiry, security, ownership, model, quota, cooldown, or operator-policy gate is explicitly required.
 
-Selecting a routable `reauth_required` account MUST use its stored access token without proactive refresh-token exchange. Its sticky, bridge, file, response, and realtime ownership MUST remain bound while that token is unexpired. Once a known access-token expiry is reached, new proxy selection and live bridge reuse MUST stop before upstream I/O. Movable soft affinity MAY fail over, while hard account-owned continuity MUST remain fail-closed rather than crossing accounts.
+Selecting a routable `reauth_required` account MUST use its stored access token without proactive refresh-token exchange. Its sticky, bridge, file, response, and realtime ownership MUST remain bound while that token remains usable. Once access is explicitly rejected or a known access-token expiry is reached, new proxy selection and live bridge reuse MUST stop before upstream I/O. Movable soft affinity MAY fail over, while hard account-owned continuity MUST remain fail-closed rather than crossing accounts.
 
-A permanent forced-refresh failure while serving a movable request MUST release the account's lease and exclude it from that request's remaining attempts. The failure MUST NOT create a process-wide routing block before the stored access token's known expiry.
+A permanent forced-refresh failure while serving a movable request MUST release the account's lease and exclude it from that request's remaining attempts. An explicit access rejection MUST take precedence over a refresh-only warning. Without evidence of access rejection or expiry, the refresh failure alone MUST NOT block subsequent ordinary requests.
 
-#### Scenario: Token-invalidated account remains in the pool
+#### Scenario: Refresh-only warning remains in the pool
 
 - **GIVEN** account A is `reauth_required` with a usable stored access token
 - **WHEN** an ordinary proxy or supporting access-token operation selects an account
@@ -878,7 +876,7 @@ A permanent forced-refresh failure while serving a movable request MUST release 
 #### Scenario: Warning state preserves ownership
 
 - **GIVEN** account A owns sticky or hard continuity
-- **WHEN** account A becomes `reauth_required` with an unexpired stored access token
+- **WHEN** account A becomes `reauth_required` with a usable stored access token
 - **THEN** the ownership remains bound to account A
 - **AND** the transition alone does not delete or rebind continuity
 
@@ -903,11 +901,11 @@ A permanent forced-refresh failure while serving a movable request MUST release 
 - **AND** forced refresh fails permanently after upstream rejects A's access token
 - **WHEN** the request retries selection
 - **THEN** account A is excluded from that request's remaining attempts
-- **AND** account A may still be considered by a later independent request
+- **AND** any explicit rejection prevents reuse of the same credentials on subsequent requests
 
 #### Scenario: Request-routable account can be selected for scoped routing
 
-- **GIVEN** account A is `reauth_required`
+- **GIVEN** account A is `reauth_required` with usable access
 - **WHEN** an operator opens a scoped account-routing picker
 - **THEN** account A is offered as selectable
 
@@ -1278,3 +1276,18 @@ The selector MUST treat the configured lease weight as percentage points per sta
 #### Scenario: Earlier reset in the same day
 - **WHEN** reset drain compares eligible accounts resetting in one and twenty hours
 - **THEN** it prefers the account resetting in one hour
+
+### Requirement: A live connection respects withdrawn account access
+
+The proxy MUST reject new work for a paused or deactivated owner and for a stored access token explicitly rejected as invalidated, revoked or expired. It MUST check availability before dispatch on an existing WebSocket. A refresh-only warning MUST keep an otherwise usable token eligible until its known expiry.
+
+#### Scenario: An operator pauses the account after the first turn
+- **GIVEN** an open direct WebSocket whose owner was paused
+- **WHEN** another creation reaches the final send boundary
+- **THEN** the owner receives no new frame and the proxy releases unsent reservations
+- **AND** existing work can finish and a hard continuation cannot cross accounts
+
+#### Scenario: Server rejection takes precedence over a future JWT expiry
+- **GIVEN** an explicitly rejected access token with an expiry one hour away
+- **WHEN** a new request selects an account or reuses a bridge
+- **THEN** that account is unavailable until its access is restored

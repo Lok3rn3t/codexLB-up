@@ -13,6 +13,7 @@ import aiohttp
 
 from app.core import shutdown as shutdown_state
 from app.core.auth.refresh import RefreshError
+from app.core.balancer.logic import effective_forced_refresh_permanent_code
 from app.core.clients.files import create_file as core_create_file  # noqa: F401
 from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
 from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
@@ -102,12 +103,12 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_reconnect_turn_state,
     _http_bridge_request_budget_seconds,
     _http_bridge_request_needs_unanchored_handoff,
+    _http_bridge_retiring_on_detach,
     _http_bridge_session_account_active,
     _http_bridge_session_allows_api_key,
     _http_bridge_session_generation_count,
     _http_bridge_session_has_admission_waiter,
     _http_bridge_session_matches_preferred_account,
-    _http_bridge_session_retiring_with_visible_requests,
     _http_bridge_session_reusable_for_lookup,
     _http_bridge_session_reusable_for_request,
     _http_bridge_should_wait_for_registration,
@@ -206,6 +207,7 @@ from app.modules.proxy._service.warmup import (
 from app.modules.proxy._service.warmup import (
     _WarmupUsageSnapshot as _WarmupUsageSnapshot,
 )
+from app.modules.proxy.account_cache import get_routing_availability_cache
 from app.modules.proxy.account_eligibility import ROUTABLE_STATUSES
 from app.modules.proxy.account_eligibility import account_access_token_expires_at as _token_expiry
 from app.modules.proxy.affinity import (
@@ -220,6 +222,7 @@ from app.modules.proxy.continuity import (
     without_http_bridge_session_affinity_headers,
 )
 from app.modules.proxy.durable_bridge_coordinator import DurableBridgeLookup
+from app.modules.proxy.helpers import _forced_refresh_failure_code
 from app.modules.proxy.load_balancer import CONTINUITY_OWNER_UNAVAILABLE, AccountLease
 from app.modules.proxy.selection_errors import USAGE_LIMIT_REACHED, selection_failure_response
 
@@ -775,7 +778,7 @@ class _HTTPBridgeMixin(
                     or (not existing.closed and existing.account.status in ROUTABLE_STATUSES)
                 ):
                     old_account_id = existing.account.id
-                    retiring_with_visible_requests = _http_bridge_session_retiring_with_visible_requests(existing)
+                    retiring_with_visible_requests = _http_bridge_retiring_on_detach(existing)
                     detached = self._detach_http_bridge_session_locked(
                         key,
                         expected_session=existing,
@@ -1469,7 +1472,7 @@ class _HTTPBridgeMixin(
                     not session.closed and session.account.status in ROUTABLE_STATUSES
                 ):
                     old_account_id = session.account.id
-                    retiring_with_visible_requests = _http_bridge_session_retiring_with_visible_requests(session)
+                    retiring_with_visible_requests = _http_bridge_retiring_on_detach(session)
                     async with self._http_bridge_lock:
                         detached = self._detach_http_bridge_session_locked(
                             key,
@@ -1624,9 +1627,7 @@ class _HTTPBridgeMixin(
         now = clock_for(self).monotonic()
         stale_keys: list[_HTTPBridgeSessionKey] = []
         for key, session in self._http_bridge_sessions.items():
-            if _http_bridge_session_has_admission_waiter(session):
-                continue
-            if session.handoff_in_progress:
+            if _http_bridge_session_has_admission_waiter(session) or session.handoff_in_progress:
                 continue
             if session.closed:
                 stale_keys.append(key)
@@ -1634,11 +1635,7 @@ class _HTTPBridgeMixin(
             if getattr(session, "unanchored_reservation_id", None) is not None:
                 continue
             pending_count = self._http_bridge_pending_count_nowait(session, context="idle_prune")
-            if pending_count is None:
-                continue
-            if pending_count:
-                continue
-            if now - session.last_used_at < session.idle_ttl_seconds:
+            if pending_count != 0 or now - session.last_used_at < session.idle_ttl_seconds:
                 continue
             stale_keys.append(key)
         sessions_to_close: list[_HTTPBridgeSession] = []
@@ -1859,7 +1856,8 @@ class _HTTPBridgeMixin(
                     continue
                 except RefreshError as refresh_exc:
                     if refresh_exc.is_permanent:
-                        await self._load_balancer.mark_permanent_failure(account, refresh_exc.code)
+                        code = _forced_refresh_failure_code(refresh_exc.code, exc.payload)
+                        await self._load_balancer.mark_permanent_failure(account, code)
                     if require_preferred_account and selected_is_preferred:
                         await self._load_balancer.release_account_lease(selected_account_lease)
                         selected_account_lease = None
@@ -2001,24 +1999,23 @@ class _HTTPBridgeMixin(
         setattr(handoff_future, "_http_bridge_handoff", True)
         session.handoff_future = handoff_future
         session.closed = True
-        if old_reader is not None:
-            if old_reader is not asyncio.current_task():
-                try:
-                    cancelled = await self._cancel_http_bridge_previous_reader(old_reader)
-                except BaseException:
-                    session.closed = True
-                    _complete_http_bridge_handoff(session, self._http_bridge_inflight_sessions)
-                    raise
-                if not cancelled:
-                    session.closed = True
-                    _complete_http_bridge_handoff(session, self._http_bridge_inflight_sessions)
-                    raise ProxyResponseError(
-                        502,
-                        openai_error(
-                            "upstream_unavailable",
-                            "HTTP responses session bridge reader did not shut down cleanly",
-                        ),
-                    )
+        if old_reader is not None and old_reader is not asyncio.current_task():
+            try:
+                cancelled = await self._cancel_http_bridge_previous_reader(old_reader)
+            except BaseException:
+                session.closed = True
+                _complete_http_bridge_handoff(session, self._http_bridge_inflight_sessions)
+                raise
+            if not cancelled:
+                session.closed = True
+                _complete_http_bridge_handoff(session, self._http_bridge_inflight_sessions)
+                raise ProxyResponseError(
+                    502,
+                    openai_error(
+                        "upstream_unavailable",
+                        "HTTP responses session bridge reader did not shut down cleanly",
+                    ),
+                )
         deadline = _websocket_connect_deadline(
             request_state,
             _http_bridge_request_budget_seconds(_service_get_settings()),
@@ -2115,6 +2112,7 @@ class _HTTPBridgeMixin(
 
         async def open_replacement_upstream(selected_account: Any, selected_headers: dict[str, str]) -> Any:
             try:
+                await get_routing_availability_cache().observe_missing_status(selected_account.id)
                 return await self._open_upstream_websocket_with_budget(
                     selected_account,
                     selected_headers,
@@ -2309,12 +2307,15 @@ class _HTTPBridgeMixin(
                     continue
                 except RefreshError as refresh_exc:
                     if refresh_exc.is_permanent:
-                        await self._load_balancer.mark_permanent_failure(account, refresh_exc.code)
+                        code = _forced_refresh_failure_code(refresh_exc.code, exc.payload)
+                        await self._load_balancer.mark_permanent_failure(account, code)
                     await abandon_selected_account_retry(account)
                     continue
             except RefreshError as exc:
                 if exc.is_permanent:
-                    await self._load_balancer.mark_permanent_failure(account, exc.code)
+                    rejection = request_state.auth_rejections_by_account.get(account.id) if force_refresh else None
+                    code = effective_forced_refresh_permanent_code(exc.code, upstream_error_code=rejection)
+                    await self._load_balancer.mark_permanent_failure(account, code)
                 if selected_is_preferred and self._remaining_budget_seconds(deadline) > 0:
                     if retry_same_account_once and not exc.is_permanent:
                         retry_same_account_once = False

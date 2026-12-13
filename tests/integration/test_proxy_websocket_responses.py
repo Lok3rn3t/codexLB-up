@@ -58,6 +58,14 @@ _CODEX_CLIENT_CONFIG = Path(__file__).resolve().parents[2] / "docs/examples/code
 _CODEX_DAYBREAK_PROFILE = Path(__file__).resolve().parents[2] / "docs/examples/codex/daybreak-blue.config.toml"
 
 
+@pytest.fixture(autouse=True)
+def _mock_selected_accounts_are_available(monkeypatch):
+    # These transport tests select invented accounts without persisting them.
+    # Real pause/deletion visibility is exercised with the database and routing
+    # cache in test_websocket_paused_account.py and test_cache_invalidation_bus.py.
+    monkeypatch.setattr(websocket_mixin_module, "is_account_routing_unavailable", lambda _account_id: False)
+
+
 @pytest.mark.asyncio
 async def test_real_websockets_keepalive_expiry_preserves_liveness_classification() -> None:
     async def accept_without_answering_frames(
@@ -1309,9 +1317,15 @@ def test_backend_responses_websocket_fails_over_confirmed_proxy_connect_before_d
     handle_connect_error.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("error_code", "expected_reason"),
+    [("invalid_api_key", "account_session_expired"), ("token_expired", "token_expired")],
+)
 def test_backend_responses_websocket_session_ended_auth_failure_fails_over_before_visible_output(
     app_instance,
     monkeypatch,
+    error_code,
+    expected_reason,
 ):
     first_upstream = _SequencedUpstreamWebSocket(
         [],
@@ -1325,7 +1339,7 @@ def test_backend_responses_websocket_session_ended_auth_failure_fails_over_befor
                             "status": 401,
                             "error": {
                                 "type": "authentication_error",
-                                "code": "invalid_api_key",
+                                "code": error_code,
                                 "message": "Your session has ended. Please log in again.",
                             },
                         },
@@ -1443,7 +1457,7 @@ def test_backend_responses_websocket_session_ended_auth_failure_fails_over_befor
     assert completed["type"] == "response.completed"
     assert completed["response"]["id"] == "resp_ws_session_recovered"
     assert connect_accounts == ["acct_ws_expired", "acct_ws_recovered"]
-    assert permanent_failures == [("acct_ws_expired", "account_session_expired")]
+    assert permanent_failures == [("acct_ws_expired", expected_reason)]
 
 
 def test_backend_responses_websocket_id_bearing_auth_failure_is_forwarded_without_replay(
@@ -4537,30 +4551,31 @@ def test_backend_responses_websocket_echoes_existing_turn_state_header(app_insta
 
 def test_v1_responses_websocket_reuses_upstream_for_sequential_requests(app_instance, monkeypatch):
     first_upstream = _SequencedUpstreamWebSocket(
-        [
-            _FakeUpstreamMessage(
-                "text",
-                text=json.dumps(
-                    {"type": "response.created", "response": {"id": "resp_ws_first", "status": "in_progress"}},
-                    separators=(",", ":"),
-                ),
-            ),
-            _FakeUpstreamMessage(
-                "text",
-                text=json.dumps(
-                    {
-                        "type": "response.completed",
-                        "response": {
-                            "id": "resp_ws_first",
-                            "status": "completed",
-                            "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
-                        },
-                    },
-                    separators=(",", ":"),
-                ),
-            ),
-        ],
+        [],
         deferred_message_batches=[
+            [
+                _FakeUpstreamMessage(
+                    "text",
+                    text=json.dumps(
+                        {"type": "response.created", "response": {"id": "resp_ws_first", "status": "in_progress"}},
+                        separators=(",", ":"),
+                    ),
+                ),
+                _FakeUpstreamMessage(
+                    "text",
+                    text=json.dumps(
+                        {
+                            "type": "response.completed",
+                            "response": {
+                                "id": "resp_ws_first",
+                                "status": "completed",
+                                "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+                            },
+                        },
+                        separators=(",", ":"),
+                    ),
+                ),
+            ],
             [
                 _FakeUpstreamMessage(
                     "text",
@@ -4583,7 +4598,7 @@ def test_v1_responses_websocket_reuses_upstream_for_sequential_requests(app_inst
                         separators=(",", ":"),
                     ),
                 ),
-            ]
+            ],
         ],
     )
     connect_calls: list[dict[str, object]] = []

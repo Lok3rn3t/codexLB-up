@@ -881,7 +881,6 @@ _WEBSOCKET_TRANSPARENT_REPLAY_ERROR_CODES = frozenset(
         "server_is_overloaded",
     }
 )
-_WEBSOCKET_AUTH_FAILURE_CODES = frozenset({"invalid_api_key", "invalid_authentication", "token_invalidated"})
 _WEBSOCKET_REAUTH_REQUIRED_MESSAGE_MARKERS = (
     "session has ended",
     "session expired",

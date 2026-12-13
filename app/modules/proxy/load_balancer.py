@@ -151,7 +151,11 @@ from app.modules.proxy._load_balancer.unbound_selection import (
     UnboundSelectionRequest,
     run_unbound_selection_path,
 )
-from app.modules.proxy.account_cache import get_account_selection_cache, mark_account_routing_unavailable
+from app.modules.proxy.account_cache import (
+    get_account_selection_cache,
+    get_routing_availability_cache,
+    mark_account_routing_unavailable,
+)
 from app.modules.proxy.account_eligibility import (
     account_access_token_expires_at,
     all_accounts_require_reauthentication,
@@ -633,6 +637,12 @@ class LoadBalancer:
                 additional_limit_name=additional_limit_name,
                 account_ids=scoped_account_ids,
             )
+            availability = get_routing_availability_cache()
+            excluded_ids.update(
+                account.id
+                for account in selection_inputs.accounts
+                if account.status == AccountStatus.ACTIVE and availability.locally_blocked(account.id)
+            )
             if require_security_work_authorized:
                 # Ownership scope and routing availability are separate. Even
                 # an already-empty routing pool must have its owner candidates
@@ -708,26 +718,11 @@ class LoadBalancer:
                         error_message="No accounts marked as authorized for security work",
                         error_code="no_security_work_authorized_accounts",
                     )
-                selection_inputs = _SelectionInputs(
+                selection_inputs = replace(
+                    selection_inputs,
                     accounts=filtered_accounts,
-                    latest_primary=selection_inputs.latest_primary,
-                    latest_secondary=selection_inputs.latest_secondary,
-                    latest_monthly=selection_inputs.latest_monthly,
                     continuity_owner_candidates=selection_inputs.effective_continuity_owner_candidates,
-                    sticky_mutation_authority_account_ids=(
-                        selection_inputs.effective_sticky_mutation_authority_account_ids
-                    ),
-                    quota_planner_settings=selection_inputs.quota_planner_settings,
-                    runtime_accounts=selection_inputs.runtime_accounts,
-                    error_message=selection_inputs.error_message,
-                    error_code=selection_inputs.error_code,
-                    ignore_standard_quota_account_ids=selection_inputs.ignore_standard_quota_account_ids,
-                    ignore_standard_quota_status=selection_inputs.ignore_standard_quota_status,
-                    persist_standard_quota_status=selection_inputs.persist_standard_quota_status,
-                    routing_policy_override=selection_inputs.routing_policy_override,
-                    quota_admitted_catalog_omission_account_ids=(
-                        selection_inputs.quota_admitted_catalog_omission_account_ids
-                    ),
+                    sticky_mutation_authority_account_ids=selection_inputs.effective_sticky_mutation_authority_account_ids,
                 )
             if required_continuity_owner:
                 assert required_account_id is not None
@@ -1733,15 +1728,8 @@ class LoadBalancer:
             self._selection_inputs_cache.invalidate()
 
     async def mark_permanent_failure(self, account: Account, error_code: str) -> bool:
-        """Downgrade *account* to its permanent-failure status.
-
-        Returns whether the permanent downgrade applied (or was already in
-        effect). When the guarded status write MISSES because a peer replica
-        concurrently re-authed/imported and rotated ``refresh_token_encrypted``
-        (the DB row was repaired and left ACTIVE), the account keeps its
-        repaired state. A landed DEACTIVATED downgrade is excluded from local
-        routing; REAUTH_REQUIRED remains request-routable with its stored access
-        token while still blocking future refresh-token exchange.
+        """Apply a permanent failure without overwriting a concurrent re-auth.
+        Deactivated and revoked-access accounts stop routing. Other re-auth cases keep using their stored access.
         """
         lock = await self._get_account_lock(account.id)
         async with lock:
@@ -1771,7 +1759,7 @@ class LoadBalancer:
                     state,
                     expected_refresh_token_encrypted=account.refresh_token_encrypted,
                 )
-            if downgraded and state.status == AccountStatus.DEACTIVATED:
+            if downgraded and state.blocks_routing:
                 mark_account_routing_unavailable(account.id)
             self._selection_inputs_cache.invalidate()
             return downgraded
@@ -2021,7 +2009,7 @@ class LoadBalancer:
     ) -> set[str]:
         stale_account_ids: set[str] = set()
         for state in states:
-            if state.ignore_standard_quota:
+            if state.ignore_standard_quota or state.blocks_routing:
                 continue
             account = account_map.get(state.account_id)
             if account is not None:

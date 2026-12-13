@@ -26,7 +26,11 @@ from app.core.auth.refresh import (
     refresh_access_token,
     should_refresh,
 )
-from app.core.balancer import PERMANENT_FAILURE_CODES, account_status_for_permanent_failure
+from app.core.balancer import (
+    PERMANENT_FAILURE_CODES,
+    account_status_for_permanent_failure,
+    reauth_reason_blocks_routing,
+)
 from app.core.crypto import TokenEncryptor
 from app.core.plan_types import coerce_account_plan_type
 from app.core.upstream_proxy import UpstreamProxyRouteError, resolve_upstream_route
@@ -36,6 +40,7 @@ from app.db.models import Account, AccountProxyBinding, AccountStatus
 from app.db.session import get_background_session
 from app.modules.accounts.refresh_claims import RefreshClaimCoordinatorPort, get_refresh_claim_coordinator
 from app.modules.proxy.account_cache import get_account_selection_cache, mark_account_routing_unavailable
+from app.modules.proxy.account_eligibility import account_access_token_expires_at, reauth_account_is_routing_blocked
 from app.modules.proxy.work_admission import ADMISSION_WAIT_TIMEOUT_SECONDS
 
 
@@ -311,6 +316,10 @@ class AuthManager:
                 _refresh_singleflight_key(self._encryptor, account),
                 lambda: self._run_refresh(account),
             )
+        if account.status == AccountStatus.REAUTH_REQUIRED and reauth_account_is_routing_blocked(
+            account.status, account.deactivation_reason, account_access_token_expires_at(account, self._encryptor)
+        ):
+            raise _terminal_status_refresh_error(account)
         return await self._ensure_chatgpt_account_id(account)
 
     async def _run_refresh(self, account: Account) -> Account:
@@ -1080,7 +1089,9 @@ class AuthManager:
             if applied:
                 account.status = status
                 account.deactivation_reason = reason
-                if status == AccountStatus.DEACTIVATED:
+                if status == AccountStatus.DEACTIVATED or (
+                    status == AccountStatus.REAUTH_REQUIRED and reauth_reason_blocks_routing(reason)
+                ):
                     mark_account_routing_unavailable(account.id)
                 get_account_selection_cache().invalidate()
                 return None
@@ -1340,7 +1351,7 @@ def _adopt_account_row(target: Account, source: Account) -> Account:
 def _terminal_status_refresh_error(account: Account) -> RefreshError:
     """Build the PERMANENT ``RefreshError`` that surfaces a prior holder's terminal status.
 
-    Reached only when a claim waiter wins the released claim and re-reads a row
+    Also used when a claim waiter wins the released claim and re-reads a row
     whose refresh material is UNCHANGED but whose status is already terminal
     (a prior holder committed REAUTH_REQUIRED/DEACTIVATED without rotating the
     token). The chosen code maps back to the SAME committed status through
@@ -1348,7 +1359,15 @@ def _terminal_status_refresh_error(account: Account) -> RefreshError:
     ``LoadBalancer.mark_permanent_failure`` re-affirms the terminal state rather
     than flipping REAUTH_REQUIRED to DEACTIVATED (or vice versa).
     """
-    code = "account_deactivated" if account.status == AccountStatus.DEACTIVATED else "refresh_token_invalidated"
+    fallback = "account_deactivated" if account.status == AccountStatus.DEACTIVATED else "refresh_token_invalidated"
+    code = next(
+        (
+            code
+            for code, reason in PERMANENT_FAILURE_CODES.items()
+            if reason == account.deactivation_reason and account_status_for_permanent_failure(code) == account.status
+        ),
+        fallback,
+    )
     reason = account.deactivation_reason or PERMANENT_FAILURE_CODES.get(code, "re-login required")
     return RefreshError(
         code,

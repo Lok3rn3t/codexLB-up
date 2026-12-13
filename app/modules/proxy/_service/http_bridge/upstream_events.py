@@ -3479,6 +3479,7 @@ class _HTTPBridgeUpstreamEventsMixin:
             and not is_previous_response_not_found_event
             and status_request_state is not None
         ):
+            status_request_state.auth_rejections_by_account[session.account.id] = auth_error_code
             auth_retry_result = await self._retry_http_bridge_precreated_auth_request(
                 session,
                 status_request_state,

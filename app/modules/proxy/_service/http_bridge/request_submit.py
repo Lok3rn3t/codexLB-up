@@ -219,6 +219,7 @@ from app.modules.proxy._service.warmup import (
 from app.modules.proxy._service.warmup import (
     _WarmupUsageSnapshot as _WarmupUsageSnapshot,
 )
+from app.modules.proxy.account_cache import get_routing_availability_cache
 from app.modules.proxy.affinity import (
     _AffinityPolicy,
     _extract_model_class,
@@ -472,6 +473,19 @@ async def _send_http_bridge_request_text_with_archive_id(
     # the exact frame that will cross the websocket so the metadata cannot
     # push an otherwise-valid response.create over the upstream limit.
     _enforce_http_bridge_response_create_text_size(request_state, text_data)
+    if not _http_bridge_helpers._http_bridge_session_access_allowed(session):
+        raise ProxyResponseError(
+            503,
+            openai_error(
+                "previous_response_owner_unavailable"
+                if request_state.previous_response_id is not None
+                and not request_state.proxy_injected_previous_response_id
+                else "preferred_account_unavailable",
+                "The bridge account is unavailable. Retry after access is restored.",
+                error_type="server_error",
+            ),
+            local_pre_dispatch_refusal=True,
+        )
     if on_send_started is not None:
         on_send_started()
     token = set_request_id(request_state.archive_request_id)
@@ -1042,6 +1056,9 @@ class _HTTPBridgeRequestSubmitMixin:
         request_scope_id = ensure_request_scope_id()
         owned_unanchored_handoff = session.unanchored_reservation_id == request_scope_id
         try:
+            # A new connection can predate the account's first replica refresh.
+            # Only a missing entry needs a bounded read, outside all session locks.
+            await get_routing_availability_cache().observe_missing_status(session.account.id)
             await self._submit_http_bridge_request_with_handoff(
                 session,
                 request_state=request_state,
@@ -4229,7 +4246,9 @@ class _HTTPBridgeRequestSubmitMixin:
         error_message: str | None,
     ) -> Literal["not_replayable", "retried", "failed"]:
         clock = clock_for(self)
-        permanent_failure_code = _websocket_auth_failure_permanent_code(error_message)
+        permanent_failure_code = _websocket_auth_failure_permanent_code(
+            error_message, rejection=request_state.auth_rejections_by_account.get(session.account.id)
+        )
         bound_to_current_account = request_state.replay_required_account_id == session.account.id
         if bound_to_current_account and (
             _websocket_auth_failure_requires_reauth(error_message)

@@ -22,6 +22,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.api_key_cache import ApiKeyCache, get_api_key_cache
+from app.core.balancer import PERMANENT_FAILURE_CODES
 from app.core.cache.invalidation import (
     _NAMESPACE_LOG_LABELS,
     NAMESPACE_ACCOUNT_ROUTING,
@@ -725,6 +726,62 @@ async def test_local_mark_during_inflight_refresh_survives(db_setup, poller_slot
     assert cache.is_unavailable(account_id) is False
 
 
+@pytest.mark.asyncio
+async def test_account_import_observations_follow_an_older_routing_refresh(db_setup) -> None:
+    account_id = "acct-bus-import-miss"
+    refresh_read = asyncio.Event()
+    release_refresh = asyncio.Event()
+    observations_started = asyncio.Event()
+    block_refresh = False
+    attempts = 0
+    point_reads = 0
+
+    class OrderedSession:
+        def __init__(self):
+            self.session = SessionLocal()
+
+        async def execute(self, statement):
+            result = await self.session.execute(statement)
+            if block_refresh:
+                refresh_read.set()
+                await release_refresh.wait()
+            return result
+
+        async def scalar(self, statement):
+            nonlocal point_reads
+            point_reads += 1
+            return await self.session.scalar(statement)
+
+        def __getattr__(self, name):
+            return getattr(self.session, name)
+
+    cache = RoutingAvailabilityCache(lambda: cast(AsyncSession, OrderedSession()))
+    await cache.refresh_from_db()
+    block_refresh = True
+
+    async def observe():
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:
+            observations_started.set()
+        await cache.observe_missing_status(account_id)
+
+    async with asyncio.TaskGroup() as group:
+        group.create_task(cache.refresh_from_db())
+        await refresh_read.wait()
+        try:
+            await _insert_account(account_id)
+            group.create_task(observe())
+            group.create_task(observe())
+            await observations_started.wait()
+            assert point_reads == 0
+        finally:
+            release_refresh.set()
+
+    assert point_reads == 1
+    assert not cache.is_unavailable(account_id)
+
+
 class _BrokenSession:
     def in_transaction(self) -> bool:
         return False
@@ -1028,3 +1085,57 @@ async def test_lifespan_registers_a_settings_refresh_on_the_bus(app_instance) ->
         callbacks = poller._callbacks[NAMESPACE_SETTINGS]
 
     assert get_settings_cache().refresh in callbacks
+
+
+@pytest.mark.asyncio
+async def test_tracked_access_edits_follow_outer_commit_and_savepoint_rollback(db_setup, poller_slot):
+    set_cache_invalidation_poller(None)
+    account_id = "commit-rejection"
+    await _insert_account(account_id)
+    cache = get_routing_availability_cache()
+    await cache.refresh_from_db()
+    async with SessionLocal() as session:
+        account = await session.get(Account, account_id)
+        assert account is not None
+        account.status = AccountStatus.REAUTH_REQUIRED
+        account.deactivation_reason = PERMANENT_FAILURE_CODES["token_expired"]
+        await session.flush()
+        assert not cache.is_unavailable(account_id)
+        await session.rollback()
+        await session.commit()
+        assert not cache.is_unavailable(account_id)
+        await session.refresh(account)
+        async with session.begin_nested():
+            account.status = AccountStatus.REAUTH_REQUIRED
+            account.deactivation_reason = PERMANENT_FAILURE_CODES["token_revoked"]
+        assert not cache.is_unavailable(account_id)
+        await session.commit()
+        assert cache.is_unavailable(account_id)
+        savepoint = await session.begin_nested()
+        account.status = AccountStatus.ACTIVE
+        account.deactivation_reason = None
+        await session.flush()
+        await savepoint.rollback()
+        await session.commit()
+        assert cache.is_unavailable(account_id)
+        await session.refresh(account)
+        account.status = AccountStatus.ACTIVE
+        account.deactivation_reason = None
+        await session.commit()
+        assert not cache.is_unavailable(account_id)
+
+
+@pytest.mark.asyncio
+async def test_open_bridge_checks_expiry_after_peer_enters_reauth(db_setup, poller_slot):
+    account_id = "live-expiry"
+    await _insert_account(account_id)
+    session = _fake_bridge_session(_make_account(account_id, AccountStatus.ACTIVE))
+    session.access_token_expires_at = 1.0
+    cache = get_routing_availability_cache()
+    await cache.refresh_from_db()
+    assert _http_bridge_session_account_active(session)
+    await _set_account_status(account_id, AccountStatus.REAUTH_REQUIRED)
+    await cache.refresh_from_db()
+    assert not _http_bridge_session_account_active(session)
+    session.access_token_expires_at = 4_102_444_800.0
+    assert _http_bridge_session_account_active(session)

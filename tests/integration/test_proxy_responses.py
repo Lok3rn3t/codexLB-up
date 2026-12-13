@@ -17,13 +17,15 @@ import app.modules.proxy.api as proxy_api_module
 import app.modules.proxy.downstream_delivery as downstream_delivery_module
 import app.modules.proxy.service as proxy_module
 from app.core.auth import generate_unique_account_id
+from app.core.auth.refresh import RefreshError
+from app.core.balancer import PERMANENT_FAILURE_CODES
 from app.core.config.settings import Settings
 from app.core.http_protocol import HTTP_DISCONNECTED_STATE
 from app.core.openai.models import CompactResponsePayload
 from app.core.openai.requests import ResponsesRequest
 from app.core.types import JsonValue
 from app.core.utils.time import utcnow
-from app.db.models import Account, DashboardSettings, RequestLog, StickySessionKind
+from app.db.models import Account, AccountStatus, DashboardSettings, RequestLog, StickySessionKind
 from app.db.session import SessionLocal
 from app.modules.api_keys.service import ApiKeyUsageReservationData
 from app.modules.proxy._service.streaming import retry as streaming_retry_module
@@ -730,6 +732,56 @@ async def test_proxy_responses_repeated_401_after_refresh_fails_over(async_clien
     assert event["response"]["id"] == "resp_stream_failover"
     assert captured_account_ids[0] == invalidated_account_id
     assert captured_account_ids[1] != invalidated_account_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("compact", [False, True])
+async def test_explicit_rejection_survives_permanent_forced_refresh_failure(async_client, monkeypatch, compact):
+    for name in ("a", "b"):
+        auth = _make_auth_json(f"denied_{name}", f"denied-{name}@example.com")
+        response = await async_client.post(
+            "/api/accounts/import", files={"auth_json": ("auth.json", json.dumps(auth), "application/json")}
+        )
+        assert response.status_code == 200
+
+    called: list[str] = []
+
+    async def fresh(_self, account, *, force=False, **kwargs):
+        if force:
+            raise RefreshError("invalid_grant", "refresh rejected", True)
+        return account
+
+    def record(account_id):
+        called.append(account_id)
+        if account_id == called[0]:
+            raise proxy_module.ProxyResponseError(
+                401, {"error": {"code": "token_expired", "message": "access expired"}}
+            )
+
+    async def stream(payload, headers, access_token, account_id, **kwargs):
+        record(account_id)
+        yield 'data: {"type":"response.completed","response":{"id":"resp_healthy","object":"response"}}\n\n'
+
+    async def compact_response(payload, headers, access_token, account_id, **kwargs):
+        record(account_id)
+        return CompactResponsePayload.model_validate({"object": "response.compaction", "output": []})
+
+    monkeypatch.setattr(proxy_module.ProxyService, "_ensure_fresh_with_budget", fresh)
+    monkeypatch.setattr(proxy_module, "core_stream_responses", stream)
+    monkeypatch.setattr(proxy_module, "core_compact_responses", compact_response)
+    path = "/backend-api/codex/responses" + ("/compact" if compact else "")
+    for _ in range(2):
+        response = await async_client.post(
+            path, json={"model": "gpt-5.4", "instructions": "hi", "input": [], **({} if compact else {"stream": True})}
+        )
+        assert response.status_code == 200, response.text
+        assert ("response.compaction" if compact else "response.completed") in response.text
+    assert len(called) == 3 and called[0] != called[1] == called[2]
+    async with SessionLocal() as session:
+        rejected = await session.scalar(select(Account).where(Account.chatgpt_account_id == called[0]))
+        assert rejected is not None
+        assert rejected.status == AccountStatus.REAUTH_REQUIRED
+        assert rejected.deactivation_reason == PERMANENT_FAILURE_CODES["token_expired"]
 
 
 @pytest.mark.asyncio

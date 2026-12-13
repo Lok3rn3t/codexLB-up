@@ -1,0 +1,3 @@
+- [x] 1. Exercise pause, resume and replica invalidation on a live connection.
+- [x] 2. Separate explicit access failures from refresh-only warnings during selection, refresh and connection reuse.
+- [x] 3. Verify failure cleanup, expiry and handoff races and document operator behavior.

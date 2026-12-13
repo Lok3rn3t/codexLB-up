@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.core.auth.refresh import RefreshError
-from app.core.balancer import account_status_for_permanent_failure
+from app.core.balancer import PERMANENT_FAILURE_CODES, account_status_for_permanent_failure
 from app.core.clients import usage as usage_client_module
 from app.core.crypto import TokenEncryptor
 from app.core.upstream_proxy import ResolvedProxyEndpoint, ResolvedUpstreamRoute
@@ -3204,7 +3204,10 @@ async def test_usage_updater_marks_session_failures_as_reauth_required(
     update = accounts_repo.status_updates[0]
     assert update["account_id"] == f"acc_401_{error_code}"
     assert update["status"] == account_status_for_permanent_failure(error_code)
-    assert "401" in update["deactivation_reason"]
+    if error_code == "token_invalidated":
+        assert update["deactivation_reason"] == PERMANENT_FAILURE_CODES[error_code]
+    else:
+        assert "401" in update["deactivation_reason"]
     assert message_hint in update["deactivation_reason"]
     assert acc.status == AccountStatus.REAUTH_REQUIRED
 

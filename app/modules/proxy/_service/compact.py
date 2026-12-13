@@ -70,6 +70,7 @@ from app.modules.proxy.continuity import (
     without_http_bridge_session_affinity_headers,
 )
 from app.modules.proxy.helpers import (
+    _forced_refresh_failure_code,
     _header_account_id,
     _normalize_error_code,
     _parse_openai_error,
@@ -1764,6 +1765,7 @@ class _CompactMixin:
                             except (RefreshError, aiohttp.ClientError, asyncio.TimeoutError) as refresh_exc:
                                 if isinstance(refresh_exc, RefreshError):
                                     if refresh_exc.is_permanent:
+                                        failure_code = _forced_refresh_failure_code(refresh_exc.code, exc.payload)
                                         if preferred_account_id is None:
                                             # This compact request is not bound to an
                                             # account-owned response, turn state, or
@@ -1774,7 +1776,7 @@ class _CompactMixin:
                                             # until after usage settlement.
                                             await record_or_defer_permanent_health(
                                                 account,
-                                                refresh_exc.code,
+                                                failure_code,
                                             )
                                             last_exc = exc
                                             excluded_account_ids.add(account.id)
@@ -1786,7 +1788,7 @@ class _CompactMixin:
                                             response=None,
                                             request_service_tier=request_service_tier,
                                         )
-                                        await proxy._load_balancer.mark_permanent_failure(account, refresh_exc.code)
+                                        await proxy._load_balancer.mark_permanent_failure(account, failure_code)
                                         raise exc
                                     if is_transient_refresh_contention(refresh_exc):
                                         # Transient CROSS-REPLICA refresh contention
