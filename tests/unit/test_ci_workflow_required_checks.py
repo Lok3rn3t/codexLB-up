@@ -105,7 +105,7 @@ def test_rust_job_runs_native_routed_wire_probe_with_built_helper() -> None:
     assert build in rust_job
     assert probe in rust_job
     assert rust_job.index(build) < rust_job.index(probe)
-    assert "uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d" in rust_job
+    assert "uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951" in rust_job
     assert "uv sync --dev --frozen" in rust_job
     assert (
         "CODEX_LB_NATIVE_EGRESS_TEST_BINARY: ${{ github.workspace }}/target/debug/codex-lb-native-egress"
