@@ -3,7 +3,9 @@
 ## Purpose
 
 Define outbound HTTP client behavior so upstream OAuth and API calls use stable headers, personas, and proxy handling.
+
 ## Requirements
+
 ### Requirement: OAuth authorize requests use a configurable originator persona
 Browser OAuth authorize requests MUST include an `originator` query parameter. The service MUST default that parameter to `codex_chatgpt_desktop` and MUST let operators override it through configuration when they need a different first-party Codex persona.
 
@@ -48,7 +50,7 @@ Explicit configuration MUST still override auto-detection.
 
 ### Requirement: Runtime version status checks latest GitHub release
 
-The service SHALL expose a dashboard-auth protected runtime version status API that reports the running codex-lb version, the latest known GitHub release version when available, whether an update is available, and the time of the latest lookup attempt. The lookup MUST be cached in-process to avoid per-request GitHub traffic, and lookup failures MUST NOT cause the API to fail.
+The service SHALL expose a dashboard-auth protected runtime version status API that reports the running codex-lb version, the latest stable GitHub release version of `Lok3rn3t/codexLB-up` when available, whether an update is available, and the time of the latest lookup attempt. The lookup MUST be cached in-process to avoid per-request GitHub traffic, and lookup failures MUST NOT cause the API to fail.
 
 #### Scenario: Latest release is newer than current version
 
@@ -1383,7 +1385,6 @@ When the effective transport is unconditionally HTTP and the Python HTTP client 
 - **WHEN** an auto-transport Responses request includes an image-generation tool and uses the Python HTTP client with raw payload tracing inactive
 - **THEN** preparation MUST skip full-body serialization for the unused WebSocket size decision, including when the request is below the WebSocket byte budget
 - **AND** the real upstream MUST receive exactly the existing serialized HTTP body
-
 
 ### Requirement: Native WebSocket consumers control upstream reads
 

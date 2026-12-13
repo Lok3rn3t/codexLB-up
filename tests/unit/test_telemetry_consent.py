@@ -13,7 +13,7 @@ from app.db.session import SessionLocal
 from app.modules.telemetry.consent import TelemetryConsentStore, resolve_consent
 from app.modules.telemetry.scheduler import TELEMETRY_INTERVAL_SECONDS, TelemetryScheduler
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("upstream_telemetry_protocol")]
 
 
 class _GateLeader:
@@ -131,24 +131,6 @@ async def test_non_leader_scheduler_tick_builds_and_transmits_nothing(monkeypatc
     assert leader.run_if_leader_calls == 1
     builder.assert_not_called()
     sender.send_snapshot.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_main_lifespan_constructs_starts_and_stops_telemetry_scheduler(app_instance, monkeypatch) -> None:
-    import app.main as main_module
-
-    scheduler = Mock()
-    scheduler.start = AsyncMock()
-    scheduler.stop = AsyncMock()
-    factory = Mock(return_value=scheduler)
-    monkeypatch.setattr(main_module, "build_telemetry_scheduler", factory)
-
-    async with app_instance.router.lifespan_context(app_instance):
-        factory.assert_called_once_with()
-        scheduler.start.assert_awaited_once_with()
-        scheduler.stop.assert_not_awaited()
-
-    scheduler.stop.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio

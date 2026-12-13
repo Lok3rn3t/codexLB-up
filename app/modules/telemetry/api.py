@@ -14,6 +14,7 @@ from app.core.auth.dependencies import (
     validate_dashboard_session,
 )
 from app.db.session import get_session
+from app.modules import telemetry
 from app.modules.telemetry.consent import ResolvedConsent, TelemetryConsentStore
 from app.modules.telemetry.schemas import (
     TelemetryConsentResponse,
@@ -40,6 +41,8 @@ async def get_telemetry_consent(
     include_preview: bool = Query(default=False),
     session: AsyncSession = Depends(get_session),
 ) -> TelemetryConsentResponse:
+    if not telemetry.AVAILABLE:
+        return TelemetryConsentResponse(state="disabled", source="default", active=False, preview=None)
     store = TelemetryConsentStore(session)
     consent = await store.resolve()
     return await _response(
@@ -56,6 +59,8 @@ async def update_telemetry_consent(
     _write_access=Depends(require_dashboard_write_access),
     session: AsyncSession = Depends(get_session),
 ) -> TelemetryConsentResponse:
+    if not telemetry.AVAILABLE:
+        return TelemetryConsentResponse(state="disabled", source="default", active=False, preview=None)
     store = TelemetryConsentStore(session)
     previous = await store.resolve()
     consent = await store.set_decision(payload.enabled)

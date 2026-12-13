@@ -387,8 +387,7 @@ class Settings(BaseSettings):
     upstream_route_cache_ttl_seconds: float = Field(default=60.0, ge=0)
     # T3 → dashboard (deprecated env alias, remove next minor)
     automations_scheduler_enabled: bool = True
-    # T3 (dashboard home: dashboard_settings.telemetry_consent). Headless
-    # first-boot opt-out fallback; a persisted dashboard decision always wins.
+    # Legacy settings remain parseable. This fork disables the anonymous collector.
     telemetry_enabled: bool | None = None
     telemetry_endpoint: str = "https://telemetry.tokmaxxing.com"
     encryption_key_file: Path = DEFAULT_ENCRYPTION_KEY_FILE

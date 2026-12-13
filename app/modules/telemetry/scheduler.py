@@ -8,6 +8,7 @@ from functools import partial
 
 from app.core.scheduling.leader_election_handle import get_leader_election as _get_leader_election
 from app.db.session import get_background_session
+from app.modules import telemetry
 from app.modules.telemetry.consent import TelemetryConsentStore
 from app.modules.telemetry.sender import TelemetrySender
 from app.modules.telemetry.snapshot import TelemetrySnapshotBuilder
@@ -27,6 +28,8 @@ class TelemetryScheduler:
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def start(self) -> None:
+        if not telemetry.AVAILABLE:
+            return
         if self._task and not self._task.done():
             return
         self._stop.clear()
@@ -52,6 +55,8 @@ class TelemetryScheduler:
                 continue
 
     async def _tick(self, *, log_undecided_notice: bool = False) -> None:
+        if not telemetry.AVAILABLE:
+            return
         await _get_leader_election().run_if_leader(
             partial(self._tick_as_leader, log_undecided_notice=log_undecided_notice)
         )

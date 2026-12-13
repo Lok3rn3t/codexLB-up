@@ -12,12 +12,11 @@ import aiohttp
 
 from app import __version__
 from app.core.utils.time import utcnow
-from app.modules.runtime.schemas import RuntimeVersionResponse
+from app.modules.runtime.schemas import RELEASE_REPOSITORY, RuntimeVersionResponse
 
 logger = logging.getLogger(__name__)
 
-_GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/Soju06/codex-lb/releases/latest"
-_LATEST_RELEASE_PAGE_URL = "https://github.com/Soju06/codex-lb/releases/latest"
+_GITHUB_LATEST_RELEASE_URL = f"https://api.github.com/repos/{RELEASE_REPOSITORY}/releases/latest"
 _VERSION_RE = re.compile(
     r"^v?(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
     r"(?:-(?P<prerelease>[0-9A-Za-z.-]+))?$"
@@ -75,7 +74,7 @@ class RuntimeVersionService:
         try:
             latest_version = await self._fetch_latest_release_version()
         except Exception:
-            logger.warning("Failed to fetch latest codex-lb release from GitHub", exc_info=True)
+            logger.warning("Failed to fetch latest %s release from GitHub", RELEASE_REPOSITORY, exc_info=True)
             return _RuntimeVersionSnapshot(
                 current_version=self._current_version,
                 latest_version=None,
@@ -129,7 +128,6 @@ def _to_response(snapshot: _RuntimeVersionSnapshot) -> RuntimeVersionResponse:
         update_available=snapshot.update_available,
         checked_at=snapshot.checked_at,
         source=snapshot.source,
-        release_url=_LATEST_RELEASE_PAGE_URL,
     )
 
 

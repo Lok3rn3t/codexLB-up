@@ -282,7 +282,7 @@ describe("SettingsPage", () => {
     expect(screen.getByText("Appearance Settings")).toBeInTheDocument();
     expect(screen.getByText("Import Settings")).toBeInTheDocument();
     expect(screen.getByText("API Keys Section")).toBeInTheDocument();
-    expect(screen.getByText("Telemetry Settings")).toBeInTheDocument();
+    expect(screen.queryByText("Telemetry Settings")).not.toBeInTheDocument();
   });
 
   it("renders the security-bearing controls read-only for an operator (write without security:write)", async () => {
@@ -345,7 +345,7 @@ describe("SettingsPage", () => {
     expect(screen.queryByText("Password Settings")).not.toBeInTheDocument();
     expect(screen.queryByText("Session Settings")).not.toBeInTheDocument();
     expect(importSettingsMock).toHaveBeenCalledWith(expect.objectContaining({ busy: true }));
-    expect(telemetrySettingsMock).toHaveBeenCalledWith(expect.objectContaining({ disabled: true }));
+    expect(telemetrySettingsMock).not.toHaveBeenCalled();
     // Backend answers API-key and upstream-proxy reads with 403 for guests, so
     // the section is not mounted and the admin query is never enabled.
     expect(screen.queryByText("API Keys Section")).not.toBeInTheDocument();
