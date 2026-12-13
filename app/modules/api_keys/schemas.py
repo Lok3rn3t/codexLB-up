@@ -23,6 +23,7 @@ class LimitRuleResponse(DashboardModel):
     limit_window: str
     max_value: int
     current_value: int
+    current_credits: str | None = Field(default=None, exclude_if=lambda value: value is None)
     model_filter: str | None
     reset_at: datetime
 

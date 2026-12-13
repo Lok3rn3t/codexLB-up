@@ -424,8 +424,9 @@ function ApiKeyEditForm({ apiKey, busy, onSubmit, onClose }: ApiKeyEditFormProps
 
 function LimitUsageBar({ limit }: { limit: ApiKey["limits"][number] }) {
   const isCost = limit.limitType === "cost_usd";
-  const percent = limit.maxValue > 0 ? Math.min(100, (limit.currentValue / limit.maxValue) * 100) : 0;
-  const current = isCost ? `$${(limit.currentValue / 1_000_000).toFixed(2)}` : formatTokenCount(limit.currentValue);
+  const used = Number(limit.currentCredits ?? limit.currentValue);
+  const percent = limit.maxValue > 0 ? Math.min(100, (used / limit.maxValue) * 100) : 0;
+  const current = isCost ? `$${(used / 1_000_000).toFixed(2)}` : limit.currentCredits ?? formatTokenCount(used);
   const max = isCost ? `$${(limit.maxValue / 1_000_000).toFixed(2)}` : formatTokenCount(limit.maxValue);
   const typeLabel = LIMIT_TYPE_SHORT[limit.limitType];
   const windowLabel = limit.limitWindow;

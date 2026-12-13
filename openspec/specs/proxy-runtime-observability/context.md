@@ -56,3 +56,9 @@ GROUP BY sticky_key_source, sticky_kind, sticky_key_hash;
 The affinity history converges with dashboard roles, users, the final compatibility-credential projection and audit actor columns through a no-op merge. Published revisions remain unchanged. Databases already on the authentication branch retain their current credentials and session generations; the earlier credential projection is not replayed on merge-only reupgrade. Databases on the older affinity history run the existing authentication backfills once. Ledgerless schema bootstrap retains those migrations' existing legacy-credential projection behavior.
 
 The subsequent invite migration converges through a second no-op join. Pending, consumed and revoked invite rows retain their hashes, expiry/consumption/revocation times, creator snapshots and flags. The older affinity history creates an empty invite table through the unchanged upstream migration.
+
+## Authorization header masking
+
+A comma can separate authentication parameters within one header. For example, Digest can place a response after a quoted realm. Warning and error formatters mask ambiguous authorization text up to the line break. A structured field provides its own boundary. Verified Basic and Bearer tokens retain their existing delimiters. A raw redaction marker provides no evidence about the safety of the rest of the field.
+
+The error response logger and the asyncio exception handler may have already masked a value before the formatter sees it. Preserve those fields only when they match the internal rendering. On a mismatch the formatter masks the full ambiguous value again. This can remove additional same-line diagnostics. Keep identifiers and status codes in separate structured fields.

@@ -38,6 +38,7 @@ _REQUIRED_NATIVE_CAPABILITIES = frozenset(
         "websocket",
         "websocket_responses_events_v1",
         "websocket_responses_routing_v1",
+        "websocket_ipc_fragments_v1",
         "websocket_send_ack",
         "websocket_receive_credit_v1",
     }
@@ -442,6 +443,7 @@ class NativeEgressWebSocket:
         request_id: str,
         generation: int,
         events: asyncio.Queue[dict[str, object] | BaseException],
+        max_message_bytes: int,
     ) -> None:
         self.status = status
         self.raw_headers = headers
@@ -451,6 +453,7 @@ class NativeEgressWebSocket:
         self._request_id = request_id
         self._generation = generation
         self._events = events
+        self._max_message_bytes = max_message_bytes
         self._messages: asyncio.Queue[NativeWebSocketMessage | BaseException] = asyncio.Queue(
             maxsize=_NATIVE_WEBSOCKET_MESSAGE_QUEUE_LIMIT
         )
@@ -625,6 +628,8 @@ class NativeEgressWebSocket:
 
     async def _pump(self) -> None:
         terminal_failure: BaseException | None = None
+        fragment_type: str | None = None
+        fragments = bytearray()
         try:
             while True:
                 item = await self._events.get()
@@ -640,11 +645,59 @@ class NativeEgressWebSocket:
                     if future is not None and not future.done():
                         future.set_result(None)
                     continue
-                if event_type == "websocket_text":
-                    text = item.get("text")
-                    if not isinstance(text, str):
-                        raise NativeEgressProtocolError("native websocket text event is invalid")
-                    self._queue_message(NativeWebSocketMessage(kind="text", text=text))
+                if event_type == "websocket_error":
+                    fragments.clear()
+                    fragment_type = None
+                    terminal_failure = _websocket_error_from_event(item)
+                    return
+                if event_type == "cancelled":
+                    fragments.clear()
+                    fragment_type = None
+                    terminal_failure = NativeEgressTransportError(
+                        "native websocket was cancelled",
+                        failure_phase="cancelled",
+                    )
+                    return
+                if fragment_type is not None and event_type != fragment_type:
+                    if event_type == "websocket_close" and self._closing:
+                        fragments.clear()
+                        fragment_type = None
+                    else:
+                        raise NativeEgressProtocolError("native websocket message fragments were interrupted")
+                if event_type in ("websocket_text", "websocket_binary"):
+                    is_text = event_type == "websocket_text"
+                    payload = item.get("text" if is_text else "data")
+                    more = item.get("more", False)
+                    if not isinstance(payload, str) or not isinstance(more, bool):
+                        raise NativeEgressProtocolError("native websocket data event is invalid")
+                    try:
+                        if is_text and fragment_type is None and not more:
+                            size = len(payload) if payload.isascii() else len(payload.encode("utf-8"))
+                            if size > self._max_message_bytes:
+                                raise NativeEgressProtocolError("native websocket text exceeds the receive limit")
+                            self._queue_message(NativeWebSocketMessage(kind="text", text=payload))
+                            continue
+                        data = payload.encode("utf-8") if is_text else base64.b64decode(payload, validate=True)
+                    except ValueError as exc:
+                        raise NativeEgressProtocolError("native websocket data event has invalid encoding") from exc
+                    if len(fragments) + len(data) > self._max_message_bytes:
+                        raise NativeEgressProtocolError("native websocket fragments exceed the receive limit")
+                    if more:
+                        if not data:
+                            raise NativeEgressProtocolError("native websocket fragment is empty")
+                        fragment_type = "websocket_text" if is_text else "websocket_binary"
+                        fragments.extend(data)
+                        continue
+                    if fragment_type is not None:
+                        fragments.extend(data)
+                    if is_text:
+                        self._queue_message(NativeWebSocketMessage(kind="text", text=fragments.decode("utf-8")))
+                    else:
+                        self._queue_message(
+                            NativeWebSocketMessage(kind="binary", data=bytes(fragments) if fragment_type else data)
+                        )
+                    fragments = bytearray()
+                    fragment_type = None
                     continue
                 if event_type == "websocket_responses_text":
                     text = item.get("text")
@@ -654,6 +707,8 @@ class NativeEgressWebSocket:
                     sequence = item.get("sequence_number")
                     if (
                         not isinstance(text, str)
+                        or item.get("more", False) is not False
+                        or len(text.encode("utf-8", errors="surrogatepass")) > self._max_message_bytes
                         or "event_type" not in item
                         or (kind is not None and not isinstance(kind, str))
                         or not isinstance(payload, dict)
@@ -673,16 +728,6 @@ class NativeEgressWebSocket:
                             routing=NativeWebSocketRoutingMetadata(response_id, sequence),
                         )
                     )
-                    continue
-                if event_type == "websocket_binary":
-                    encoded = item.get("data")
-                    if not isinstance(encoded, str):
-                        raise NativeEgressProtocolError("native websocket binary event is invalid")
-                    try:
-                        data = base64.b64decode(encoded, validate=True)
-                    except ValueError as exc:
-                        raise NativeEgressProtocolError("native websocket binary event is not base64") from exc
-                    self._queue_message(NativeWebSocketMessage(kind="binary", data=data))
                     continue
                 if event_type == "websocket_close":
                     code = item.get("code")
@@ -704,15 +749,6 @@ class NativeEgressWebSocket:
                         failure_phase="websocket_receive",
                     )
                     return
-                if event_type == "websocket_error":
-                    terminal_failure = _websocket_error_from_event(item)
-                    return
-                if event_type == "cancelled":
-                    terminal_failure = NativeEgressTransportError(
-                        "native websocket was cancelled",
-                        failure_phase="cancelled",
-                    )
-                    return
                 raise NativeEgressProtocolError(f"unexpected native websocket event: {event_type!r}")
         except asyncio.CancelledError:
             terminal_failure = NativeEgressTransportError(
@@ -728,6 +764,8 @@ class NativeEgressWebSocket:
                 self._events,
             )
         finally:
+            fragments.clear()
+            fragment_type = None
             if terminal_failure is None and not self._closing:
                 terminal_failure = NativeEgressTransportError(
                     "native websocket closed",
@@ -957,6 +995,7 @@ class SubprocessNativeEgressClient:
                     "proxy_url": request.proxy_url,
                     "interpret_responses": request.interpret_responses,
                     "receive_credit": True,
+                    "ipc_fragments": True,
                 },
             )
             item = await asyncio.wait_for(events.get(), timeout=request.connect_timeout_seconds)
@@ -990,6 +1029,7 @@ class SubprocessNativeEgressClient:
             request_id=request_id,
             generation=generation,
             events=events,
+            max_message_bytes=request.max_message_bytes,
         )
 
     async def aclose(self) -> None:

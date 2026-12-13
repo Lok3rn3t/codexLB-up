@@ -19,6 +19,7 @@ from collections.abc import (
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from decimal import Decimal
 from functools import partial
 from json import JSONDecodeError
 from typing import Any, Final, Literal, Protocol, TypeVar, cast
@@ -55,6 +56,7 @@ from app.core.auth.dependencies import (
     validate_usage_api_key,
 )
 from app.core.auth.refresh import RefreshError
+from app.core.balancer import reauth_reason_blocks_routing
 from app.core.cache.invalidation import NAMESPACE_RESET_CREDITS, bump_cache_invalidation_local
 from app.core.clients.files import FileProxyError
 from app.core.clients.proxy import (
@@ -1752,7 +1754,11 @@ async def v1_usage(
     async with get_background_session() as session:
         service = ApiKeysService(ApiKeysRepository(session), usage_repository=UsageRepository(session))
         usage = await service.get_key_usage_summary_for_self(api_key.id)
-        aggregate_limits = await _build_aggregate_credit_limits(session) if "upstream_limits" in usage_sections else {}
+        aggregate_limits = (
+            await _build_aggregate_credit_limits(session, clock=REAL_CLOCK)
+            if "upstream_limits" in usage_sections
+            else {}
+        )
         hide_upstream_limits = await _hide_upstream_quota_for_api_key_clients(api_key)
         account_pool_usage = (
             await _build_account_pool_usage(
@@ -1782,6 +1788,8 @@ async def v1_usage(
 
 
 def _is_reset_credit_selectable_account(account: Account) -> bool:
+    if reauth_reason_blocks_routing(account.deactivation_reason):
+        return False
     return bool(account.chatgpt_account_id) and account.status not in (
         AccountStatus.DEACTIVATED,
         AccountStatus.PAUSED,
@@ -2204,13 +2212,14 @@ async def _build_account_pool_usage(
 
 
 def _to_v1_usage_limit_response(limit: ApiKeySelfLimitData) -> V1UsageLimitResponse:
-    current_value = max(0, min(limit.current_value, limit.max_value))
     return V1UsageLimitResponse(
         limit_type=limit.limit_type,
         limit_window=limit.limit_window,
         max_value=limit.max_value,
-        current_value=current_value,
-        remaining_value=max(0, limit.max_value - current_value),
+        current_value=limit.current_value,
+        remaining_value=limit.remaining_value,
+        current_credits=limit.current_credits,
+        remaining_credits=limit.remaining_credits,
         model_filter=limit.model_filter,
         reset_at=limit.reset_at.isoformat() + "Z",
         source=limit.source,
@@ -2436,7 +2445,8 @@ def _codex_usage_window_snapshot(limit: V1UsageLimitResponse | None) -> RateLimi
     reset_at = datetime.fromisoformat(limit.reset_at.replace("Z", "+00:00"))
     reset_epoch = int(reset_at.timestamp())
     now_epoch = int(time.time())
-    used_percent = max(0, min(100, int((limit.current_value / limit.max_value) * 100)))
+    current = Decimal(limit.current_credits) if limit.current_credits is not None else limit.current_value
+    used_percent = max(0, min(100, int(current * 100 / limit.max_value)))
     window_seconds = {"5h": 18000, "daily": 86400, "7d": 604800, "weekly": 604800, "monthly": 2592000}.get(
         limit.limit_window
     )
@@ -2459,7 +2469,7 @@ def _codex_usage_credit_snapshot(
     return CreditStatusDetailsData(
         has_credits=preferred.remaining_value > 0,
         unlimited=False,
-        balance=str(preferred.remaining_value),
+        balance=preferred.remaining_credits or str(preferred.remaining_value),
         approx_local_messages=None,
         approx_cloud_messages=None,
     )
@@ -2483,35 +2493,38 @@ def _attach_codex_usage_reset_credits(
     return replace(payload, rate_limit_reset_credits=reset_credits)
 
 
-async def _build_aggregate_credit_limits(session: AsyncSession) -> dict[str, V1UsageLimitResponse]:
+async def _build_aggregate_credit_limits(session: AsyncSession, *, clock: Clock) -> dict[str, V1UsageLimitResponse]:
     usage_repository = UsageRepository(session)
     primary_latest = await usage_repository.latest_by_account(window="primary")
     secondary_latest = await usage_repository.latest_by_account(window="secondary")
     monthly_latest = await usage_repository.latest_by_account(window="monthly")
 
-    primary_rows = [usage_history_to_window_row(entry) for entry in primary_latest.values()]
-    secondary_rows = [usage_history_to_window_row(entry) for entry in secondary_latest.values()]
-    monthly_rows = [usage_history_to_window_row(entry) for entry in monthly_latest.values()]
-    primary_rows, secondary_rows = usage_core.normalize_weekly_only_rows(primary_rows, secondary_rows)
-
-    account_ids = (
-        {row.account_id for row in primary_rows}
-        | {row.account_id for row in secondary_rows}
-        | {row.account_id for row in monthly_rows}
-    )
+    account_ids = primary_latest.keys() | secondary_latest.keys() | monthly_latest.keys()
     if not account_ids:
         return {}
 
-    account_map = {account.id: account for account in await _load_accounts_by_id(session, account_ids)}
-    if not account_map:
-        return {}
+    accounts = await _load_accounts_by_id(session, account_ids)
+    account_map = {account.id: account for account in accounts}
+    primary_rows = []
+    secondary_rows = []
+    monthly_rows = []
+    for account in accounts:
+        primary = primary_latest.get(account.id)
+        secondary = secondary_latest.get(account.id)
+        monthly = monthly_latest.get(account.id)
+        if monthly is not None and usage_core.monthly_usage_is_current(account.plan_type, primary, secondary, monthly):
+            monthly_rows.append(usage_history_to_window_row(monthly))
+            primary = usage_core.current_usage_with_long_window(primary, monthly)
+            secondary = usage_core.current_usage_with_long_window(secondary, monthly)
+        if primary is not None:
+            primary_rows.append(usage_history_to_window_row(primary))
+        if secondary is not None:
+            secondary_rows.append(usage_history_to_window_row(secondary))
 
-    active_account_ids = set(account_map)
-    primary_rows = [row for row in primary_rows if row.account_id in active_account_ids]
-    secondary_rows = [row for row in secondary_rows if row.account_id in active_account_ids]
-    monthly_rows = [row for row in monthly_rows if row.account_id in active_account_ids]
+    primary_rows, secondary_rows = usage_core.normalize_weekly_only_rows(primary_rows, secondary_rows)
     limits: dict[str, V1UsageLimitResponse] = {}
 
+    now_epoch = int(clock.time())
     for window_key, rows, label in (
         ("primary", primary_rows, "5h"),
         ("secondary", secondary_rows, "7d"),
@@ -2519,7 +2532,8 @@ async def _build_aggregate_credit_limits(session: AsyncSession) -> dict[str, V1U
     ):
         if not rows:
             continue
-        summary = usage_core.summarize_usage_window(rows, account_map, window_key)
+        current_rows = usage_core.expire_elapsed_window_rows(rows, now_epoch=now_epoch)
+        summary = usage_core.summarize_usage_window(current_rows, account_map, window_key)
         max_value = max(0, int(round(summary.capacity_credits or 0.0)))
         if max_value <= 0:
             continue
@@ -2547,9 +2561,10 @@ async def _load_accounts_by_id(session: AsyncSession, account_ids: set[str]) -> 
         select(Account).where(
             Account.id.in_(account_ids),
             Account.status.notin_((AccountStatus.DEACTIVATED, AccountStatus.PAUSED)),
+            Account.delete_requested_at.is_(None),
         )
     )
-    return list(result.scalars().all())
+    return [a for a in result.scalars() if not reauth_reason_blocks_routing(a.deactivation_reason)]
 
 
 @transcribe_router.post("/transcribe", openapi_extra=_BACKEND_TRANSCRIBE_OPENAPI_EXTRA)
@@ -2600,6 +2615,7 @@ async def backend_files_create(
         api_key,
         request_model=_FILES_CREATE_LIMIT_MODEL,
         request_service_tier=None,
+        request_is_metadata=True,
     )
     try:
         result = await context.service.create_file(
@@ -2647,6 +2663,7 @@ async def backend_files_finalize(
         api_key,
         request_model=_FILES_FINALIZE_LIMIT_MODEL,
         request_service_tier=None,
+        request_is_metadata=True,
     )
     try:
         result = await context.service.finalize_file(
@@ -8612,6 +8629,7 @@ async def _enforce_request_limits(
     request_model: str | None,
     request_service_tier: str | None,
     request_usage_budget: ApiKeyRequestUsageBudget | None = None,
+    request_is_metadata: bool = False,
 ) -> ApiKeyUsageReservationData | None:
     if api_key is None:
         return None
@@ -8624,6 +8642,7 @@ async def _enforce_request_limits(
                 request_model=request_model,
                 request_service_tier=request_service_tier,
                 request_usage_budget=request_usage_budget,
+                request_is_metadata=request_is_metadata,
             )
         except ApiKeyRateLimitExceededError as exc:
             message = f"{exc}. Usage resets at {exc.reset_at.isoformat()}Z."

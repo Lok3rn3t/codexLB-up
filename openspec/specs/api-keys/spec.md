@@ -47,7 +47,7 @@ The system SHALL allow updating key properties via `PATCH /api/api-keys/{id}`. U
 
 When a submitted API key limit rule matches an existing rule by `limit_type`, `limit_window`, and `model_filter`, updating the rule's maximum MUST preserve the latest committed `current_value` and `reset_at` unless `resetUsage` is true. A transient SQLite lock or snapshot conflict during the update MUST roll back and retry the complete read/build/write transaction, including rereading existing limits, before returning an error.
 
-When a submitted API key limit rule does not match an existing rule by `limit_type`, `limit_window`, and `model_filter`, the system MUST initialize the new rule's `current_value` from the API key's successful existing request-log usage in that rule's current window. If `resetUsage` is true, the system MUST initialize submitted limits with `current_value: 0`.
+When a submitted token or USD limit rule does not match an existing rule by `limit_type`, `limit_window`, and `model_filter`, the system MUST initialize the new rule's `current_value` from the API key's successful existing request-log usage in that rule's current window. If `resetUsage` is true, the system MUST initialize submitted limits with `current_value: 0`.
 
 #### Scenario: Update key with timezone-aware expiration
 - **WHEN** admin submits `PATCH /api/api-keys/{id}` with `{ "expiresAt": "2025-12-31T00:00:00Z" }`
@@ -429,7 +429,7 @@ The service contract SHALL be typed explicitly: `enforce_limits_for_request(key_
 When updating API key limits, the system SHALL preserve existing usage state (`current_value`, `reset_at`) for unchanged limit rules. Limit comparison key is `(limit_type, limit_window, model_filter)`.
 
 - Matching existing rule: `current_value` and `reset_at` SHALL be preserved; only `max_value` is updated
-- New rule (no match) without `resetUsage`: `current_value` SHALL be initialized from the API key's successful existing request-log usage in the new rule's current window, with a fresh `reset_at`
+- A new rule without `resetUsage` SHALL receive a fresh `reset_at` and initialize `current_value` from current-window request logs for that key. Token and USD rules use successful requests. Credit rules use complete metered requests as specified in the credit budget requirement.
 - New rule (no match) with `resetUsage`: `current_value=0` and fresh `reset_at`
 - Removed rule (in existing but not in update): row is deleted
 
@@ -1998,3 +1998,39 @@ USD token estimates for upstream-reported Ultrafast usage SHALL use Ultrafast in
 - **WHEN** a catalog has no usable Ultrafast rates for a documented model
 - **THEN** the official bundled schedule supplies the missing rates
 - **AND** pricing alone grants no account access to the model or service tier
+
+### Requirement: API key credit budgets enforce published text rates
+
+An applicable credits rule MUST reserve and settle in units of one hundred-millionth of a credit. Its public maximum MUST remain in whole credits. Admission MUST use the bounded request estimate. Settlement MUST use metered input, cached input and output once and release any unused reservation. A missing rate MUST fail closed only for keys requiring the rate.
+
+#### Scenario: A Fast request exhausts the local budget
+- **GIVEN** a one-credit daily limit and a Fast GPT-6.3 Astra request
+- **WHEN** the provider reports 100,000 uncached input tokens and 100 output tokens
+- **THEN** the charge is 40.2 local credits and the next request is denied until reset
+
+#### Scenario: A partial credit remains visible
+- **WHEN** a key has consumed 0.625 of a one-credit limit
+- **THEN** the original integer fields remain compatible and the API also returns exact decimal strings for usage and remaining credits
+- **AND** the dashboard and Codex quota status use the precise values
+
+#### Scenario: An aborted request releases its estimate
+- **WHEN** a reserved request fails before upstream dispatch
+- **THEN** the estimate is released once and the key can reuse its remaining budget
+
+#### Scenario: Metered history survives a rule change
+- **WHEN** an operator adds a credit limit without resetting usage
+- **THEN** the current window includes successful, failed and incomplete requests with both input and output counts at the applicable local rate
+- **AND** it excludes warmups, partial reports and requests made with other keys
+
+#### Scenario: Conversion protects existing credit counters
+- **WHEN** the database contains a reserved or settling credit item or a counter outside the conversion range
+- **THEN** the migration stops before changing any counter
+- **AND** replay after a successful upgrade leaves converted values unchanged
+
+### Requirement: Aggregate upstream windows reflect elapsed resets
+
+The usage response MUST normalize expired upstream windows with one observation time before pooling credit windows. It MUST preserve the separate pool percentages and section visibility controls.
+
+#### Scenario: The last observed reset has passed
+- **WHEN** every reported upstream window reset is in the past
+- **THEN** the usage endpoint does not report the stale consumption with an expired deadline

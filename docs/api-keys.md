@@ -21,11 +21,30 @@ The protected proxy routes covered by this setting are:
 
 ## Creating keys
 
-Dashboard → API Keys → Create. The full key is shown **only once** at creation. Keys support optional expiration, model restrictions, and rate limits (tokens / cost per day / week / month).
+Dashboard → API Keys → Create. The full key is shown **only once** at creation. Keys support optional expiration, model restrictions, and windowed rate limits for tokens, cost, or credits.
 
 Keys can also be scoped to specific accounts, so a key draws quota only from the accounts assigned to it:
 
 ![API keys with assigned accounts](screenshots/apis-assigned-accounts.jpg)
+
+## Credit limits
+
+A `credits` rule sets a local spending limit for one API key. It uses the [published Codex purchased-credit rates](https://learn.chatgpt.com/docs/pricing#token-rates). It never buys or redeems credits. The provider manages your actual subscription balance separately.
+
+The proxy reserves estimated usage before dispatch. When both token counts arrive, it charges the measured input and output, discounts cached input and releases the estimate. A failed or incomplete response can still report both counts. Partial reports release the estimate. A response already in progress can exceed the limit. For example, 100,000 uncached input tokens and 100 output tokens on GPT-6.3 Astra Fast cost 40.2 local credits. With a one-credit limit, the next request is blocked.
+
+The model, requested tier and time at admission determine the rate. Standard uses the base rate and Fast (priority) uses 2×. GPT-6.2 Astra and Sol Ultrafast use 3× until March 1, 2027 at 08:00 UTC and 6× thereafter. GPT-6 Astra and GPT-6.1 Sol Ultrafast use 6×. The local table in `app/core/usage/credit_pricing.py` excludes plan-specific promotions. A credit rule rejects unpriced combinations such as GPT-6.3 Astra Ultrafast or Flex. Other limit types are available for those requests.
+
+Limits are whole credits. Usage accumulates to eight decimal places. For fractional usage, `GET /v1/usage` returns exact strings in `current_credits` and `remaining_credits`. The dashboard API adds `currentCredits`. Legacy fields keep whole units and round usage down. For example, 0.625 of one credit leaves 0.375. The dashboard and Codex quota percentage use exact counters.
+
+Adding a rule reconstructs the active window from this key's metered request logs. It skips warmups and partial reports and uses the logged model, requested tier and request time. A missing tier means Standard. Unknown rates on metered history require a usage reset or a different limit. Changing only the maximum preserves consumption.
+
+### Upgrade and rollback
+
+1. Back up the database and pause incoming traffic. Drain in-flight requests and finish or release pending credit reservations using the old version.
+2. Stop all writers, including other replicas. Run the migration once. Mixed versions use incompatible counter units. The migration stops before conversion if pending credit reservations or unsafe values remain.
+3. Start the upgraded replicas together. Existing whole values carry over once. The upgrade does not recalculate earlier usage. Review existing credit limits before resuming traffic because they now take effect.
+4. To downgrade, drain and stop all writers again. Downgrade the schema before starting old processes. Downgrade discards fractions. Restore the backup to return to the pre-upgrade state.
 
 ## Reasoning effort policies
 

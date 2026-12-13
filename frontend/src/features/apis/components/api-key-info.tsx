@@ -151,13 +151,14 @@ export function ApiKeyInfo({
 					</div>
 					{apiKey.limits.map((limit) => {
 						const isCost = limit.limitType === "cost_usd";
+						const used = Number(limit.currentCredits ?? limit.currentValue);
 						const percent =
 							limit.maxValue > 0
-								? Math.min(100, (limit.currentValue / limit.maxValue) * 100)
+								? Math.min(100, (used / limit.maxValue) * 100)
 								: 0;
 						const current = isCost
 							? `$${(limit.currentValue / 1_000_000).toFixed(2)}`
-							: formatCompactNumber(limit.currentValue);
+							: limit.currentCredits ?? formatCompactNumber(used);
 						const max = isCost
 							? `$${(limit.maxValue / 1_000_000).toFixed(2)}`
 							: formatCompactNumber(limit.maxValue);

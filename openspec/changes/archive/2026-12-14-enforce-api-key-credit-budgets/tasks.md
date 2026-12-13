@@ -1,0 +1,5 @@
+- [x] 1. Verify fractional rates and promotion boundaries for the supported model catalog.
+- [x] 2. Connect admission, settlement, rollback and usage history to durable credit counters.
+- [x] 3. Exercise missing prices, mixed limits, cancellation, concurrency, both database engines and schema replay.
+- [x] 4. Refresh aggregate limits and document pricing, compatibility and migration constraints.
+- [x] 5. Show fractional credits in the API, dashboard and Codex status without changing existing integer fields.
