@@ -22,7 +22,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.core.config.inheritable import resolve_inheritable
-from app.modules.proxy._load_balancer.types import AccountLeaseKind
+from app.modules.api_keys.service import (
+    API_KEY_USAGE_RESERVATION_DEFAULT_INPUT_TOKENS,
+    API_KEY_USAGE_RESERVATION_DEFAULT_OUTPUT_TOKENS,
+)
+from app.modules.proxy._load_balancer.types import AccountLeaseKind, RuntimeState
+
+# Lease weight is in percentage points per standard reservation. An explicit
+# budget can be larger because input and output are bounded separately.
+_STANDARD_LEASE_TOKENS = (
+    API_KEY_USAGE_RESERVATION_DEFAULT_INPUT_TOKENS + API_KEY_USAGE_RESERVATION_DEFAULT_OUTPUT_TOKENS
+)
+_PRESSURE_CEILING_PCT = 99.9
+
 
 # Code defaults, kept in step with the ``Settings`` fields of the same name so
 # a caller without any settings object still gets the shipped behaviour.
@@ -42,6 +54,17 @@ class RoutingTunables:
     inflight_penalty_pct: float = DEFAULT_INFLIGHT_PENALTY_PCT
     lease_token_weight: float = DEFAULT_LEASE_TOKEN_WEIGHT
     lease_ttl_seconds: float = DEFAULT_LEASE_TTL_SECONDS
+
+    def pressure_pct(self, runtime: RuntimeState) -> float:
+        inflight = runtime.inflight_response_creates + runtime.inflight_streams
+        leased = max(0.0, runtime.leased_tokens) / _STANDARD_LEASE_TOKENS
+        return inflight * self.inflight_penalty_pct + leased * self.lease_token_weight
+
+
+def with_routing_pressure(measured: float | None, pressure_pct: float) -> float | None:
+    if measured is None or measured >= _PRESSURE_CEILING_PCT:
+        return measured
+    return min(_PRESSURE_CEILING_PCT, measured + pressure_pct)
 
 
 def resolve_routing_tunables(

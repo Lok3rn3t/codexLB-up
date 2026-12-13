@@ -184,3 +184,9 @@ later failure.
 A 3600-second reset received at T and applied at T+600 still expires at T+3600. Elapsed or invalid hints use the existing metadata-free fallback; a future deadline cannot be extended by accumulated fallback backoff.
 
 See [spec.md](spec.md) and the [change context](../../changes/archive/2026-12-10-freeze-deferred-quota-reset-deadlines/context.md).
+
+## Temporary pressure and reset drain
+
+A lease for the default 8,192 input and 2,048 output tokens adds one point at weight 1.0. Explicit usage budgets scale linearly. Each side has its own bound. Dividing a token count by the plan's credit balance used to erase all weekly routing weight on an otherwise idle Plus account. Pressure now stops at 99.9% without reducing a higher reading or mutating usage history.
+
+Reset drain compares whole hours until reset so a window ending in an hour takes precedence over one ending tonight. The independent earlier-reset preference on other strategies keeps its existing buckets.

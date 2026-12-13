@@ -2,7 +2,9 @@
 
 ## Purpose
 Define how the proxy protects itself under load while preserving short request paths and surfacing local overload clearly.
+
 ## Requirements
+
 ### Requirement: Downstream proxy admission is split by traffic class
 
 The system MUST enforce independent downstream admission limits for proxy HTTP requests, proxy websocket sessions, compact HTTP requests, and dashboard traffic. Exhausting one proxy lane MUST NOT consume capacity from the others.
@@ -1128,3 +1130,12 @@ The settings API MUST report, for each of `proxy_account_response_create_limit`,
 - **WHEN** the operator opens routing settings
 - **THEN** the stream limit's "Reset to inherited" action is disabled with the reason that the reserve would exceed the limit, while the reserve's reset (which would clear it to 1) stays enabled
 
+### Requirement: Warm bridge admission honors dashboard concurrency caps
+
+Reacquiring an idle stream lease MUST use the current effective account caps, fair-share threshold and routing tunables from one dashboard snapshot for keyed and unkeyed sessions. The proxy MUST resolve that snapshot before taking the pending lock.
+
+#### Scenario: A lower dashboard limit also binds a reused bridge
+- **GIVEN** a single allowed slot is occupied and the startup limit is eight
+- **WHEN** an idle session needs a stream lease
+- **THEN** the bridge rejects admission with the account stream cap error before queueing a turn
+- **AND** a held session lease needs no second slot

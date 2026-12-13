@@ -12,7 +12,7 @@ For low-volume, policy-compliant personal use, start with **Capacity weighted** 
 | Round robin | Cycles evenly through eligible accounts. | Simple and predictable, but ignores quota shape and reset timing. |
 | Fill first | Uses one account heavily before moving on. | Best for controlled drain tests; less conservative for everyday traffic. |
 | Sequential drain | Drains accounts in a fixed order. | Useful for maintenance or explicit account rotation, not a normal safety-first default. |
-| Reset drain | Prioritizes capacity near reset windows. | Helps consume expiring quota, but can create timing-shaped bursts. |
+| Reset drain | Prefers the next reset by whole hours, then the most remaining capacity in that bucket. | Helps consume expiring quota, but can create timing-shaped bursts. |
 | Single account | Pins all traffic to one selected active account. | Useful for isolation and debugging; no load balancing. |
 
 Change the strategy live in the dashboard under **Settings → Routing** — no restart required.
@@ -48,6 +48,12 @@ If a thread's owner account becomes unavailable, requests that still require tha
 - **Secondary quota** is the longer window: **weekly** on most plans, or **monthly** on plans that report only a monthly window (the monthly window is normalized into the secondary slot for routing).
 
 Account pages display each window as **percent remaining**; the sticky reallocation thresholds in Settings are **percent used**. A `Sticky secondary threshold` of `70` means "move sticky sessions off an account once more than 70% of its secondary (weekly or monthly) window has been used" — in quota terms, once less than 30% remains. Note that routing evaluates thresholds against reported usage **plus temporary in-flight pressure** (concurrent requests and leased tokens), so reallocation can begin slightly before the raw account-page numbers reach the threshold. The size of that pressure (in-flight penalty per request, leased-token weight), the account lease TTL, the overload isolation window and the error-rate weighting switch are dashboard settings under **Settings → Advanced → Routing weights and overload isolation**; a field left empty inherits the environment value or the default.
+
+A lease for 10,240 tokens adds one percentage point at the default weight. For example, with 20% weekly usage, one such stream and the default 2.5-point in-flight penalty, selection uses 23.5%. The account page still shows 80% remaining. Pressure alone cannot exhaust a window.
+
+Idle HTTP bridges check the current dashboard stream cap when the next turn needs a slot, including sessions without an API key. Lowering a cap leaves active streams running.
+
+[Routing rules](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/account-routing) · [Admission rules](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-admission-control)
 
 ### Prefer earlier reset
 
