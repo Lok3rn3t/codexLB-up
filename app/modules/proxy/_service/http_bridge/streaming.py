@@ -82,6 +82,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _HTTP_BRIDGE_PREPARED_ANCHOR_ATTR,
     _await_task_deferring_cancellation,
     _bind_http_bridge_proxy_injected_anchor,
+    _bridge_input_images_are_bounded,
     _capture_http_bridge_denied_anchor_fence,
     _effective_http_bridge_idle_ttl_seconds,
     _http_bridge_abandonment_may_settle_circuit,
@@ -1038,7 +1039,13 @@ class _HTTPBridgeStreamingMixin:
             )
             else None
         )
-        if runtime_config.enabled and (image_request or image_generation_request):
+        if runtime_config.enabled and (
+            image_generation_request
+            or (
+                image_request
+                and (force_upstream_stream_transport == "http" or not _bridge_input_images_are_bounded(payload.input))
+            )
+        ):
             record_http_bridge_routing(stage="bypass", reason="image")
             logger.info(
                 "stream_responses bypassing http bridge for image-capable request input_image=%s "

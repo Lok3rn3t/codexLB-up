@@ -67,6 +67,8 @@ pub struct NativeRequest {
     pub connect_timeout_ms: Option<u64>,
     pub proxy_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sse: Option<NativeSseOptions>,
 }
 
@@ -208,6 +210,28 @@ pub enum NativeEvent {
 #[cfg(test)]
 mod tests {
     use super::{CAPABILITIES, NativeCommand, NativeEvent, PROTOCOL_VERSION};
+
+    #[test]
+    fn request_pool_key_is_optional_on_the_wire() {
+        let mut wire = serde_json::json!({
+            "type": "request",
+            "request_id": "test",
+            "method": "POST",
+            "url": "https://example.test/responses",
+            "headers": []
+        });
+        let command =
+            serde_json::from_value::<NativeCommand>(wire.clone()).expect("read old request");
+        let encoded = serde_json::to_value(command).expect("write old request");
+        assert!(encoded.get("pool_key").is_none());
+
+        wire["pool_key"] = serde_json::json!("local-account");
+        let command = serde_json::from_value::<NativeCommand>(wire).expect("read account pool key");
+        let NativeCommand::Request(request) = command else {
+            panic!("expected request");
+        };
+        assert_eq!(request.pool_key.as_deref(), Some("local-account"));
+    }
 
     #[test]
     fn hello_contract_is_stable() {

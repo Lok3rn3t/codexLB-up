@@ -13,12 +13,14 @@ import type {
   ApiKeyCreateRequest,
   ApiKeyUpdateRequest,
 } from "@/features/api-keys/schemas";
-import { getApiKeyTrends, getApiKeyUsage7Day } from "@/features/apis/api";
+import { getApiKeyTrends, getApiKeyUsage } from "@/features/apis/api";
 
 export type ApiKeyQueryOptions = {
   /** Set false for principals the backend would answer with 403 (read-only guests). */
   enabled?: boolean;
 };
+
+type ApiKeyObservationOptions = ApiKeyQueryOptions & { days?: number };
 
 export function useApiKeys({ enabled = true }: ApiKeyQueryOptions = {}) {
   const { t } = useTranslation();
@@ -92,10 +94,10 @@ export function useApiKeys({ enabled = true }: ApiKeyQueryOptions = {}) {
   };
 }
 
-export function useApiKeyTrends(keyId: string | null, { enabled = true }: ApiKeyQueryOptions = {}) {
+export function useApiKeyTrends(keyId: string | null, { enabled = true, days = 7 }: ApiKeyObservationOptions = {}) {
   return useQuery({
-    queryKey: ["api-keys", "trends", keyId],
-    queryFn: () => getApiKeyTrends(keyId!),
+    queryKey: ["api-keys", "trends", keyId, days],
+    queryFn: () => getApiKeyTrends(keyId!, days),
     enabled: enabled && !!keyId,
     staleTime: 5 * 60_000,
     refetchInterval: 5 * 60_000,
@@ -103,10 +105,10 @@ export function useApiKeyTrends(keyId: string | null, { enabled = true }: ApiKey
   });
 }
 
-export function useApiKeyUsage7Day(keyId: string | null, { enabled = true }: ApiKeyQueryOptions = {}) {
+export function useApiKeyUsage(keyId: string | null, { enabled = true, days = 7 }: ApiKeyObservationOptions = {}) {
   return useQuery({
-    queryKey: ["api-keys", "usage-7d", keyId],
-    queryFn: () => getApiKeyUsage7Day(keyId!),
+    queryKey: ["api-keys", "usage", keyId, days],
+    queryFn: () => getApiKeyUsage(keyId!, days),
     enabled: enabled && !!keyId,
     staleTime: 2 * 60_000,
     refetchInterval: 2 * 60_000,

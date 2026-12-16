@@ -6,7 +6,6 @@ import asyncio
 import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
-from typing import cast
 
 import aiohttp
 
@@ -208,7 +207,7 @@ async def diagnose_account(
                     raise_for_status=True,
                     http_limits=_READ_LIMITS,
                 )
-                async with aclosing(cast(AsyncGenerator[str, None], stream)) as events:
+                async with aclosing(stream) as events:
                     result.outcome = await _consume(events, result, started)
     except TimeoutError:
         result.outcome = "timeout"

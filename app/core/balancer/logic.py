@@ -192,6 +192,7 @@ class AccountState:
     # neutral. The balancer derives it from the account's recent upstream
     # error rate. Deterministic strategies ignore it.
     selection_weight_multiplier: float = 1.0
+    quota_limit_percent: float | None = None
 
     @property
     def blocks_routing(self) -> bool:
@@ -644,6 +645,12 @@ def select_account(
             state.error_count = 0
         if state.cooldown_until and current < state.cooldown_until:
             continue
+        if not bypass_standard_quota and state.quota_limit_percent is not None:
+            ceiling = state.quota_limit_percent
+            if ceiling == 0 or any(
+                used is not None and used >= ceiling for used in (state.used_percent, state.secondary_used_percent)
+            ):
+                continue
         if state.error_count >= ERROR_BACKOFF_THRESHOLD:
             backoff = min(300, 30 * (2 ** (state.error_count - ERROR_BACKOFF_THRESHOLD)))
             if state.last_error_at and current - state.last_error_at < backoff:

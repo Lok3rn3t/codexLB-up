@@ -55,6 +55,7 @@ from app.modules.accounts.schemas import (
     AccountImportResponse,
     AccountOpenCodeAuthExportAccount,
     AccountProbeResponse,
+    AccountQuotaLimitResponse,
     AccountRequestUsage,
     AccountSummary,
     AccountTrendsResponse,
@@ -658,6 +659,19 @@ class AccountsService:
         if result:
             get_account_selection_cache().invalidate()
         return result
+
+    async def get_quota_limit(self, account_id: str) -> AccountQuotaLimitResponse | None:
+        account = await self._get_visible_account(account_id)
+        if account is None:
+            return None
+        return AccountQuotaLimitResponse(account_id=account.id, limit_percent=account.quota_limit_percent)
+
+    async def set_quota_limit(self, account_id: str, limit_percent: float | None) -> bool:
+        updated = await self._repo.update_quota_limit(account_id, limit_percent)
+        if updated:
+            get_account_selection_cache().invalidate()
+            await propagate_account_routing_change()
+        return updated
 
     async def delete_account(self, account_id: str, *, delete_history: bool = False) -> bool:
         # Fast path: stamp the pending-deletion marker (terminal status, hidden

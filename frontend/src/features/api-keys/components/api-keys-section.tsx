@@ -1,5 +1,5 @@
 import { KeySquare } from "lucide-react";
-import { lazy, useMemo } from "react";
+import { lazy, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -46,21 +46,42 @@ export function ApiKeysSection({
     updateMutation,
     deleteMutation,
     regenerateMutation,
+    resetUsageMutation,
   } = useApiKeys();
 
   const createDialog = useDialogState();
   const editDialog = useDialogState<ApiKey>();
   const deleteDialog = useDialogState<ApiKey>();
   const createdDialog = useDialogState<string>();
+  const resetDialog = useDialogState<ReadonlySet<string>>();
+  const resetSession = useRef<AbortController | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [resetFailures, setResetFailures] = useState<{ id: string; message: string }[]>([]);
 
   const keys = apiKeysQuery.data ?? [];
+  const keysWithLimits = keys.filter((key) => key.limits.length > 0);
+  const selectedWithLimits = new Set(keysWithLimits.filter((key) => selectedIds.has(key.id)).map((key) => key.id));
+  const resetTargets = (inventory: ApiKey[]) => {
+    const ids = resetDialog.data;
+    return disabled || !ids ? [] : inventory.filter((key) => ids.has(key.id) && key.limits.length > 0);
+  };
+  const confirmedKeys = resetTargets(keys);
+
+  useLayoutEffect(() => {
+    if (disabled || !resetDialog.open) return;
+    const session = new AbortController();
+    resetSession.current = session;
+    return () => session.abort();
+  }, [disabled, resetDialog.open]);
+
   const busy =
     disabled ||
     apiKeysQuery.isFetching ||
     createMutation.isPending ||
     updateMutation.isPending ||
     deleteMutation.isPending ||
-    regenerateMutation.isPending;
+    regenerateMutation.isPending ||
+    resetUsageMutation.isPending;
 
   const mutationError = useMemo(
     () =>
@@ -81,6 +102,38 @@ export function ApiKeysSection({
       return;
     }
     await updateMutation.mutateAsync({ keyId: editDialog.data.id, payload });
+  };
+
+  const toggleSelection = (id: string) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleResetUsage = async () => {
+    const signal = resetSession.current?.signal;
+    if (busy || !confirmedKeys.length || !signal || signal.aborted) return;
+    const refreshed = await apiKeysQuery.refetch();
+    if (signal.aborted || !refreshed.isSuccess) return;
+
+    // A changed list needs another confirmation with the updated names and prefixes.
+    const current = new Map(resetTargets(refreshed.data).map((key) => [key.id, key]));
+    const changed = confirmedKeys.some(({ id, name, keyPrefix }) => {
+      const key = current.get(id);
+      return key?.name !== name || key.keyPrefix !== keyPrefix;
+    });
+    if (current.size !== confirmedKeys.length || changed) return;
+
+    const failures = await resetUsageMutation.mutateAsync({ keyIds: confirmedKeys.map((key) => key.id), signal });
+    setSelectedIds(new Set(failures.keys()));
+    setResetFailures(confirmedKeys.flatMap((key) => {
+      const failure = failures.get(key.id);
+      return failure === undefined ? [] : [{ id: key.id, message: `${key.name}: ${failure}` }];
+    }));
+    resetDialog.hide();
   };
 
   return (
@@ -113,10 +166,40 @@ export function ApiKeysSection({
       />
 
       {mutationError ? <AlertMessage variant="error">{mutationError}</AlertMessage> : null}
+      {resetFailures.length > 0 ? (
+        <AlertMessage variant="error">
+          <span role="alert">
+            {resetFailures.map(({ id, message }) => <span className="block" key={id}>{message}</span>)}
+          </span>
+        </AlertMessage>
+      ) : null}
+      {!disabled && keysWithLimits.length > 0 ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button" size="sm" variant="outline" disabled={busy}
+            onClick={() => setSelectedIds(new Set(keysWithLimits.map((key) => key.id)))}
+          >
+            {t("apiKeys.resetUsage.selectAll")}
+          </Button>
+          {selectedWithLimits.size > 0 ? (
+            <>
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setSelectedIds(new Set())}>
+                {t("apiKeys.resetUsage.clearSelection")}
+              </Button>
+              <Button type="button" size="sm" disabled={busy} onClick={() => resetDialog.show(selectedWithLimits)}>
+                {t("apiKeys.resetUsage.resetSelected", { count: selectedWithLimits.size })}
+              </Button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
       <ApiKeyTable
         keys={keys}
         busy={busy}
+        selectedIds={selectedWithLimits}
+        onToggleSelection={!disabled && keysWithLimits.length > 0 ? toggleSelection : undefined}
+        onResetUsage={disabled ? undefined : (key) => resetDialog.show(new Set([key.id]))}
         onEdit={(apiKey) => editDialog.show(apiKey)}
         onDelete={(apiKey) => deleteDialog.show(apiKey)}
         onRegenerate={(apiKey) => {
@@ -162,6 +245,23 @@ export function ApiKeysSection({
           });
         }}
       />
+      <ConfirmDialog
+        open={resetDialog.open}
+        title={t("apiKeys.resetUsage.action")}
+        description={confirmedKeys.length ? t("apiKeys.resetUsage.description") : t("common.states.unavailable")}
+        confirmLabel={t("apiKeys.resetUsage.action")}
+        confirmDisabled={busy || !confirmedKeys.length}
+        keepOpenOnConfirm
+        onOpenChange={(open) => {
+          if (!resetUsageMutation.isPending) resetDialog.onOpenChange(open);
+        }}
+        onConfirm={() => void handleResetUsage()}
+      >
+        {apiKeysQuery.error ? <AlertMessage variant="error">{t("apiKeys.toasts.loadFailed")}</AlertMessage> : null}
+        <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-sm">
+          {confirmedKeys.map((key) => <li key={key.id}>{key.name} ({key.keyPrefix})</li>)}
+        </ul>
+      </ConfirmDialog>
     </section>
   );
 }

@@ -21,6 +21,7 @@ from app.core.upstream_proxy import ResolvedProxyEndpoint, ResolvedUpstreamRoute
 from app.core.utils.time import utcnow
 from app.db.models import ApiKeyLimit, RequestLog
 from app.db.session import SessionLocal
+from app.modules.proxy._service import warmup as warmup_module
 from app.modules.usage.repository import UsageRepository
 
 pytestmark = pytest.mark.integration
@@ -130,6 +131,81 @@ def _install_successful_warmup_stub(monkeypatch: pytest.MonkeyPatch, captured_mo
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("compact_status", "upstream_status", "events", "usage", "succeeds"),
+    [
+        (404, None, ("response.completed",), 9, True),
+        (502, 404, ("response.completed",), None, True),
+        (404, None, ("response.created",), None, False),
+        (404, None, ("response.failed",), None, False),
+        (404, None, ("response.incomplete",), None, False),
+        (503, None, (), None, False),
+    ],
+)
+async def test_warmup_retries_missing_compact_on_same_account(
+    async_client, monkeypatch, compact_status, upstream_status, events, usage, succeeds
+):
+    upstream_id = "acc-warmup-fallback"
+    local_id = await _import_account(async_client, upstream_id, "warmup-fallback@example.com")
+    await _add_primary_usage(local_id, used_percent=0.0, window_minutes=300)
+    _install_successful_warmup_stub(monkeypatch, [])
+    route = ResolvedUpstreamRoute(
+        mode="account_bound",
+        pool_id="pool",
+        endpoint=ResolvedProxyEndpoint("ep", "http", "proxy.test", 8080),
+    )
+    monkeypatch.setattr(proxy_module.ProxyService, "_resolve_upstream_route_for_account", AsyncMock(return_value=route))
+
+    compact_calls = []
+    stream_calls = []
+    closed = []
+
+    async def compact(payload, headers, token, account, **kwargs):
+        compact_calls.append((payload, headers, token, account, kwargs))
+        raise ProxyResponseError(
+            compact_status,
+            openai_error("upstream_error", "Compact unavailable"),
+            upstream_status_code=upstream_status,
+        )
+
+    async def stream(payload, headers, token, account, **kwargs):
+        stream_calls.append((payload, headers, token, account, kwargs))
+        try:
+            for kind in events:
+                response = {"id": "warmup-result"}
+                if usage is not None:
+                    response["usage"] = {"input_tokens": usage, "output_tokens": 1}
+                yield f"data: {json.dumps({'type': kind, 'response': response})}\n\n"
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(proxy_module, "core_compact_responses", compact)
+    monkeypatch.setattr(warmup_module, "core_stream_responses", stream)
+    response = await async_client.post("/v1/warmup", json={"mode": "normal"})
+    assert response.status_code == 200
+    assert bool(response.json()["submitted"]) is succeeds
+    assert len(compact_calls) == 1
+    if compact_status == 503:
+        assert stream_calls == []
+    else:
+        assert len(stream_calls) == 1
+        compact_payload, compact_headers, compact_token, compact_account, _ = compact_calls[0]
+        payload, headers, token, account, kwargs = stream_calls[0]
+        assert (headers, token, account) == (compact_headers, compact_token, compact_account)
+        assert account == upstream_id
+        assert payload.model == compact_payload.model
+        assert payload.to_payload().get("max_output_tokens") is None
+        assert kwargs["route"] is route
+        assert kwargs["codex_lb_account_id"] == local_id
+        assert kwargs["suppress_live_usage"] is True
+        assert closed == [True]
+
+    async with SessionLocal() as session:
+        log = (await session.execute(select(RequestLog).where(RequestLog.request_kind == "warmup"))).scalar_one()
+    assert log.input_tokens == usage
+
+
+@pytest.mark.asyncio
 async def test_warmup_normal_mode_uses_configured_model_and_logs_warmup_kind(async_client, monkeypatch):
     await _enable_api_key_auth(async_client)
     settings_response = await async_client.put(
@@ -229,6 +305,7 @@ async def test_warmup_compact_keeps_local_account_and_upstream_route_separate(as
         route=None,
         route_trace=None,
         chatgpt_account_id=None,
+        codex_lb_account_id=None,
         allow_direct_egress=True,
     ):
         del headers, access_token, session
@@ -236,6 +313,7 @@ async def test_warmup_compact_keeps_local_account_and_upstream_route_separate(as
         captured["account_id"] = account_id
         captured["route"] = route
         captured["chatgpt_account_id"] = chatgpt_account_id
+        captured["codex_lb_account_id"] = codex_lb_account_id
         captured["allow_direct_egress"] = allow_direct_egress
         if route_trace is not None and route is not None:
             route_trace.record(route=route, fallback_used=False)
@@ -262,6 +340,7 @@ async def test_warmup_compact_keeps_local_account_and_upstream_route_separate(as
     assert captured["model"] == "gpt-5.4-nano"
     assert captured["account_id"] == upstream_account_id
     assert captured["chatgpt_account_id"] == upstream_account_id
+    assert captured["codex_lb_account_id"] == eligible_id
     assert captured["route"] is route
     assert captured["allow_direct_egress"] is False
     assert captured["route_account_id"] == eligible_id

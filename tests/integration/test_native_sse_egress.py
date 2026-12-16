@@ -828,6 +828,7 @@ async def _compact(
     *,
     routed: bool,
     marker: str = "compact-probe",
+    codex_lb_account_id: str | None = None,
     session: aiohttp.ClientSession | None = None,
     own_codex_client: bool = False,
     selected_route: ResolvedUpstreamRoute | None = None,
@@ -859,7 +860,41 @@ async def _compact(
         else None,
         route_trace=route_trace,
         allow_direct_egress=not routed,
+        codex_lb_account_id=codex_lb_account_id,
     )
+
+
+@pytest.mark.asyncio
+async def test_direct_compact_reuses_connections_only_within_the_local_account(
+    monkeypatch: pytest.MonkeyPatch, native_worker: SubprocessNativeEgressClient
+) -> None:
+    exchanges: list[tuple[asyncio.StreamWriter, bytes]] = []
+
+    async def handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, head: bytes, body: bytes) -> None:
+        while True:
+            exchanges.append((writer, head + body))
+            await _start_chunked_response(writer, content_type="application/json")
+            await _write_chunk(writer, b'{"object":"response.compact","id":"compact-ok"}')
+            await _finish_chunks(writer)
+            head, body = await _read_request(reader)
+
+    async with _serve_http(handler) as base_url, asyncio.timeout(10):
+        try:
+            # The upstream account is identical for every call.
+            for local_id in ("local-seat-a", "local-seat-b", "local-seat-a"):
+                result = await _compact(
+                    base_url, native_worker, monkeypatch, routed=False, codex_lb_account_id=local_id
+                )
+                assert result.id == "compact-ok"
+        finally:
+            # Release keep-alive connections before the server waits for its handlers.
+            for writer, _ in exchanges:
+                writer.close()
+
+    first, second, repeated = exchanges
+    assert first[0] is not second[0]
+    assert first[0] is repeated[0]
+    assert all(b"local-seat-" not in wire and b"pool_key" not in wire for _, wire in exchanges)
 
 
 _COMPACT_EVENTS = (

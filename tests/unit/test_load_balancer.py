@@ -25,7 +25,7 @@ from app.core.balancer import (
     plausible_rate_limit_reset_at,
     select_account,
 )
-from app.core.balancer.logic import DRAIN_PRIMARY_THRESHOLD_PCT, PROBE_QUIET_SECONDS
+from app.core.balancer.logic import DRAIN_PRIMARY_THRESHOLD_PCT, ERROR_BACKOFF_THRESHOLD, PROBE_QUIET_SECONDS
 from app.core.usage.quota import apply_usage_quota
 from app.db.models import Account, AccountStatus, UsageHistory
 from app.modules.proxy._load_balancer.tunables import RoutingTunables
@@ -55,6 +55,18 @@ def test_select_account_picks_lowest_used_percent():
     result = select_account(states, routing_strategy="usage_weighted")
     assert result.account is not None
     assert result.account.account_id == "b"
+
+
+def test_zero_account_quota_limit_blocks_backoff_fallback_without_usage():
+    state = AccountState(
+        "owner",
+        AccountStatus.ACTIVE,
+        error_count=ERROR_BACKOFF_THRESHOLD,
+        last_error_at=999,
+        quota_limit_percent=0,
+    )
+    assert select_account([state], now=1000, hard_owner_pool=True).account is None
+    assert select_account([state], now=1000, hard_owner_pool=True, ignore_standard_quota=True).account is state
 
 
 def test_select_account_applies_planner_cold_start_penalty():
