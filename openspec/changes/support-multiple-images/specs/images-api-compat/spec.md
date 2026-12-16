@@ -35,6 +35,31 @@ The public generations and edits endpoints SHALL accept non-streaming batches of
 - **WHEN** per-image admission completes
 - **THEN** the service SHALL release the unused reservation and skip upstream dispatch
 
+#### Scenario: A limited key receives an image without usage
+
+- **WHEN** a provider returns a successful image without usage for a batch reservation with applicable limits
+- **THEN** the service MUST release the reservation and return HTTP 503 with `usage_settlement_failed` before the next image
+- **AND** an existing provider error MUST take precedence over a missing usage report
+- **AND** a single image or a key without an applicable limit retains the existing response behavior
+
+#### Scenario: A limited batch receives an incomplete token count
+
+- **WHEN** the provider returns a successful image with only one of the input and output token counts
+- **THEN** the service MUST account for the reported usage once and return HTTP 503 with `usage_settlement_failed` before starting another image
+- **AND** explicitly reported zero counts MUST count as present
+- **AND** requests for one image or without applicable limits SHALL retain their existing behavior
+
+#### Scenario: The provider reports usage on a failed or incomplete image
+
+- **WHEN** the provider reports image token counts on a failed or incomplete operation in a batch
+- **THEN** the service MUST preserve the reported usage once and return the provider error without starting another image
+
+#### Scenario: The caller cancels during cleanup or settlement
+
+- **WHEN** the caller cancels while the upstream stream closes or the recorded charge is pending
+- **THEN** the service MUST propagate cancellation without starting another image
+- **AND** a tracked writer MUST finish the original settlement without a duplicate charge
+
 ## MODIFIED Requirements
 
 ### Requirement: OpenAI-compatible image generation endpoint
@@ -88,7 +113,7 @@ The Images adapter SHALL submit one internal `/v1/responses` request per image. 
 
 ### Requirement: Image routes participate in usage accounting and policy
 
-Images SHALL apply API-key model allowlists and limits to the public model and log it when the upstream response ID is known. Each reservation MUST settle once from `tool_usage.image_gen` or be released if usage is absent. The internal Responses stream MUST NOT settle it. Single-image and streaming calls SHALL retain completed results and track fallback release when finalization fails. Batches MUST confirm each charge or release.
+Images SHALL apply API-key model allowlists and limits to the public model and log it when the upstream response ID is known. Each reservation MUST settle once from `tool_usage.image_gen` or be released if usage is absent. The internal Responses stream MUST NOT settle it. Single-image and streaming calls SHALL retain completed results and track fallback release when finalization fails. Limited batches MUST confirm each charge before continuing.
 
 #### Scenario: API key allowed-model policy blocks gpt-image-2
 
@@ -110,6 +135,7 @@ Images SHALL apply API-key model allowlists and limits to the public model and l
 
 #### Scenario: A batch operation receives no measured usage
 
-- **GIVEN** an image succeeds without `tool_usage.image_gen`
+- **GIVEN** an image without applicable limits succeeds without `tool_usage.image_gen`
 - **WHEN** the reservation release succeeds on the initial attempt or its fallback
 - **THEN** the batch SHALL accept the release as confirmed settlement
+- **AND** an operation with applicable limits MUST still stop when usage is absent

@@ -493,13 +493,19 @@ class _ApiKeyUsageMixin:
             cached_input_tokens=int(cached_input_tokens or 0) if has_usage else None,
             service_tier=None,
         )
-        return await self._settle_stream_api_key_usage(
+        settled = await self._settle_stream_api_key_usage(
             api_key,
             reservation,
             settlement,
             request_id=request_id,
             require_usage_commit=require_usage_commit,
         )
+        # Account for every reported token above. A missing count cannot
+        # confirm the full charge for a limited batch, even if the known
+        # portion was committed. An explicitly reported zero is valid.
+        if require_usage_commit and reservation is not None and reservation.has_applicable_limits:
+            return settled and input_tokens is not None and output_tokens is not None
+        return settled
 
     async def _settle_stream_api_key_usage(
         self,
@@ -514,7 +520,6 @@ class _ApiKeyUsageMixin:
         """Settle stream reservation. Returns True if settled."""
         if api_key is None or api_key_reservation is None:
             return True
-        wait_for_settlement = wait_for_settlement or require_usage_commit
 
         reservation_id = api_key_reservation.reservation_id
         model_name = api_key_reservation.model or settlement.model or ""
@@ -524,7 +529,10 @@ class _ApiKeyUsageMixin:
         output_tokens = settlement.output_tokens
         cached_input_tokens = settlement.cached_input_tokens
         service_tier = settlement.service_tier
-        has_measured_usage = input_tokens is not None and output_tokens is not None
+        # A release-only operation can retry its release once inline.
+        # Failed charges leave fallback release to the task tracker.
+        if require_usage_commit and input_tokens is None and output_tokens is None:
+            wait_for_settlement = True
         # Images batches wait for the outcome of the normal finalize
         # transaction, including its finite database retries. The live stream
         # retry loop can outlive its short wait and charge after a 503.
@@ -583,7 +591,7 @@ class _ApiKeyUsageMixin:
                     # a failed release; retry only when the fallback itself is
                     # unconfirmed.
                     continue
-            return fallback_task.result() and not (require_usage_commit and has_measured_usage)
+            return fallback_task.result()
 
         async def _settle_once() -> bool:
             if retry_credit_usage:
@@ -642,6 +650,17 @@ class _ApiKeyUsageMixin:
             request_id=request_id,
             retry_settlement=_retry_charge_credit_usage if retry_credit_usage else None,
         )
+        if require_usage_commit:
+            # A live batch waits for the finite transaction, including its
+            # database retries. Disconnecting cancels only the waiter. The
+            # tracker remains responsible for the writer and any release.
+            try:
+                return await wait_on_shared_future(task, scheduler=scheduler)
+            except asyncio.CancelledError:
+                caller = asyncio.current_task()
+                if not task.cancelled() or (caller is not None and caller.cancelling()):
+                    raise
+                return False
         if wait_for_settlement:
             # Health writes still require confirmation. If charging takes
             # longer than this wait, its tracked retry keeps ownership.

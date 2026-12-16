@@ -6,6 +6,7 @@ The Images API rejects multiple output images even though it can generate the re
 
 - Support 1 to 10 outputs on non-streaming image generation and edit requests.
 - Account for each dispatched image independently and return aggregated results in order.
+- Stop a limited batch if either token count is missing, while retaining the usage the provider reported.
 
 ## Capabilities
 

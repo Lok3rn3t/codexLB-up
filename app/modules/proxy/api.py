@@ -3295,7 +3295,11 @@ async def _prime_upstream_stream(
             async for chunk in iterator:
                 yield chunk
         finally:
-            await _shared_await_cleanup_deferring_cancellation(_aclose_stream(iterator), scheduler=scheduler)
+            cancelled = await _shared_await_cleanup_deferring_cancellation(
+                _aclose_stream(iterator), scheduler=scheduler
+            )
+            if cancelled is not None:
+                raise cancelled
 
     return _replay(), None
 
@@ -3315,7 +3319,7 @@ async def _settle_collected_image_usage(
     input_tokens = captured.get("image_input_tokens")
     output_tokens = captured.get("image_output_tokens")
     cached_input_tokens = captured.get("image_cached_input_tokens")
-    settlement = _finalize_image_reservation(
+    return await _finalize_image_reservation(
         context.service,
         api_key,
         reservation,
@@ -3325,14 +3329,6 @@ async def _settle_collected_image_usage(
         cached_input_tokens=cached_input_tokens if isinstance(cached_input_tokens, int) else None,
         require_usage_commit=require_usage_commit,
     )
-    if not require_usage_commit:
-        return await settlement
-    confirmed, cancelled = await _shared_await_result_deferring_cancellation(
-        settlement, scheduler=scheduler_for(context.service)
-    )
-    if cancelled is not None:
-        raise cancelled
-    return confirmed
 
 
 def _image_usage_settlement_error(
@@ -3568,9 +3564,8 @@ async def _proxy_images_generation_request(
     if require_usage_commit and not await _image_batch_can_dispatch(request, context, reservation):
         return Response(status_code=499)
 
-    # We always need an upstream stream because tool_usage.image_gen only
-    # appears on response.completed. For non-streaming clients we drain the
-    # stream and translate to a JSON envelope.
+    # Drain the upstream stream to capture tool_usage.image_gen from the
+    # terminal response even when the caller expects a JSON envelope.
     # Pass ``api_key_reservation=None`` so the standard stream settlement
     # in ``_settle_stream_api_key_usage`` does NOT release/finalize the
     # reservation from ``response.usage`` (which is typically empty for
@@ -3683,6 +3678,7 @@ async def _proxy_images_generation_request(
             response_payload, error_envelope = await images_service_module.collect_responses_stream_for_images(
                 primed_upstream,
                 captured=captured,
+                capture_error_usage=require_usage_commit,
             )
         finally:
             cancelled = await _shared_await_cleanup_deferring_cancellation(
@@ -3736,10 +3732,6 @@ async def _proxy_images_generation_request(
             error_envelope,
             headers=rate_limit_headers,
         )
-    if not settlement_confirmed:
-        return _image_usage_settlement_error(
-            request, rate_limit_headers, route=route, model=public_model, started_at=started_at
-        )
     assert response_payload is not None
     images_result = images_service_module.images_response_from_responses(response_payload)
     if not isinstance(images_result, V1ImageResponse):
@@ -3757,6 +3749,10 @@ async def _proxy_images_generation_request(
             image_status,
             images_result,
             headers=rate_limit_headers,
+        )
+    if not settlement_confirmed:
+        return _image_usage_settlement_error(
+            request, rate_limit_headers, route=route, model=public_model, started_at=started_at
         )
     record_images_route_observability(
         route=route,
@@ -4009,6 +4005,7 @@ async def _proxy_images_edit_request(
             response_payload, error_envelope = await images_service_module.collect_responses_stream_for_images(
                 primed_upstream,
                 captured=captured,
+                capture_error_usage=require_usage_commit,
             )
         finally:
             cancelled = await _shared_await_cleanup_deferring_cancellation(
@@ -4062,10 +4059,6 @@ async def _proxy_images_edit_request(
             error_envelope,
             headers=rate_limit_headers,
         )
-    if not settlement_confirmed:
-        return _image_usage_settlement_error(
-            request, rate_limit_headers, route=route, model=public_model, started_at=started_at
-        )
     assert response_payload is not None
     images_result = images_service_module.images_response_from_responses(response_payload)
     if not isinstance(images_result, V1ImageResponse):
@@ -4083,6 +4076,10 @@ async def _proxy_images_edit_request(
             image_status,
             images_result,
             headers=rate_limit_headers,
+        )
+    if not settlement_confirmed:
+        return _image_usage_settlement_error(
+            request, rate_limit_headers, route=route, model=public_model, started_at=started_at
         )
     record_images_route_observability(
         route=route,
