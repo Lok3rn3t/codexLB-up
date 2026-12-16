@@ -145,3 +145,10 @@ See the [release decision, updater setup and upgrade rehearsal](releases/1.27.7.
 The Helm example in the release notes selects the existing external database
 mode and links to the bundled installation guide. A bare chart install uses
 a placeholder password and lacks a first-install migration path.
+
+## Stable 1.27.8 publication
+
+See the [release decision and manual upgrade checks](releases/1.27.8.md).
+The optional deployment operator is retired. The footer continues to link
+to the latest stable release. Separately installed services require
+[explicit retirement](../deployment-updates/context.md).

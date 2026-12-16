@@ -39,7 +39,7 @@ Maintained fork of [Soju06/codex-lb](https://github.com/Soju06/codex-lb). See th
 
 ## Quick Start
 
-**Upgrading an existing installation?** Follow the [1.27.7 maintenance steps](docs/distribution.md#upgrading-to-1277).
+**Upgrading an existing installation?** Follow the [1.27.8 maintenance steps](docs/distribution.md#upgrading-to-1278).
 Back up your database and encryption key. Stop all writers before crossing the
 1.27.5 credit migration. Install releases manually. If you configured the
 [optional 1.27.7 service](docs/updates.md#retire-the-1277-service), retire it before upgrading.
@@ -69,11 +69,11 @@ see [Getting started](https://lok3rn3t.github.io/codexLB-up/getting-started/).
 ### Migrating from the original codex-lb
 
 For `codex-lb==1.25.0b9` (`ghcr.io/soju06/codex-lb:1.25.0-beta.9`),
-replace the application image with `ghcr.io/lok3rn3t/codexlb-up:1.27.7`.
+replace the application image with `ghcr.io/lok3rn3t/codexlb-up:1.27.8`.
 Drain requests and pending credit reservations. Stop all writers, then back up
 the database, encryption key and data directory. Keep the existing mounts,
 environment, ports and networks. Normal startup applies the schema updates.
-Follow the [maintenance steps](docs/distribution.md#upgrading-to-1277) and
+Follow the [maintenance steps](docs/distribution.md#upgrading-to-1278) and
 [Docker migration and rollback instructions](docs/distribution.md#upgrading-from-the-original-beta9)
 before changing the image. Older versions use incompatible credit units.
 
