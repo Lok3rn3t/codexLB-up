@@ -118,13 +118,12 @@ async def test_promoted_oversized_payload_bypass_is_counted_and_pins_http(
 
 @pytest.mark.asyncio
 async def test_promoted_image_bypass_is_counted_without_pinning_http(async_client, promotion_transport, monkeypatch):
-    # Regression for #2363: the image bypass frees bridge pending slots, and it
-    # must keep doing that, but an inline ``data:`` image below the frame budget
-    # must no longer drag the request onto the upstream HTTP transport.
+    # An image outside the narrow bridge contract still follows the standard
+    # raw upstream transport policy.
     upstreams, raw_calls, _ = promotion_transport
     routing_counter = Mock()
     monkeypatch.setattr(observability, "http_bridge_routing_total", routing_counter)
-    history = _image_history("data:image/png;base64,aGVsbG8=")
+    history = _image_history("data:image/webp;base64,aGVsbG8=")
     response = await async_client.post("/v1/responses", json={"model": "gpt-5.4", "input": history})
     assert response.status_code == 200, response.text
     assert not upstreams
@@ -134,12 +133,24 @@ async def test_promoted_image_bypass_is_counted_without_pinning_http(async_clien
 
 
 @pytest.mark.asyncio
-async def test_historical_image_does_not_pin_later_turns_to_http(async_client, promotion_transport):
-    # The reported production shape: Codex keeps earlier screenshots in the
-    # input, so before #2363 one historical image pinned every later turn of the
-    # thread to the degraded upstream HTTP path.
+@pytest.mark.parametrize("position", [0, -1])
+async def test_bounded_inline_image_reaches_bridge(async_client, promotion_transport, position):
     upstreams, raw_calls, _ = promotion_transport
-    history = _image_history("data:image/png;base64,aGVsbG8=", position=0)
+    image = "data:image/png;base64,aGVsbG8="
+    history = _image_history(image, position=position)
+    response = await async_client.post("/v1/responses", json={"model": "gpt-5.4", "input": history})
+    assert response.status_code == 200, response.text
+    assert len(upstreams) == 1
+    assert len(upstreams[0].sent_text) == 1
+    assert image in upstreams[0].sent_text[0]
+    assert raw_calls == []
+
+
+@pytest.mark.asyncio
+async def test_inline_image_over_budget_bypasses_bridge(async_client, promotion_transport, monkeypatch):
+    upstreams, raw_calls, _ = promotion_transport
+    monkeypatch.setattr(helpers, "_INLINE_IMAGE_MAX_BYTES", 4)
+    history = _image_history("data:image/jpeg;base64,aGVsbG8=")
     response = await async_client.post("/v1/responses", json={"model": "gpt-5.4", "input": history})
     assert response.status_code == 200, response.text
     assert not upstreams
@@ -233,10 +244,7 @@ async def test_external_image_url_scheme_match_is_case_insensitive(async_client,
 
 
 @pytest.mark.asyncio
-async def test_inline_image_inside_a_tool_output_does_not_pin_http(async_client, promotion_transport):
-    # The counterpart that makes the clause above narrow rather than a
-    # reinstatement of the old blanket pin: an inline image nested just as
-    # deeply is carried by the websocket unchanged, so it must not pin.
+async def test_inline_image_inside_a_tool_output_reaches_bridge(async_client, promotion_transport):
     upstreams, raw_calls, _ = promotion_transport
     history = _promotion_history()
     history[-1] = {
@@ -246,8 +254,9 @@ async def test_inline_image_inside_a_tool_output_does_not_pin_http(async_client,
     }
     response = await async_client.post("/v1/responses", json={"model": "gpt-5.4", "input": history})
     assert response.status_code == 200, response.text
-    assert not upstreams
-    assert raw_calls[-1]["upstream_transport"] == "auto"
+    assert len(upstreams) == 1
+    assert "data:image/png;base64,aGVsbG8=" in upstreams[0].sent_text[0]
+    assert raw_calls == []
 
 
 @pytest.mark.asyncio

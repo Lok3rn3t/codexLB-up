@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import json
 import logging
@@ -1122,6 +1123,31 @@ def _http_bridge_precreated_retry_failure_error(
         )
     message = str(exc).strip() or "HTTP bridge pre-created retry failed"
     return 502, "upstream_unavailable", message, "server_error", None
+
+
+_INLINE_IMAGE_MAX_BYTES: Final = 5_000_000
+_INLINE_IMAGE_DATA_TYPES: Final = frozenset({"data:image/png;base64", "data:image/jpeg;base64"})
+
+
+def _bridge_input_images_are_bounded(value: JsonValue) -> bool:
+    if isinstance(value, list):
+        return all(_bridge_input_images_are_bounded(item) for item in value)
+    if not is_json_mapping(value):
+        return True
+    if value.get("type") == "input_image":
+        image_url = value.get("image_url")
+        if not isinstance(image_url, str):
+            return False
+        prefix, separator, encoded = image_url.partition(",")
+        max_encoded = ((_INLINE_IMAGE_MAX_BYTES + 2) // 3) * 4
+        if not separator or prefix.lower() not in _INLINE_IMAGE_DATA_TYPES or len(encoded) > max_encoded:
+            return False
+        try:
+            if not 0 < len(base64.b64decode(encoded, validate=True)) <= _INLINE_IMAGE_MAX_BYTES:
+                return False
+        except ValueError:
+            return False
+    return all(_bridge_input_images_are_bounded(child) for child in value.values())
 
 
 def _trim_http_bridge_previous_response_input_items(input_items: list[JsonValue]) -> list[JsonValue]:
