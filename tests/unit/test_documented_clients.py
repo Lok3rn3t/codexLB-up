@@ -26,6 +26,12 @@ def test_opencode_download_matches_guide_and_bundled_models() -> None:
         efforts = {level["effort"] for level in model["supported_reasoning_levels"]}
         assert options["settings"]["reasoningEffort"] in efforts
         assert "codexLB" in options["name"]
+        if "modelID" not in options:
+            assert [variant["id"] for variant in options["variants"]] == [
+                level["effort"] for level in model["supported_reasoning_levels"]
+            ]
+            for variant in options["variants"]:
+                assert variant["settings"] == {"reasoningEffort": variant["id"], "reasoningSummary": "detailed"}
     for suffix, effort in (("", "xhigh"), ("-max", "max"), ("-persistent", "persistent")):
         alias = f"gpt-6.3-astra{suffix}"
         options = provider["models"][alias]

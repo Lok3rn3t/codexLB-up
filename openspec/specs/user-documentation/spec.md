@@ -136,6 +136,12 @@ variable for the key, and send Responses requests. The Persistent picker entry
 MUST transmit the supported Astra model ID and distinguish a proxy mode
 selection from client orchestration.
 
+#### Scenario: Choosing a model-specific effort
+
+- **WHEN** a user selects a reasoning variant on a base model
+- **THEN** available choices match its bundled effort list
+- **AND** the selected variant keeps the detailed reasoning summary
+
 #### Scenario: Selecting the Max alias
 
 - **WHEN** the user selects the codexLB Max entry in OpenCode

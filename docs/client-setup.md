@@ -310,6 +310,25 @@ This example uses the [OpenCode 2.5.1](https://github.com/anomalyco/opencode/rel
 adapter. The `codexLB` entries in `/models` use the limits shown below.
 Remove models your key cannot access. The output limit is a client setting.
 
+Use the [variant selector](https://opencode.ai/docs/models/#variants) to change
+the reasoning effort for the selected model. For a single command, append
+`#` and the effort to its OpenCode name.
+
+| Model | Available variants |
+| --- | --- |
+| GPT-6.3 Astra | `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent` |
+| GPT-6.2 Astra and Sol, GPT-6.1 Sol and Terra, GPT-6 Astra and Sol | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` |
+| GPT-6 Luna | `low`, `medium`, `high`, `xhigh`, `max` |
+
+Each variant sets a single `reasoningEffort` and keeps `reasoningSummary` at
+`detailed`. The separate Max and Persistent entries are shortcuts for Astra 6.3.
+The values `ultra` and `persistent` select proxy modes. OpenCode controls its
+own tools, delegation and task lifetime.
+
+```sh
+opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
+```
+
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
@@ -327,7 +346,16 @@ Remove models your key cannot access. The output limit is a client setting.
           "name": "GPT-6.3 Astra · codexLB",
           "capabilities": { "reasoning": { "supported": true } },
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 }
+          "limit": { "context": 272000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } },
+            { "id": "persistent", "settings": { "reasoningEffort": "persistent", "reasoningSummary": "detailed" } }
+          ]
         },
         "gpt-6.3-astra-max": {
           "modelID": "gpt-6.3-astra",
@@ -347,31 +375,98 @@ Remove models your key cannot access. The output limit is a client setting.
           "name": "GPT-6.2 Astra · codexLB",
           "capabilities": { "reasoning": { "supported": true } },
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 }
+          "limit": { "context": 272000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
         },
         "gpt-6.2-sol": {
           "name": "GPT-6.2 Sol · codexLB",
           "capabilities": { "reasoning": { "supported": true } },
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 500000, "output": 65536 }
+          "limit": { "context": 500000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
+        },
+        "gpt-6.1-sol": {
+          "name": "GPT-6.1 Sol · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+          "limit": { "context": 500000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
         },
         "gpt-6.1-terra": {
           "name": "GPT-6.1 Terra · codexLB",
           "capabilities": { "reasoning": { "supported": true } },
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 500000, "output": 65536 }
+          "limit": { "context": 500000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
+        },
+        "gpt-6-sol": {
+          "name": "GPT-6 Sol · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+          "limit": { "context": 272000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
         },
         "gpt-6-luna": {
           "name": "GPT-6 Luna · codexLB",
           "capabilities": { "reasoning": { "supported": true } },
           "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 }
+          "limit": { "context": 272000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
+          ]
         },
         "gpt-6-astra": {
           "name": "GPT-6 Astra · codexLB",
           "capabilities": { "reasoning": { "supported": true } },
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 }
+          "limit": { "context": 272000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
         }
       }
     }
