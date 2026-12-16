@@ -89,9 +89,26 @@ async def _has_active_proxy_bindings(session: AsyncSession) -> bool:
         return False
 
 
+class ReauthTargetNotFoundError(OAuthError):
+    def __init__(self) -> None:
+        super().__init__("reauth_target_not_found", "Reauthentication target not found.", status_code=404)
+
+
+async def _require_reauth_target(session: AsyncSession, account_id: str) -> None:
+    # A row pending deletion still permits credential replacement. Only a
+    # missing row is ineligible, including one purged during a pending flow.
+    target = select(Account.id).where(Account.id == account_id).with_for_update(read=True, key_share=True)
+    if await session.scalar(target) is None:
+        raise ReauthTargetNotFoundError()
+
+
 async def _oauth_route(intended_account_id: str | None = None) -> ResolvedUpstreamRoute | None:
     async with get_background_session() as session:
-        strict = True if intended_account_id is None and await _has_active_proxy_bindings(session) else None
+        if intended_account_id is not None:
+            await _require_reauth_target(session, intended_account_id)
+        # An active account binding wins before the resolver considers the
+        # default pool. Unbound targets keep the enrollment fallback policy.
+        strict = await _has_active_proxy_bindings(session)
         try:
             return await resolve_upstream_route(
                 session,
@@ -99,7 +116,7 @@ async def _oauth_route(intended_account_id: str | None = None) -> ResolvedUpstre
                 operation="oauth",
                 scope="account" if intended_account_id is not None else "bootstrap",
                 # strict=True forces default-pool requirement; None defers to dashboard setting
-                strict=strict,
+                strict=strict or None,
             )
         except UpstreamProxyRouteError as exc:
             raise OAuthError(exc.reason, str(exc), status_code=502) from exc
@@ -556,6 +573,9 @@ class OauthService:
             return OauthCompleteResponse(status="pending")
 
     async def _start_browser_flow(self, *, intended_account_id: str | None = None) -> OauthStartResponse:
+        if intended_account_id is not None:
+            async with get_background_session() as session:
+                await _require_reauth_target(session, intended_account_id)
         await self._wait_for_callback_server_stop()
 
         flow_id = secrets.token_urlsafe(12)
@@ -745,6 +765,9 @@ class OauthService:
         try:
             route = await _oauth_route(intended_account_id)
             device = await request_device_code(route=route, allow_direct_egress=route is None)
+        except ReauthTargetNotFoundError:
+            # No flow started. Do not overwrite the last recorded status.
+            raise
         except OAuthError as exc:
             await self._set_error(exc.message)
             raise

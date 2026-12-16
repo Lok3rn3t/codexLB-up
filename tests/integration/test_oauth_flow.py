@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from aiohttp import ClientSession, web
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 
 import app.modules.oauth.service as oauth_module
 from app.core.auth import generate_unique_account_id
@@ -105,6 +106,20 @@ def _oauth_state_token(authorization_url: str) -> str:
     return parse_qs(parsed.query)["state"][0]
 
 
+def _reauth_account(account_id: str) -> Account:
+    token = TokenEncryptor().encrypt("test-token")
+    return Account(
+        id=account_id,
+        email="reauth@example.com",
+        plan_type="plus",
+        access_token_encrypted=token,
+        refresh_token_encrypted=token,
+        id_token_encrypted=token,
+        last_refresh=utcnow(),
+        status=AccountStatus.REAUTH_REQUIRED,
+    )
+
+
 @pytest.mark.asyncio
 async def test_manual_callback_api_sanitizes_unexpected_exception():
     class FailingOauthService:
@@ -160,6 +175,9 @@ async def test_manual_callback_service_sanitizes_unexpected_exception(monkeypatc
     # Persist the flow durably (real flows are written to the shared DB at start)
     # so the reconciliation gate keeps it rather than dropping it as stale.
     async with SessionLocal() as session:
+        if target_id is not None:
+            session.add(_reauth_account(target_id))
+            await session.commit()
         await OAuthFlowRepository(session, TokenEncryptor()).create(
             oauth_module.OAuthFlowRecord(
                 flow_id="flow-1",
@@ -1336,6 +1354,84 @@ async def test_oauth_start_falls_back_to_device_on_os_error(async_client, monkey
     payload = start.json()
     assert payload["method"] == "device"
     assert payload["deviceAuthId"] == "dev_fallback"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["device", "browser"])
+async def test_unknown_reauth_target_never_starts_a_flow(async_client, monkeypatch, method):
+    server_start = AsyncMock()
+    request_code = AsyncMock(side_effect=OAuthError("unexpected", "Unexpected provider call."))
+    monkeypatch.setattr(oauth_module.OAuthCallbackServer, "start", server_start)
+    monkeypatch.setattr(oauth_module, "request_device_code", request_code)
+
+    response = await async_client.post("/api/oauth/start", json={"forceMethod": method, "accountId": "unknown"})
+
+    request_code.assert_not_awaited()
+    server_start.assert_not_awaited()
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "reauth_target_not_found"
+    async with oauth_module._OAUTH_STORE.lock:
+        assert oauth_module._OAUTH_STORE.state.status == "idle"
+    async with SessionLocal() as session:
+        assert await session.scalar(select(OAuthFlowState.flow_id)) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["device", "manual", "redirect"])
+async def test_purged_reauth_target_stops_before_token_exchange(async_client, monkeypatch, entry):
+    from aiohttp.test_utils import make_mocked_request
+
+    async with SessionLocal() as session:
+        session.add(_reauth_account("target"))
+        await session.commit()
+
+    async def purge_target() -> None:
+        async with SessionLocal() as session:
+            assert await AccountsRepository(session).delete("target")
+
+    async def request_code(**kwargs) -> DeviceCode:
+        assert kwargs["allow_direct_egress"] is True
+        await purge_target()
+        return DeviceCode("https://example.invalid/device", "code", "device", 1, 30)
+
+    exchange = AsyncMock(side_effect=OAuthError("unexpected", "Unexpected provider call."))
+    monkeypatch.setattr(oauth_module, "request_device_code", request_code)
+    monkeypatch.setattr(oauth_module, "exchange_device_token", exchange)
+    monkeypatch.setattr(oauth_module, "exchange_authorization_code", exchange)
+    monkeypatch.setattr(oauth_module.OAuthCallbackServer, "start", AsyncMock())
+    method = "device" if entry == "device" else "browser"
+    start = await async_client.post("/api/oauth/start", json={"forceMethod": method, "accountId": "target"})
+    assert start.status_code == 200
+    payload = start.json()
+    if method == "browser":
+        await purge_target()
+        state = _oauth_state_token(payload["authorizationUrl"])
+        if entry == "manual":
+            callback = await async_client.post(
+                "/api/oauth/manual-callback",
+                json={"flowId": payload["flowId"], "callbackUrl": f"http://localhost:1455/?code=test&state={state}"},
+            )
+            assert callback.status_code == 200
+            assert callback.json()["status"] == "error"
+        else:
+            async with oauth_module._OAUTH_STORE.lock:
+                server = oauth_module._OAUTH_STORE._callback_server
+            assert server is not None
+            response = await server._handler(make_mocked_request("GET", f"/auth/callback?code=test&state={state}"))
+            assert response.status == 200
+    else:
+        async with oauth_module._OAUTH_STORE.lock:
+            flow = oauth_module._OAUTH_STORE.get_flow_locked(payload["flowId"])
+            assert flow is not None
+            poll = flow.poll_task
+        if poll is not None:
+            await asyncio.wait_for(poll, timeout=5)
+
+    status = await async_client.get("/api/oauth/status", params={"flowId": payload["flowId"]})
+    exchange.assert_not_awaited()
+    assert status.json() == {"status": "error", "errorMessage": "Reauthentication target not found."}
+    async with SessionLocal() as session:
+        assert await session.get(Account, "target") is None
 
 
 @pytest.mark.asyncio
