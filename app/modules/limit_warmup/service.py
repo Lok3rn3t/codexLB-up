@@ -38,6 +38,7 @@ _MAX_CONCURRENT_WARMUP_SENDS = 4
 _ROLLING_WINDOW_SECONDS = 300 * 60
 _SHORT_WINDOW_MAX_MINUTES = 24 * 60
 _STAGGER_SLOT_GRACE_SECONDS = 60
+_SLIDING_RESET_TOLERANCE_SECONDS = 30
 _IDLE_PRIMARY_WINDOW = "primary_idle"
 # Minimum reset_at forward jump (in seconds) to confirm a real quota window reset.
 # Upstream timestamp jitter of ~1 second must not trigger a warm-up.
@@ -368,7 +369,9 @@ class LimitWarmupService:
         staggered_accounts = [
             account
             for account in stagger_source
-            if _account_is_safe_candidate(account) and account.limit_warmup_enabled
+            if _account_is_safe_candidate(account)
+            and account.limit_warmup_enabled
+            and not has_only_long_windows(after_primary.get(account.id), after_secondary.get(account.id))
         ]
         now = utcnow()
 
@@ -421,6 +424,8 @@ class LimitWarmupService:
                         accounts=staggered_accounts,
                         now=now,
                         after_primary=after_primary,
+                        before=before_primary.get(account.id),
+                        latest_attempt=latest_attempt,
                         refresh_started_at=refresh_started_at,
                         usage_refresh_interval_seconds=usage_refresh_interval_seconds,
                         idle_threshold_percent=settings.limit_warmup_idle_threshold_percent,
@@ -835,6 +840,29 @@ def _build_initial_free_quota_candidate(
     )
 
 
+def has_only_long_windows(primary: UsageHistory | None, secondary: UsageHistory | None) -> bool:
+    """Keep unknown members in the roster until their own refresh supplies evidence."""
+    if primary is None:
+        return secondary is not None
+    return (
+        primary.window_minutes == 0
+        or (primary.window_minutes is not None and primary.window_minutes > _SHORT_WINDOW_MAX_MINUTES)
+        or usage_core.newer_window_sample(primary, secondary)
+    )
+
+
+def _idle_cycle_end(after: UsageHistory, before: UsageHistory | None, *, now: datetime, window_seconds: int) -> int:
+    assert after.reset_at is not None
+    if after.recorded_at is None or (before is not None and before.reset_at == after.reset_at):
+        return after.reset_at
+    # An unused rolling window may always report a full duration remaining.
+    # Only the schedule uses a stable UTC grid. Claims retain the provider reset.
+    observed = naive_utc_to_epoch(after.recorded_at)
+    if abs(after.reset_at - observed - window_seconds) > _SLIDING_RESET_TOLERANCE_SECONDS:
+        return after.reset_at
+    return (naive_utc_to_epoch(now) // window_seconds + 1) * window_seconds
+
+
 def _build_staggered_idle_candidate(
     *,
     account: Account,
@@ -844,11 +872,13 @@ def _build_staggered_idle_candidate(
     refresh_started_at: datetime | None,
     usage_refresh_interval_seconds: int,
     idle_threshold_percent: float = 1.0,
+    before: UsageHistory | None = None,
+    latest_attempt: AccountLimitWarmup | None = None,
 ) -> _WarmupCandidate | None:
     after = after_primary.get(account.id)
     if after is None:
         return None
-    if after.reset_at is None:
+    if after.reset_at is None or after.reset_at <= naive_utc_to_epoch(now):
         return None
     if after.window_minutes is not None and after.window_minutes > _SHORT_WINDOW_MAX_MINUTES:
         # Any long window (weekly, monthly, or a nonstandard duration over
@@ -858,11 +888,17 @@ def _build_staggered_idle_candidate(
         return None
 
     window_seconds = _rolling_window_seconds(after)
+    if (
+        latest_attempt is not None
+        and latest_attempt.window == _IDLE_PRIMARY_WINDOW
+        and latest_attempt.reset_at > naive_utc_to_epoch(now)
+    ):
+        return None
     due = _staggered_idle_due(
         account.id,
         [candidate.id for candidate in accounts],
         now=now,
-        reset_at=after.reset_at,
+        reset_at=_idle_cycle_end(after, before, now=now, window_seconds=window_seconds),
         interval_started_at=refresh_started_at,
         usage_refresh_interval_seconds=usage_refresh_interval_seconds,
         window_seconds=window_seconds,
