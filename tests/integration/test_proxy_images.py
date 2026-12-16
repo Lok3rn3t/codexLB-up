@@ -818,6 +818,70 @@ async def test_image_routes_account_for_partial_usage_before_continuing(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("usage", "terminal", "status", "charged"),
+    [
+        ({"input_tokens": -5, "output_tokens": 13}, "completed", 503, 13),
+        ({"input_tokens": 7, "output_tokens": 0.5}, "completed", 503, 7),
+        ({"input_tokens": False, "output_tokens": -1}, "completed", 503, None),
+        ({"input_tokens": float("nan"), "output_tokens": float("inf")}, "failed", 502, None),
+        ({"input_tokens": 7, "output_tokens": float("-inf")}, "incomplete", 502, 7),
+        (
+            {"input_tokens": 7.0, "output_tokens": 0.0, "input_tokens_details": {"cached_tokens": -1}},
+            "completed",
+            200,
+            7,
+        ),
+    ],
+)
+async def test_image_batch_validates_provider_counts_before_next_dispatch(
+    async_client, app_instance, monkeypatch, usage, terminal, status, charged
+):
+    await _enable_api_key_auth(async_client)
+    limits = [{"limitType": "total_tokens", "limitWindow": "weekly", "maxValue": 1_000_000}]
+    created = await async_client.post("/api/api-keys/", json={"name": "validate-counts", "limits": limits})
+    assert created.status_code == 200
+    key = created.json()
+    calls = 0
+
+    async def upstream(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        response = {"status": terminal, "tool_usage": {"image_gen": usage}}
+        if terminal == "completed":
+            response["output"] = [{"type": "image_generation_call", "status": "completed", "result": "image"}]
+        elif terminal == "failed":
+            response["error"] = {"code": "image_generation_failed", "message": "Provider failed"}
+        yield _sse({"type": f"response.{terminal}", "response": response})
+
+    monkeypatch.setattr(proxy_module.ProxyService, "stream_responses", upstream)
+    result = await async_client.post(
+        "/v1/images/generations",
+        headers={"Authorization": f"Bearer {key['key']}"},
+        json={"model": "gpt-image-2", "prompt": "draw", "n": 2},
+    )
+
+    assert await get_proxy_service_for_app(app_instance).drain_persistence_tasks(timeout_seconds=5)
+    assert result.status_code == status, result.text
+    assert calls == (2 if status == 200 else 1)
+    if status != 200:
+        assert result.json()["error"]["code"] == (
+            "usage_settlement_failed" if status == 503 else "image_generation_failed"
+        )
+    async with SessionLocal() as session:
+        (limit,) = await ApiKeysRepository(session).get_limits_by_key(key["id"])
+        reservations = (
+            await session.scalars(select(ApiKeyUsageReservation).where(ApiKeyUsageReservation.api_key_id == key["id"]))
+        ).all()
+    assert len(reservations) == calls
+    assert limit.current_value == (charged or 0) * calls
+    for reservation in reservations:
+        assert reservation.status == ("released" if charged is None else "finalized")
+        if charged is not None:
+            assert reservation.cached_input_tokens == 0
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("count", "stream"), [(0, False), (2, True), (11, False)])
 async def test_multi_image_request_rejects_invalid_count(async_client, count, stream):
     response = await async_client.post("/v1/images/generations", json={"prompt": "draw", "n": count, "stream": stream})

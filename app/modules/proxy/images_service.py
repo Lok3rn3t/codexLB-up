@@ -369,14 +369,25 @@ def _select_image_items(output: list[JsonValue]) -> list[Mapping[str, JsonValue]
     return items
 
 
-def _coerce_int(value: JsonValue | None) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
+def _usage_count(value: JsonValue) -> int | None:
+    """Accept whole measurements without truncating fractions or accepting booleans."""
+    if type(value) is int and value >= 0:
         return value
-    if isinstance(value, float):
+    if isinstance(value, float) and value.is_integer() and value >= 0:
         return int(value)
     return None
+
+
+def _usage_details(value: JsonValue) -> dict[str, JsonValue] | None:
+    if not is_json_mapping(value):
+        return None
+    details: dict[str, JsonValue] = {}
+    for key, raw in value.items():
+        if not key.endswith("_tokens"):
+            details[key] = raw
+        elif (count := _usage_count(raw)) is not None:
+            details[key] = count
+    return details
 
 
 _USAGE_TOKEN_FIELDS: Final[frozenset[str]] = frozenset({"input_tokens", "output_tokens", "total_tokens"})
@@ -389,25 +400,21 @@ def _extract_image_usage(response: Mapping[str, JsonValue]) -> V1ImageUsage | No
     image_usage = tool_usage.get("image_gen")
     if not is_json_mapping(image_usage):
         return None
-    input_tokens = _coerce_int(image_usage.get("input_tokens"))
-    output_tokens = _coerce_int(image_usage.get("output_tokens"))
-    total_tokens = _coerce_int(image_usage.get("total_tokens"))
+    input_tokens = _usage_count(image_usage.get("input_tokens"))
+    output_tokens = _usage_count(image_usage.get("output_tokens"))
+    total_tokens = _usage_count(image_usage.get("total_tokens"))
     if total_tokens is None and input_tokens is not None and output_tokens is not None:
         total_tokens = input_tokens + output_tokens
-    input_details_raw = image_usage.get("input_tokens_details")
-    output_details_raw = image_usage.get("output_tokens_details")
-    input_details = dict(input_details_raw) if is_json_mapping(input_details_raw) else None
-    output_details = dict(output_details_raw) if is_json_mapping(output_details_raw) else None
-    # Forward any other usage detail keys upstream may add (e.g. cached
-    # token counters) so the public response keeps the OpenAI Images
-    # usage shape rather than silently dropping new fields.
-    extra_usage: dict[str, JsonValue] = {}
-    for key, value in image_usage.items():
-        if key in _USAGE_TOKEN_FIELDS:
-            continue
-        if key in ("input_tokens_details", "output_tokens_details"):
-            continue
-        extra_usage[key] = value
+    input_details = _usage_details(image_usage.get("input_tokens_details"))
+    output_details = _usage_details(image_usage.get("output_tokens_details"))
+    # Apply the same validation to future counters and preserve other metadata.
+    extra_usage = _usage_details(
+        {
+            key: value
+            for key, value in image_usage.items()
+            if key not in _USAGE_TOKEN_FIELDS and key not in ("input_tokens_details", "output_tokens_details")
+        }
+    )
     if (
         input_tokens is None
         and output_tokens is None
@@ -423,7 +430,7 @@ def _extract_image_usage(response: Mapping[str, JsonValue]) -> V1ImageUsage | No
         total_tokens=total_tokens,
         input_tokens_details=input_details,
         output_tokens_details=output_details,
-        **extra_usage,
+        **(extra_usage or {}),
     )
 
 
@@ -526,14 +533,7 @@ def _extract_cached_input_tokens(usage: V1ImageUsage) -> int | None:
     details = usage.input_tokens_details
     if not isinstance(details, Mapping):
         return None
-    raw = details.get("cached_tokens")
-    if isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
-        return raw
-    if isinstance(raw, float):
-        return int(raw)
-    return None
+    return _usage_count(details.get("cached_tokens"))
 
 
 def _build_partial_image_event(payload: Mapping[str, JsonValue], *, event_type: str) -> dict[str, JsonValue] | None:
