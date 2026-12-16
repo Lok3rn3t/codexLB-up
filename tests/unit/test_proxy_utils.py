@@ -9462,6 +9462,7 @@ async def test_stream_responses_direct_http_prefers_native_egress(monkeypatch: p
             session=cast(proxy_module.aiohttp.ClientSession, session),
             native_egress_client=cast(Any, native_client),
             upstream_stream_transport_override="http",
+            codex_lb_account_id="local-seat-1",
         )
     ]
 
@@ -9472,6 +9473,7 @@ async def test_stream_responses_direct_http_prefers_native_egress(monkeypatch: p
     native_request = native_client.calls[0]
     assert getattr(native_request, "method") == "POST"
     assert getattr(native_request, "url") == "https://chatgpt.com/backend-api/codex/responses"
+    assert getattr(native_request, "pool_key") == "local-seat-1"
     assert json.loads(getattr(native_request, "body")) == payload.to_payload()
 
 

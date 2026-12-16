@@ -105,6 +105,7 @@ pub async fn run_stdio() -> Result<(), RequestError> {
                             continue;
                         }
                         let key = ClientKey {
+                            pool_key: request.pool_key.clone(),
                             proxy_url: request.proxy_url.clone(),
                             connect_timeout_ms: request.connect_timeout_ms,
                             decode_response: request
@@ -424,6 +425,7 @@ mod tests {
         install_provider();
         let mut pool = ClientPool::default();
         let key = ClientKey {
+            pool_key: None,
             proxy_url: None,
             connect_timeout_ms: Some(10_000),
             decode_response: true,
@@ -436,10 +438,33 @@ mod tests {
     }
 
     #[test]
+    fn account_pool_keys_partition_client_entries() {
+        install_provider();
+        let mut pool = ClientPool::default();
+        let first = ClientKey {
+            pool_key: Some("account-one".to_owned()),
+            proxy_url: None,
+            connect_timeout_ms: Some(10_000),
+            decode_response: true,
+        };
+        let second = ClientKey {
+            pool_key: Some("account-two".to_owned()),
+            ..first.clone()
+        };
+
+        pool.get(&first).expect("first account client");
+        pool.get(&first).expect("reuse first account client");
+        pool.get(&second).expect("second account client");
+
+        assert_eq!(pool.clients.len(), 2);
+    }
+
+    #[test]
     fn response_decode_policy_partitions_client_pool_entries() {
         install_provider();
         let mut pool = ClientPool::default();
         let decoding = ClientKey {
+            pool_key: None,
             proxy_url: None,
             connect_timeout_ms: Some(10_000),
             decode_response: true,
@@ -461,11 +486,13 @@ mod tests {
         install_provider();
         let mut pool = ClientPool::default();
         let direct = ClientKey {
+            pool_key: None,
             proxy_url: None,
             connect_timeout_ms: Some(10_000),
             decode_response: true,
         };
         let proxied = ClientKey {
+            pool_key: None,
             proxy_url: Some("http://127.0.0.1:18080".to_owned()),
             connect_timeout_ms: Some(10_000),
             decode_response: true,
