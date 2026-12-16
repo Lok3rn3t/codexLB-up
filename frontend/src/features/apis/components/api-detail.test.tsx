@@ -25,9 +25,9 @@ function renderApiDetail(overrides: Partial<ComponentProps<typeof ApiDetail>> = 
 		<ApiDetail
 			apiKey={apiKey}
 			trends={null}
-			usage7Day={null}
-			usage7DayLoading={false}
-			usage7DayError={null}
+			usage={null}
+			usageLoading={false}
+			usageError={null}
 			busy={false}
 			{...callbacks}
 			{...overrides}
@@ -41,9 +41,9 @@ describe("ApiDetail", () => {
 			<ApiDetail
 				apiKey={null}
 				trends={null}
-				usage7Day={null}
-				usage7DayLoading={false}
-				usage7DayError={null}
+				usage={null}
+				usageLoading={false}
+				usageError={null}
 				busy={false}
 				{...callbacks}
 			/>,
@@ -85,7 +85,7 @@ describe("ApiDetail", () => {
 					totalCostUsd: 0.01,
 				},
 			}),
-			usage7Day: createApiKeyUsage7Day({
+			usage: createApiKeyUsage7Day({
 				totalTokens: 280_000,
 				cachedInputTokens: 45_000,
 				totalRequests: 350,
@@ -102,7 +102,7 @@ describe("ApiDetail", () => {
 
 	it("renders unknown and deleted account buckets distinctly in the cost donut", async () => {
 		renderApiDetail({
-			usage7Day: createApiKeyUsage7Day({
+			usage: createApiKeyUsage7Day({
 				accountCosts: [
 					{ accountId: null, email: null, costUsd: 0.11, isDeleted: false },
 					{ accountId: null, email: null, costUsd: 0.29, isDeleted: true },
@@ -120,7 +120,7 @@ describe("ApiDetail", () => {
 				cost: [{ t: "2026-01-01T00:00:00Z", v: 0.12 }],
 				tokens: [{ t: "2026-01-01T00:00:00Z", v: 1200 }],
 			}),
-			usage7Day: createApiKeyUsage7Day({
+			usage: createApiKeyUsage7Day({
 				accountCosts: [{ accountId: "acc-1", email: "a@example.com", costUsd: 0.12, isDeleted: false }],
 				totalCostUsd: 0.12,
 			}),
@@ -135,7 +135,7 @@ describe("ApiDetail", () => {
 	it("does not render an empty trend pane when only donut data is available", async () => {
 		renderApiDetail({
 			trends: createApiKeyTrends({ cost: [], tokens: [] }),
-			usage7Day: createApiKeyUsage7Day({
+			usage: createApiKeyUsage7Day({
 				accountCosts: [{ accountId: "acc-1", email: "a@example.com", costUsd: 0.12, isDeleted: false }],
 				totalCostUsd: 0.12,
 			}),
@@ -150,7 +150,7 @@ describe("ApiDetail", () => {
 	it("lets the donut use the full usage panel width when no trend data is available", async () => {
 		renderApiDetail({
 			trends: createApiKeyTrends({ cost: [], tokens: [] }),
-			usage7Day: createApiKeyUsage7Day({
+			usage: createApiKeyUsage7Day({
 				accountCosts: [{ accountId: "acc-1", email: "a@example.com", costUsd: 0.12, isDeleted: false }],
 				totalCostUsd: 0.12,
 			}),
@@ -182,8 +182,8 @@ describe("ApiDetail", () => {
 					totalCostUsd: 0.01,
 				},
 			}),
-			usage7Day: null,
-			usage7DayLoading: true,
+			usage: null,
+			usageLoading: true,
 		});
 
 		expect(screen.getByText("Loading 7-day usage...")).toBeInTheDocument();
@@ -201,8 +201,8 @@ describe("ApiDetail", () => {
 					totalCostUsd: 0.01,
 				},
 			}),
-			usage7Day: null,
-			usage7DayError: "boom usage",
+			usage: null,
+			usageError: "boom usage",
 		});
 
 		expect(screen.getByText("boom usage")).toBeInTheDocument();
@@ -231,9 +231,9 @@ describe("ApiDetail", () => {
 			<ApiDetail
 				apiKey={createApiKey({ isActive: true })}
 				trends={null}
-				usage7Day={null}
-				usage7DayLoading={false}
-				usage7DayError={null}
+				usage={null}
+				usageLoading={false}
+				usageError={null}
 				busy={false}
 				{...callbacks}
 			/>,
@@ -246,9 +246,9 @@ describe("ApiDetail", () => {
 			<ApiDetail
 				apiKey={createApiKey({ isActive: false })}
 				trends={null}
-				usage7Day={null}
-				usage7DayLoading={false}
-				usage7DayError={null}
+				usage={null}
+				usageLoading={false}
+				usageError={null}
 				busy={false}
 				{...callbacks}
 			/>,

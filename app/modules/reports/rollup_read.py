@@ -9,18 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.selectable import Subquery
 
 from app.db.models import AccountUsageRollupState, RequestLog, RequestReportHourlyRollup
-from app.modules.accounts.usage_time_rollup import DIMENSION_SENTINEL, conversation_id_expr
-from app.modules.accounts.usage_time_rollup_read import ceil_to_grid, epoch_seconds, floor_to_grid
+from app.modules.accounts.usage_time_rollup import conversation_id_expr
+from app.modules.accounts.usage_time_rollup_read import ceil_to_grid, decode_dimension, epoch_seconds, floor_to_grid
 from app.modules.reports.filters import MISSING_USERAGENT_GROUP, _normal_traffic_clause
 from app.modules.reports.rollup import MEASURES, raw_measures
-
-
-def _decode(column):
-    return case(
-        (column == DIMENSION_SENTINEL, None),
-        (func.substr(column, 1, 1) == DIMENSION_SENTINEL, func.substr(column, 2)),
-        else_=column,
-    )
 
 
 def report_source(
@@ -63,11 +55,11 @@ def report_source(
     )
     r = RequestReportHourlyRollup
     folded_dimensions = [
-        _decode(r.account_id).label("account_id"),
-        _decode(r.api_key_id).label("api_key_id"),
+        decode_dimension(r.account_id).label("account_id"),
+        decode_dimension(r.api_key_id).label("api_key_id"),
         r.model,
-        _decode(r.useragent_group).label("useragent_group"),
-        _decode(r.conversation_id).label("conversation_id"),
+        decode_dimension(r.useragent_group).label("useragent_group"),
+        decode_dimension(r.conversation_id).label("conversation_id"),
     ]
     raw_dimensions = [
         RequestLog.account_id,

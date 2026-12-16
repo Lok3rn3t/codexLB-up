@@ -410,25 +410,31 @@ SHALL track the current public Codex CLI release.
 
 ### Requirement: OAuth token exchange must use a proxy pool when active proxy bindings exist
 
-When any active `AccountProxyBinding` records exist in the database, OAuth token exchange (authorization code exchange, device code request, and device token poll) MUST resolve a route from the configured default pool before opening a network connection. If no default pool can be resolved, the OAuth operation MUST fail closed with a descriptive error instead of silently falling back to direct egress. When no active proxy bindings exist, direct egress or environment proxy MAY be used as before.
+OAuth code exchange, device-code requests and device polling MUST use the intended account's active binding if present and fail closed if its pool is unavailable. Otherwise, if any active binding exists, these calls MUST use the configured default pool or fail before connecting. With no active bindings, the dashboard routing policy governs direct egress.
 
 #### Scenario: OAuth fails closed when bindings exist but no default pool is configured
-- **GIVEN** one or more active `AccountProxyBinding` records exist
-- **AND** no default pool is configured
-- **WHEN** the OAuth token exchange is attempted
-- **THEN** the operation MUST fail before opening any network connection
-- **AND** the error MUST indicate that no upstream proxy route is available
+
+- **GIVEN** an active binding exists and no default pool is configured
+- **WHEN** OAuth enrollment or reauthentication of an unbound account is attempted
+- **THEN** the operation MUST fail before contacting the provider and report the unavailable route
 
 #### Scenario: OAuth uses default pool when bindings exist and pool is configured
-- **GIVEN** one or more active `AccountProxyBinding` records exist
-- **AND** a default pool is configured with an active endpoint
-- **WHEN** the OAuth token exchange is attempted
-- **THEN** the request MUST go through the default pool's endpoint
+
+- **GIVEN** an active binding exists and a default pool has a usable endpoint
+- **WHEN** OAuth enrollment or reauthentication of an unbound account is attempted
+- **THEN** the request MUST use the default pool's endpoint
 
 #### Scenario: OAuth preserves direct egress when no proxy bindings exist
-- **GIVEN** no active `AccountProxyBinding` records exist in the database
-- **WHEN** the OAuth token exchange is attempted
-- **THEN** the request MAY use direct egress or environment proxy as before
+
+- **GIVEN** no active bindings exist and strict routing is disabled
+- **WHEN** an OAuth request is attempted
+- **THEN** the request MAY use direct egress or an environment proxy
+
+#### Scenario: An account binding takes priority
+
+- **GIVEN** an account has an active binding and no default pool is configured
+- **WHEN** the service reauthenticates that account
+- **THEN** it MUST use the bound pool and MUST NOT fall back to direct egress
 
 ### Requirement: Token refresh must fail closed when account binding exists but route is unavailable
 
@@ -1447,3 +1453,50 @@ The direct and routed HTTP clients SHALL enforce opt-in per-event and aggregate 
 #### Scenario: No HTTP response
 - **WHEN** a transport fails before headers are received
 - **THEN** the diagnostic reports no observed HTTP status
+
+### Requirement: Direct native HTTP pools are isolated by account
+
+Direct Responses streaming and compact exchanges sent through native HTTP egress SHALL partition upstream connection reuse by the selected load-balancer account identity when it is available.
+
+#### Scenario: Two accounts use the same direct HTTP route
+
+- **GIVEN** two different load-balancer accounts use the same direct native HTTP route
+- **WHEN** each sends a Responses request
+- **THEN** their requests SHALL use separate upstream connection pools
+- **AND** requests within one account SHALL remain eligible for connection reuse
+
+#### Scenario: Local account identity stays internal
+
+- **WHEN** two local accounts use the same upstream account identifier
+- **THEN** direct native HTTP requests MUST use separate pools
+- **AND** the worker MUST NOT forward the local pool key in upstream headers or bodies
+
+#### Scenario: Background requests carry the selected account identity
+
+- **WHEN** a quota planner probe or an automation compact ping is dispatched
+- **THEN** it MUST supply the selected local account ID for native direct connection reuse
+- **AND** the upstream account header MUST retain its normal ChatGPT account semantics
+
+#### Scenario: A planner probe requires an upstream proxy
+
+- **GIVEN** an account has a bound pool or dashboard policy requires a default pool
+- **WHEN** the quota planner attempts a warmup
+- **THEN** it MUST use the existing account route resolver and record credential-safe route details
+- **AND** if the required route is unavailable it MUST send neither a probe nor a follow-up usage refresh
+- **AND** it MUST settle any API key reservation with zero usage and record the route failure reason
+
+### Requirement: Native HTTP client retention is bounded
+
+Each worker SHALL cache at most 256 HTTP clients across all account and transport keys. A cache hit MUST refresh recency.
+
+#### Scenario: A new client displaces an active entry
+
+- **GIVEN** the worker's cache is full
+- **WHEN** it successfully constructs a client for another key
+- **THEN** it MUST evict the least recently used entry
+- **AND** already dispatched requests using that client MUST remain able to complete
+
+#### Scenario: A replacement cannot be built
+
+- **WHEN** a client for a new key fails to initialize
+- **THEN** the worker MUST preserve all cached entries and fail that request

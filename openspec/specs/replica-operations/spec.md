@@ -3,7 +3,9 @@
 ## Purpose
 
 Define the supported multi-replica deployment topology contract: what an operator must provision (shared PostgreSQL, leader election, bridge ring identity, shared encryption key) and how startup guardrails, settings concurrency control, and metrics semantics behave across replicas.
+
 ## Requirements
+
 ### Requirement: Multi-replica deployments require shared PostgreSQL coordination
 
 Running more than one application replica SHALL require: a shared PostgreSQL database through which all cross-replica coordination flows (`scheduler_leader` lease, `bridge_ring_members`, `http_bridge_sessions`, `cache_invalidation`, `sticky_sessions`, `runtime_sentinels`); leader election enabled (`CODEX_LB_LEADER_ELECTION_ENABLED`, which defaults to `true`) so singleton schedulers run on exactly one replica; a unique instance id and a reachable replica-specific advertise URL per replica for bridge owner forwarding; and identical encryption key material mounted on every replica. Explicitly setting `CODEX_LB_LEADER_ELECTION_ENABLED=false` is the single-instance escape hatch that makes every replica treat itself as leader and MUST NOT be used with more than one replica.
@@ -360,3 +362,14 @@ Each replica SHALL schedule cleanup for locally started or hydrated pending brow
 - **WHEN** the store is reset
 - **THEN** its expiry task is cancelled and awaited before reset returns
 
+### Requirement: OAuth deadlines are independent of the replica time zone
+
+The dashboard SHALL preserve the UTC instant of each browser and device OAuth deadline when storing, looking up and purging flows, regardless of the replica's local time zone.
+
+#### Scenario: A replica outside UTC starts a pending flow
+
+- **GIVEN** a pending OAuth flow with a deadline fifteen minutes in the future
+- **WHEN** a replica outside UTC writes the flow to the shared database
+- **THEN** a fresh database session SHALL read the same deadline
+- **AND** cleanup MUST retain the flow before its deadline
+- **AND** cleanup MUST remove the pending flow once its deadline passes

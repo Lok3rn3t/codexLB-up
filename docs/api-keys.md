@@ -27,6 +27,22 @@ Keys can also be scoped to specific accounts, so a key draws quota only from the
 
 ![API keys with assigned accounts](screenshots/apis-assigned-accounts.jpg)
 
+## View usage by period
+
+On **APIs**, select a key and choose **Usage period**. The default is **7 days**.
+Choose **30**, **60** or **90 days** to update the request and token totals,
+cost by account and trend charts together. Changing the period leaves the
+key's limit counters and reset schedule unchanged.
+
+The dashboard excludes warm-ups. Complete hours can still appear after request
+logs expire because the proxy keeps hourly totals. For a partial hour at the
+edge of the period, only retained log entries count.
+
+The dashboard endpoints `GET /api/api-keys/{key_id}/usage` and
+`GET /api/api-keys/{key_id}/trends` accept `days=1` through `days=90`.
+Both default to seven days. The existing `/api/api-keys/{key_id}/usage-7d`
+endpoint still returns seven days.
+
 ## Reset limit counters
 
 On **APIs**, select a key and choose **Reset limit counters**. For several keys choose **Bulk reset counters**, select the keys and review the names and count before confirming. The same controls are available in **Settings → API Keys**. Only keys with limits appear in the selection.
@@ -39,7 +55,7 @@ The reset clears all current limit counters on each selected key and recalculate
 
 A `credits` rule sets a local spending limit for one API key. It uses the [published Codex purchased-credit rates](https://learn.chatgpt.com/docs/pricing#token-rates). It never buys or redeems credits. The provider manages your actual subscription balance separately.
 
-The proxy reserves estimated usage before dispatch. When both token counts arrive, it charges the measured input and output, discounts cached input and releases the estimate. A failed or incomplete response can still report both counts. Partial reports release the estimate. A response already in progress can exceed the limit. For example, 100,000 uncached input tokens and 100 output tokens on GPT-6.3 Astra Fast cost 40.2 local credits. With a one-credit limit, the next request is blocked.
+The proxy reserves estimated usage before dispatch. When both token counts arrive, it charges the measured input and output, discounts cached input and releases the estimate. A failed or incomplete response can still report both counts. For ordinary Responses requests, partial reports release the estimate. [Image batches](client-setup.md#image-generation-and-edits) account for reported tokens separately. A response already in progress can exceed the limit. For example, 100,000 uncached input tokens and 100 output tokens on GPT-6.3 Astra Fast cost 40.2 local credits. With a one-credit limit, the next request is blocked.
 
 The model, requested tier and time at admission determine the rate. Standard uses the base rate and Fast (priority) uses 2×. GPT-6.2 Astra and Sol Ultrafast use 3× until March 1, 2027 at 08:00 UTC and 6× thereafter. GPT-6 Astra and GPT-6.1 Sol Ultrafast use 6×. The local table in `app/core/usage/credit_pricing.py` excludes plan-specific promotions. A credit rule rejects unpriced combinations such as GPT-6.3 Astra Ultrafast or Flex. Other limit types are available for those requests.
 

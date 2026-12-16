@@ -23,6 +23,7 @@ from app.db.models import Account
 from app.db.session import SessionLocal
 from app.modules.accounts import api, diagnostics
 from app.modules.accounts.auth_manager import AuthManager
+from tests.integration.test_account_reserves import _weekly
 from tests.integration.test_accounts_api_probe import _import_test_account
 from tests.integration.test_dashboard_permission_gates import (
     _assert_permission_required,
@@ -257,6 +258,27 @@ async def test_catalog_and_speed_policy_before_dispatch(async_client, target, mo
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "account_diagnostic_blocked"
     assert not stream.sent
+
+
+@pytest.mark.parametrize("age", [0, 600])
+async def test_diagnostic_respects_a_reserve_set_during_route_lookup(async_client, target, monkeypatch, age):
+    url, stream = target
+    path = url.removesuffix("/diagnostic")
+    await _weekly(path.split("/")[-1], 85, age=age)
+
+    async def reserve_during_lookup(*args, **kwargs):
+        assert (await async_client.patch(path, json={"reserveSecondaryPercent": 15})).status_code == 200
+
+    with monkeypatch.context() as patch:
+        patch.setattr(diagnostics, "resolve_upstream_route", reserve_during_lookup)
+        response = await async_client.post(url, json=_REQUEST)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "account_diagnostic_blocked"
+    assert "reserve" in response.json()["error"]["message"]
+    assert not stream.sent
+    assert (await async_client.patch(path, json={"reserveSecondaryPercent": 0})).status_code == 200
+    assert (await async_client.post(url, json=_REQUEST)).json()["outcome"] == "completed"
+    assert len(stream.sent) == 1
 
 
 @pytest.mark.parametrize("change", ["pause", "replacement"])

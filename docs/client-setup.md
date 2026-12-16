@@ -4,10 +4,8 @@ Point any OpenAI-compatible client at codex-lb. If [API key auth](api-keys.md) i
 
 Model availability is discovered from the upstream Codex model catalog and can vary by account plan, workspace, rollout, and upstream deprecation state. Prefer the live `GET /v1/models` or `GET /backend-api/codex/models` response over a copied static table when configuring clients or API-key model allowlists.
 
-Images use a separate compatibility route: `gpt-image-*` models may be absent
-from that catalog even when `POST /v1/images/generations` and
-`POST /v1/images/edits` are available. Do not use catalog absence alone to
-diagnose missing image support. See the
+The [Images API](#image-generation-and-edits) can serve `gpt-image-*` models
+even when the catalog omits them. See the
 [Images API example and troubleshooting notes](https://github.com/Lok3rn3t/codexLB-up/blob/f10cdd7b8cdef6a55fdd3a30ccd4d8b19fa15561/openspec/specs/images-api-compat/context.md#model-discovery-and-direct-api-example).
 
 The examples below use **`gpt-5.6-sol`**, **`gpt-5.6-terra`**, and **`gpt-5.6-luna`** — all with a 272k default input budget and an 872k upstream maximum ([opt-in, Codex CLI only](#opting-into-the-872k-context-window)). `gpt-5.5` and `gpt-5.4` are still served for older pinned clients; retired slugs such as `gpt-5.3-codex`, `gpt-5.3-codex-spark`, and `gpt-5.1-codex-mini` were dropped from the upstream bundled catalog and should no longer be used in new configs.
@@ -456,6 +454,34 @@ response = client.chat.completions.create(
 )
 print(response.choices[0].message.content)
 ```
+
+## Image generation and edits
+
+Set `n` to the number of outputs you want. Both routes default to one image.
+
+| Route | Request body | Non-streaming | `stream=true` |
+| --- | --- | --- | --- |
+| `POST /v1/images/generations` | JSON with `prompt` and optional `n` | 1 to 10 outputs | `n=1` only |
+| `POST /v1/images/edits` | Multipart form with `prompt`, 1 to 16 `image` or `image[]` files, optional `mask` and optional `n` | 1 to 10 outputs | `n=1` only |
+
+For example, send `{"model":"gpt-image-2","prompt":"A blue mug on a wooden table","n":3}`
+to the generation route for three images. To get three edits of one photo, upload
+the photo once and set the form field `n` to `3`. An invalid count returns HTTP 400.
+
+The proxy checks quota and runs one operation at a time. It returns images
+in order in `data` and sums the usage fields reported for every operation.
+On failure, the batch stops and returns an error without partial results.
+Reported usage still counts, including usage on failed or incomplete operations.
+After detecting a disconnect, the proxy starts no further images.
+
+For a batch subject to API key limits, the proxy must confirm each charge before
+starting the next image. If the provider omits either input or output tokens,
+the proxy counts any reported tokens and returns HTTP 503
+(`usage_settlement_failed`) for an otherwise successful operation. An explicit
+zero is valid. Check [key usage](api-keys.md#view-usage-by-period) before
+retrying a batch. Repeating earlier operations consumes quota again.
+
+See the [Images API specification](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/images-api-compat).
 
 ---
 

@@ -3689,7 +3689,7 @@ async def stream_responses(
     synthesize_routing_hint: bool = False,
     thread_cache_identity: ThreadCacheIdentity | None = None,
     http_limits: HttpStreamLimits | None = None,
-) -> AsyncIterator[str]:
+) -> AsyncGenerator[str, None]:
     effective_allow_direct_egress = allow_direct_egress or (route is None and session is not None)
     # aclosing() at every hop lets a consumer's aclose() reach the upstream
     # response teardown synchronously instead of via the asyncgen finalizer.
@@ -4108,6 +4108,7 @@ async def _stream_responses_with_session(
                             connect_timeout_seconds=current_timeout.sock_connect,
                             response_head_timeout_seconds=current_timeout.sock_read,
                             proxy_url=resolve_http_proxy_from_env(url),
+                            pool_key=codex_lb_account_id or account_id,
                             sse=(
                                 NativeSseOptions(effective_idle_timeout, max_event_bytes, interpret_responses=True)
                                 if not non_streaming_http
@@ -4874,6 +4875,7 @@ async def compact_responses(
     allow_direct_egress: bool = True,
     synthesize_routing_hint: bool = False,
     thread_cache_identity: ThreadCacheIdentity | None = None,
+    codex_lb_account_id: str | None = None,
 ) -> CompactResponsePayload:
     async with lease_http_session(session) as client_session:
         transport = _CompactCommandTransport(
@@ -4889,6 +4891,7 @@ async def compact_responses(
             allow_direct_egress=allow_direct_egress,
             synthesize_routing_hint=synthesize_routing_hint,
             thread_cache_identity=thread_cache_identity,
+            codex_lb_account_id=codex_lb_account_id,
         )
         return await transport.execute()
 
@@ -4907,6 +4910,7 @@ class _CompactCommandTransport:
     allow_direct_egress: bool = False
     synthesize_routing_hint: bool = False
     thread_cache_identity: ThreadCacheIdentity | None = None
+    codex_lb_account_id: str | None = None
 
     async def execute(self) -> CompactResponsePayload:
         settings = with_dashboard_overrides(get_settings())
@@ -5039,6 +5043,7 @@ class _CompactCommandTransport:
                             connect_timeout_seconds=effective_connect_timeout,
                             response_head_timeout_seconds=compact_timeout_seconds,
                             proxy_url=resolve_http_proxy_from_env(url),
+                            pool_key=self.codex_lb_account_id or self.account_id,
                             sse=sse_options,
                         )
                     )

@@ -22,7 +22,7 @@ const apiKeysApiMocks = vi.hoisted(() => ({
 
 const apisApiMocks = vi.hoisted(() => ({
 	getApiKeyTrends: vi.fn(),
-	getApiKeyUsage7Day: vi.fn(),
+	getApiKeyUsage: vi.fn(),
 }));
 
 const apiMocks = {
@@ -32,7 +32,7 @@ const apiMocks = {
 	deleteApiKey: apiKeysApiMocks.deleteApiKey,
 	regenerateApiKey: apiKeysApiMocks.regenerateApiKey,
 	getApiKeyTrends: apisApiMocks.getApiKeyTrends,
-	getApiKeyUsage7Day: apisApiMocks.getApiKeyUsage7Day,
+	getApiKeyUsage: apisApiMocks.getApiKeyUsage,
 };
 
 const toastMocks = vi.hoisted(() => ({
@@ -154,27 +154,27 @@ describe("detail queries", () => {
 		await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
 		expect(result.current.data).toEqual(response);
-		expect(apiMocks.getApiKeyTrends).toHaveBeenCalledWith("key_1");
+		expect(apiMocks.getApiKeyTrends).toHaveBeenCalledWith("key_1", 7);
 	});
 
 	it("fetches 7 day usage only when a key is selected", async () => {
 		const queryClient = createTestQueryClient();
 		const response = createApiKeyUsage7Day({ keyId: "key_1" });
-		apiMocks.getApiKeyUsage7Day.mockResolvedValue(response);
+		apiMocks.getApiKeyUsage.mockResolvedValue(response);
 
-		const { useApiKeyUsage7Day } = await import("@/features/apis/hooks/use-apis");
-		const { result, rerender } = renderHook(({ keyId }) => useApiKeyUsage7Day(keyId), {
+		const { useApiKeyUsage } = await import("@/features/apis/hooks/use-apis");
+		const { result, rerender } = renderHook(({ keyId }) => useApiKeyUsage(keyId), {
 			initialProps: { keyId: null as string | null },
 			wrapper: createWrapper(queryClient),
 		});
 
 		expect(result.current.fetchStatus).toBe("idle");
-		expect(apiMocks.getApiKeyUsage7Day).not.toHaveBeenCalled();
+		expect(apiMocks.getApiKeyUsage).not.toHaveBeenCalled();
 
 		rerender({ keyId: "key_1" });
 		await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
 		expect(result.current.data).toEqual(response);
-		expect(apiMocks.getApiKeyUsage7Day).toHaveBeenCalledWith("key_1");
+		expect(apiMocks.getApiKeyUsage).toHaveBeenCalledWith("key_1", 7);
 	});
 });

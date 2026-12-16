@@ -110,6 +110,7 @@ from app.modules.proxy.work_admission import AdmissionLease
 from app.modules.request_logs.repository import PreviousResponseOwnerRecord, RequestLogsRepository
 from app.modules.usage.repository import AdditionalUsageRepository, UsageRepository
 from app.modules.usage.updater import UsageUpdater
+from tests.fixtures.inline_images import INLINE_JPEG_URL, INLINE_PNG_URL
 from tests.simulation.virtual_time import VirtualClock
 from tests.unit._proxy_test_helpers import runtime_basic_auth_url
 
@@ -4815,7 +4816,22 @@ async def test_core_inline_input_image_urls_converts_top_level_input_image(monke
 
 
 @pytest.mark.asyncio
-async def test_stream_http_bridge_or_retry_bypasses_bridge_for_input_image(monkeypatch):
+@pytest.mark.parametrize(
+    ("image_url", "expected_path"),
+    [
+        pytest.param(INLINE_PNG_URL, "bridge", id="complete-png"),
+        pytest.param(INLINE_JPEG_URL, "bridge", id="complete-jpeg"),
+        pytest.param(INLINE_PNG_URL[:-4], "retry", id="truncated-png"),
+        pytest.param(INLINE_JPEG_URL[:-4], "retry", id="truncated-jpeg"),
+        ("data:image/png;base64,iVBORw0KGgo=", "retry"),
+        ("data:image/jpeg;base64,/9j/2Q==", "retry"),
+        ("data:image/png;base64,%%%", "retry"),
+        ("data:image/png;base64,aGVsbG8=", "retry"),
+        ("data:image/png;base64,/9j/2Q==", "retry"),
+        ("data:image/webp;base64,UklGRg==", "retry"),
+    ],
+)
+async def test_stream_http_bridge_or_retry_checks_input_image(monkeypatch, image_url, expected_path):
     request_logs = _RequestLogsRecorder()
     service = proxy_service.ProxyService(_repo_factory(request_logs))
     settings = _make_proxy_settings()
@@ -4846,7 +4862,7 @@ async def test_stream_http_bridge_or_retry_bypasses_bridge_for_input_image(monke
                         {"type": "input_text", "text": "describe"},
                         {
                             "type": "input_image",
-                            "image_url": "data:image/png;base64,iVBORw0KGgo=",
+                            "image_url": image_url,
                         },
                     ],
                 }
@@ -4902,8 +4918,11 @@ async def test_stream_http_bridge_or_retry_bypasses_bridge_for_input_image(monke
         )
     ]
 
-    assert output == ["data: retry\n\n"]
-    assert calls == [("retry", payload, None, 180.0, None)]
+    assert output == [f"data: {expected_path}\n\n"]
+    expected_call = (
+        ("bridge", None, None, None, None) if expected_path == "bridge" else ("retry", payload, None, 180.0, None)
+    )
+    assert calls == [expected_call]
 
     text_payload = ResponsesRequest.model_validate(
         {
@@ -5026,7 +5045,7 @@ async def test_stream_http_bridge_or_retry_bypasses_bridge_for_image_generation_
 
 
 @pytest.mark.asyncio
-async def test_native_image_bypass_emits_capacity_keepalive_before_upstream_start(monkeypatch):
+async def test_native_unsupported_image_bypass_emits_capacity_keepalive_before_upstream_start(monkeypatch):
     service = proxy_service.ProxyService(_repo_factory(_RequestLogsRecorder()))
     settings = _make_proxy_settings()
     account = _make_account("acc_native_image_capacity")
@@ -5094,7 +5113,7 @@ async def test_native_image_bypass_emits_capacity_keepalive_before_upstream_star
                     "role": "user",
                     "content": [
                         {"type": "input_text", "text": "describe"},
-                        {"type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo="},
+                        {"type": "input_image", "image_url": "data:image/gif;base64,R0lGODlh"},
                     ],
                 }
             ],
@@ -9462,6 +9481,7 @@ async def test_stream_responses_direct_http_prefers_native_egress(monkeypatch: p
             session=cast(proxy_module.aiohttp.ClientSession, session),
             native_egress_client=cast(Any, native_client),
             upstream_stream_transport_override="http",
+            codex_lb_account_id="local-seat-1",
         )
     ]
 
@@ -9472,6 +9492,7 @@ async def test_stream_responses_direct_http_prefers_native_egress(monkeypatch: p
     native_request = native_client.calls[0]
     assert getattr(native_request, "method") == "POST"
     assert getattr(native_request, "url") == "https://chatgpt.com/backend-api/codex/responses"
+    assert getattr(native_request, "pool_key") == "local-seat-1"
     assert json.loads(getattr(native_request, "body")) == payload.to_payload()
 
 
@@ -35225,10 +35246,12 @@ async def test_stream_api_key_cancelled_settlement_transfers_to_release(monkeypa
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("input_tokens", "output_tokens"), [(3, 4), (0, 0)])
+@pytest.mark.parametrize("require_usage_commit", [False, True])
 async def test_image_api_key_settlement_maps_captured_usage_once(
     monkeypatch,
     input_tokens,
     output_tokens,
+    require_usage_commit,
 ):
     repo = SimpleNamespace(api_keys=object())
 
@@ -35262,6 +35285,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
             proxy_service._StreamSettlement,
             str,
             bool,
+            bool,
         ]
     ] = []
 
@@ -35272,6 +35296,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
         request_id: str,
         *,
         wait_for_settlement: bool = False,
+        require_usage_commit: bool = False,
     ) -> bool:
         settlement.usage_settlement_transferred = True
         captured.append(
@@ -35281,6 +35306,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
                 settlement,
                 request_id,
                 wait_for_settlement,
+                require_usage_commit,
             )
         )
         return True
@@ -35295,6 +35321,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
         output_tokens=output_tokens,
         cached_input_tokens=None,
         request_id="req_image_handoff",
+        require_usage_commit=require_usage_commit,
     )
 
     assert len(captured) == 1
@@ -35304,6 +35331,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
         settlement,
         request_id,
         wait_for_settlement,
+        captured_require_usage_commit,
     ) = captured[0]
     assert captured_api_key is api_key
     assert captured_reservation is reservation
@@ -35316,6 +35344,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
     assert settlement.usage_settlement_transferred
     assert request_id == "req_image_handoff"
     assert wait_for_settlement is False
+    assert captured_require_usage_commit is require_usage_commit
 
 
 @pytest.mark.asyncio
@@ -42801,6 +42830,7 @@ async def test_compact_responses_forwards_codex_compaction_to_upstream(monkeypat
     assert response.model_extra == {"compaction_summary": {"encrypted_content": "ENCRYPTED_COMPACTION"}}
     select_account.assert_awaited_once()
     upstream.assert_awaited_once()
+    assert upstream.await_args_list[0].kwargs["codex_lb_account_id"] == account.id
     assert await service.drain_persistence_tasks(timeout_seconds=1)
     assert request_logs.calls[0]["status"] == "success"
 

@@ -180,6 +180,7 @@ class NativeEgressRequest:
     response_head_timeout_seconds: float | None = None
     proxy_url: str | None = None
     sse: NativeSseOptions | None = None
+    pool_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -880,6 +881,7 @@ class SubprocessNativeEgressClient:
                 else None
             ),
             "proxy_url": request.proxy_url,
+            "pool_key": request.pool_key,
             "sse": (
                 {
                     "idle_timeout_ms": max(1, round(request.sse.idle_timeout_seconds * 1000)),

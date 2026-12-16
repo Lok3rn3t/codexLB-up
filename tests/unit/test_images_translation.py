@@ -924,6 +924,58 @@ class TestStreamingCreatedAtAndUsageDetails:
 
 
 class TestUsageDetailPreservation:
+    @pytest.mark.parametrize("bad", [-1, -0.5, 1.75, True, False, "7", float("nan"), float("inf"), float("-inf")])
+    def test_invalid_token_counts_are_missing_without_losing_valid_details(self, bad: JsonValue) -> None:
+        usage = {
+            "input_tokens": 7.0,
+            "output_tokens": 0,
+            "total_tokens": bad,
+            "cached_tokens": bad,
+            "meter": "provider",
+            "input_tokens_details": {"text_tokens": 7, "cached_tokens": bad, "source": "provider"},
+            "output_tokens_details": {"image_tokens": 0},
+        }
+        upstream = {
+            "output": [{"type": "image_generation_call", "status": "completed", "result": "B64"}],
+            "tool_usage": {"image_gen": usage},
+        }
+        result = _image_response(images_service.images_response_from_responses(_as_mapping(upstream)))
+        assert result.usage is not None
+        assert result.usage.model_dump(exclude_none=True) == {
+            "input_tokens": 7,
+            "output_tokens": 0,
+            "total_tokens": 7,
+            "meter": "provider",
+            "input_tokens_details": {"text_tokens": 7, "source": "provider"},
+            "output_tokens_details": {"image_tokens": 0},
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bad", [-3, 0.9, True, float("nan"), float("inf")])
+    async def test_streaming_usage_preserves_only_valid_measurements(self, bad: JsonValue) -> None:
+        usage = {
+            "input_tokens": 4,
+            "output_tokens": bad,
+            "input_tokens_details": {"cached_tokens": 0.0},
+        }
+        item = {"type": "image_generation_call", "id": "image", "status": "completed", "result": "B64"}
+        events = [
+            _sse({"type": "response.output_item.done", "item": item}),
+            _sse({"type": "response.completed", "response": {"tool_usage": {"image_gen": usage}}}),
+        ]
+        captured: dict[str, object] = {}
+        blocks = [
+            block
+            async for block in images_service.translate_responses_stream_to_images_stream(
+                _stream(events), captured=captured
+            )
+        ]
+        completed = _events_from_translated_stream(blocks)[0]
+        assert completed["usage"] == {"input_tokens": 4, "input_tokens_details": {"cached_tokens": 0}}
+        assert captured["image_input_tokens"] == 4
+        assert captured["image_cached_input_tokens"] == 0
+        assert "image_output_tokens" not in captured
+
     def test_input_and_output_tokens_details_are_forwarded(self) -> None:
         upstream = {
             "status": "completed",

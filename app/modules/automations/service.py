@@ -45,6 +45,7 @@ from app.modules.automations.repository import (
 )
 from app.modules.proxy.account_cache import get_account_selection_cache, mark_account_routing_unavailable
 from app.modules.proxy.helpers import _header_account_id
+from app.modules.proxy.reserve_guard import dispatch_reserve_failure
 from app.modules.request_logs.repository import RequestLogsRepository
 
 AUTOMATION_SCHEDULE_DAILY = "daily"
@@ -1196,6 +1197,7 @@ class AutomationsService:
             ):
                 continue
 
+            previous_account_id = last_attempted_account_id
             try:
                 attempt_count += 1
                 last_attempted_account_id = account_id
@@ -1211,16 +1213,28 @@ class AutomationsService:
                     instructions="Automation ping",
                     reasoning=ResponsesReasoning(effort=wire_reasoning_effort) if wire_reasoning_effort else None,
                 )
-                request_started_at = time.monotonic()
                 # C2-3 resilience toggles: background job, no request snapshot
                 # to inherit; take one so the breaker gate follows the dashboard.
                 bind_resilience_toggles(await get_settings_cache().get())
+                refusal = await dispatch_reserve_failure(account)
+                if refusal is not None:
+                    # A local refusal is not a provider attempt. During failover,
+                    # preserve the last actual error and try the next candidate.
+                    attempt_count -= 1
+                    if attempt_count:
+                        last_attempted_account_id = previous_account_id
+                        continue
+                    # Each account already has its own slot in the cycle.
+                    last_error_code, last_error_message = refusal
+                    break
+                request_started_at = time.monotonic()
                 compact_response = await asyncio.wait_for(
                     core_compact_responses(
                         ping_request,
                         headers={},
                         access_token=access_token,
                         account_id=_header_account_id(account.chatgpt_account_id),
+                        codex_lb_account_id=account.id,
                         route=route,
                         allow_direct_egress=route is None,
                     ),

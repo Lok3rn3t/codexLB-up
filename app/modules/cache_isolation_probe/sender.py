@@ -16,10 +16,9 @@ from __future__ import annotations
 import contextlib
 import time
 import uuid
-from collections.abc import AsyncGenerator
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from typing import Callable, Protocol, cast
+from typing import Callable, Protocol
 
 from app.core.auth.refresh import RefreshError
 from app.core.clients.codex import CodexTransportError
@@ -33,6 +32,7 @@ from app.db.models import Account, AccountStatus
 from app.modules.accounts.auth_manager import AuthManager
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.cache_isolation_probe.prefix import PROBE_INSTRUCTIONS, PROBE_QUESTION
+from app.modules.proxy.reserve_guard import dispatch_reserve_failure
 
 CACHE_PROBE_HEADER = "x-codex-lb-cache-isolation-probe"
 CACHE_PROBE_USER_AGENT = "codex-lb-cache-isolation-probe"
@@ -113,6 +113,14 @@ class CacheProbeSender:
                 error_message=f"Upstream proxy route unavailable: {exc.reason}",
             )
 
+        refusal = await dispatch_reserve_failure(account)
+        if refusal is not None:
+            return ProbeSendResult(
+                ok=False,
+                latency_ms=_elapsed_ms(started),
+                error_code=refusal[0],
+                error_message=refusal[1],
+            )
         access_token = self._encryptor.decrypt(account.access_token_encrypted)
         payload = ResponsesRequest.model_validate(
             {
@@ -158,10 +166,8 @@ class CacheProbeSender:
                 allow_direct_egress=route is None,
                 codex_lb_account_id=account.id,
             )
-            # ``stream_responses`` is an async generator function; its
-            # annotation widens to ``AsyncIterator``, which does not
-            # advertise ``aclose``.
-            async with contextlib.aclosing(cast("AsyncGenerator[str, None]", stream)):
+            # Close the upstream stream even when the probe exits early.
+            async with contextlib.aclosing(stream):
                 async for event_block in stream:
                     event = parse_sse_event(event_block)
                     if event is None:

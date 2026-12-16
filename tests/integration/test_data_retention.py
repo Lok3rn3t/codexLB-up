@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -15,8 +15,8 @@ from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, AdditionalUsageHistory, RequestLog, UsageHistory
 from app.db.session import SessionLocal
 from app.modules.accounts.repository import AccountsRepository
-from app.modules.accounts.usage_rollup import run_fold_pass
-from app.modules.accounts.usage_time_rollup import run_conversation_fold_pass, run_hourly_fold_pass
+from app.modules.accounts.usage_rollup import FOLD_LAG, run_fold_pass
+from app.modules.accounts.usage_time_rollup import DIMENSION_SENTINEL, run_conversation_fold_pass, run_hourly_fold_pass
 from app.modules.reports.rollup import run_report_fold_pass
 from app.modules.request_logs.repository import RequestLogsRepository
 from app.modules.settings.repository import SettingsRepository
@@ -532,6 +532,104 @@ async def test_api_key_totals_survive_pruning_and_match_pre_fold(db_setup, monke
         assert await ApiKeysRepository(session).delete("key_ret")
     async with SessionLocal() as session:
         assert (await session.execute(select(ApiKeyUsageRollup))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_api_key_observation_windows_survive_retention_per_key(async_client, monkeypatch):
+    now = datetime(2026, 12, 16, 12, 30)
+    monkeypatch.setattr("app.modules.api_keys.service.utcnow", lambda: now)
+    first = (await async_client.post("/api/api-keys/", json={"name": "First"})).json()["id"]
+    second = (await async_client.post("/api/api-keys/", json={"name": "Second"})).json()["id"]
+    # A real ID with the reserved prefix must stay distinct from NULL.
+    account = DIMENSION_SENTINEL + "account"
+    start = now - timedelta(days=30)
+    past = now - timedelta(days=20)
+    week = now - timedelta(days=7)
+    watermark = (now - FOLD_LAG).replace(minute=0)
+
+    def log(request_id, when, cost, *, key=first, owner=account, deleted=False, kind="normal"):
+        return RequestLog(
+            request_id=request_id,
+            requested_at=when,
+            account_id=owner,
+            api_key_id=key,
+            request_kind=kind,
+            deleted_at=now if deleted else None,
+            model="gpt-5.1",
+            status="success",
+            input_tokens=10,
+            output_tokens=None,
+            reasoning_tokens=3,
+            cached_input_tokens=4,
+            cost_usd=cost,
+        )
+
+    async with SessionLocal() as session:
+        await AccountsRepository(session).upsert(_make_account(account, "first@example.com"))
+        await AccountsRepository(session).upsert(_make_account("other", "other@example.com"))
+        session.add_all(
+            [
+                log("before-window", start - timedelta(seconds=1), 1.0),
+                log("at-window", start, 0.5),
+                log("historical", past, 0.20),
+                log("deleted", past, 0.07, owner=None, deleted=True),
+                log("unknown", past, 0.03, owner=None),
+                log("another-key", past, 0.99, key=second, owner="other"),
+                log("warmup", past, 5.0, kind="limit_warmup"),
+                log("before-week", week - timedelta(seconds=1), 0.10),
+                log("at-week", week, 0.04),
+                log("at-watermark", watermark, 0.01),
+                log("live", now - timedelta(minutes=5), 0.02),
+                log("at-end", now, 7.0),
+            ]
+        )
+        await session.commit()
+
+    async def detail(key_id, days):
+        base = f"/api/api-keys/{key_id}"
+        usage = await async_client.get(f"{base}/usage?days={days}")
+        trends = await async_client.get(f"{base}/trends?days={days}")
+        assert usage.status_code == trends.status_code == 200
+        data = usage.json()
+        assert data["totalTokens"] == sum(point["v"] for point in trends.json()["tokens"])
+        assert data["totalCostUsd"] == pytest.approx(sum(point["v"] for point in trends.json()["cost"]))
+        assert data["cachedInputTokens"] == 4 * data["totalRequests"]
+        assert data["totalTokens"] == 13 * data["totalRequests"]
+        return data
+
+    original = await detail(first, 30)
+    assert original["totalRequests"] == 8
+    assert original["totalCostUsd"] == 0.97
+    longer = await detail(first, 90)
+    assert longer["totalRequests"] == 9
+    other = await detail(second, 30)
+    assert other["totalRequests"] == 1
+    assert other["accountCosts"] == [
+        {"accountId": "other", "email": "other@example.com", "costUsd": 0.99, "isDeleted": False}
+    ]
+    await run_fold_pass(now=now)
+    await run_hourly_fold_pass(now=now)
+    await run_conversation_fold_pass(now=now)
+    await run_report_fold_pass(now=now)
+    assert await detail(first, 30) == original
+
+    await _set_retention(request_logs=10)
+    assert (await run_retention_pass(now=now))["request_logs"] == 7
+    assert await detail(second, 30) == other
+    assert await detail(first, 60) == longer
+    assert await detail(first, 90) == longer
+    # The two rows straddling the start are in one pruned partial hour.
+    # Neither can safely be recovered from its combined hourly amount.
+    retained = await detail(first, 30)
+    assert retained["totalRequests"] == 7
+    assert retained["accountCosts"] == [
+        {"accountId": account, "email": "first@example.com", "costUsd": 0.37, "isDeleted": False},
+        {"accountId": None, "email": None, "costUsd": 0.07, "isDeleted": True},
+        {"accountId": None, "email": None, "costUsd": 0.03, "isDeleted": False},
+    ]
+    seven = await detail(first, 7)
+    assert seven["totalRequests"] == 3
+    assert seven == (await async_client.get(f"/api/api-keys/{first}/usage-7d")).json()
 
 
 def test_api_key_rollup_migration_resets_prior_fold_state(tmp_path):

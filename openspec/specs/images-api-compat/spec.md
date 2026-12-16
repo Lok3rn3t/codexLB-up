@@ -31,11 +31,10 @@ The system SHALL expose `POST /v1/images/generations` and accept the OpenAI Imag
 - **WHEN** a client sends `gpt-image-1.5`, `gpt-image-1`, or `gpt-image-1-mini` with `size` outside `{1024x1024, 1536x1024, 1024x1536, auto}`
 - **THEN** the service returns 400 with OpenAI `invalid_request_error` and `param: size`
 
-#### Scenario: Multi-image requests are rejected until upstream support arrives
+#### Scenario: The number of requested images exceeds the limits for the response format
 
-- **WHEN** a client sends `/v1/images/generations` or `/v1/images/edits` with `n > 1`
-- **THEN** the service returns 400 with OpenAI `invalid_request_error` and `param: n`, with a message that explains the upstream `image_generation` tool does not yet support multi-image responses
-- **AND** no settings override SHALL raise the accepted request `n` above 1 until codex-lb implements client-side fan-out or upstream exposes first-class multi-image support
+- **WHEN** a client sends a streaming Images request with `n > 1` or a non-streaming Images request with `n` outside 1 through 10
+- **THEN** the service returns 400 with OpenAI `invalid_request_error` and `param: n`
 
 #### Scenario: Missing model defaults to images_default_model
 
@@ -59,7 +58,7 @@ The system SHALL expose `POST /v1/images/edits` and accept the OpenAI Images Edi
 
 ### Requirement: Image generation is implemented as a Responses tool adapter
 
-The system SHALL implement `/v1/images/generations` and `/v1/images/edits` by issuing an internal `/v1/responses` request whose `tools` array includes `{"type": "image_generation", ...}` and whose `input` is constructed to deterministically force a single `image_generation` tool call. The system MUST route that internal request through the existing proxy account-selection, sticky session, retry, and authentication pipeline. The system MUST NOT introduce a new `chatgpt-token → openai-api-key` token-exchange path solely to support these endpoints.
+The Images adapter SHALL submit one internal `/v1/responses` request per image. It MUST force one `image_generation` tool call and use the existing proxy routing, retry, and authentication pipeline. The adapter MUST NOT exchange ChatGPT credentials for an OpenAI API key.
 
 #### Scenario: Internal Responses call uses existing routing
 
@@ -92,37 +91,32 @@ When a client requests `stream=true` on `/v1/images/generations` or `/v1/images/
 
 ### Requirement: Image routes participate in usage accounting and policy
 
-The system SHALL apply API-key allowed-model policy and model-scoped usage
-limits to `/v1/images/*` using the publicly-requested `gpt-image-*` value as the
-effective model. The system SHALL record the publicly-requested `gpt-image-*`
-value (not the internal host model) in the request log's `model` column once the
-upstream response id becomes known. A successful image generation or edit that
-owns a limited API-key reservation SHALL transfer that reservation exactly once
-to persistence-drained settlement using captured `tool_usage.image_gen` tokens,
-while the internal Responses stream SHALL NOT receive a second settlement
-owner. Failed or cancelled finalization SHALL preserve the completed public
-image response and transfer ownership to the tracked retrying release fallback.
+Images SHALL apply API-key model allowlists and limits to the public model and log it when the upstream response ID is known. Each reservation MUST settle once from `tool_usage.image_gen` or be released if usage is absent. The internal Responses stream MUST NOT settle it. Single-image and streaming calls SHALL retain completed results and track fallback release when finalization fails. Limited batches MUST confirm each charge before continuing.
 
 #### Scenario: API key allowed-model policy blocks gpt-image-2
 
 - **WHEN** an API key's `allowed_models` list does not include `gpt-image-2`
-- **THEN** requests to `/v1/images/generations` or `/v1/images/edits` with `model=gpt-image-2` return 403 `model_not_allowed`
+- **THEN** requests to `/v1/images/generations` or `/v1/images/edits` with that model return 403 `model_not_allowed`
 
 #### Scenario: Request log surfaces the publicly requested image model
 
-- **WHEN** an `/v1/images/*` request completes successfully against an internal host Responses model (for example `gpt-5.5`)
-- **THEN** the resulting `request_logs` row has `model` equal to the publicly requested value (for example `gpt-image-2`) so dashboards and usage views surface the user-visible model rather than the internal host model
+- **WHEN** an Images request completes against the internal Responses host model
+- **THEN** its request log SHALL contain the public image model
 
 #### Scenario: Failed image-token settlement retains tracked release ownership
 
-- **GIVEN** a limited API key owns a reservation for a successful image generation or edit request
-- **AND** the internal Responses stream receives no API-key reservation
-- **AND** the image adapter captures authoritative `tool_usage.image_gen` tokens
-- **WHEN** tracked finalization fails or is cancelled while the reservation remains `reserved`
-- **THEN** the completed public Images JSON response or SSE completion remains available
-- **AND** settlement ownership transfers to a persistence-drained fallback release task
-- **AND** transient release failures keep that task tracked and retrying until release succeeds or graceful persistence drain reports timeout
-- **AND** a successful fallback restores pre-reserved quota exactly once without recording `response.usage` or starting a second image settlement
+- **GIVEN** a single-image or streaming request owns a reservation and captures image usage
+- **WHEN** tracked finalization fails or is cancelled before settling the reservation
+- **THEN** the completed JSON response or SSE completion SHALL remain available
+- **AND** a tracked release task SHALL retry transient release failures until success or graceful persistence drain timeout
+- **AND** successful release SHALL restore the reservation exactly once without charging from the host Responses usage
+
+#### Scenario: A batch operation receives no measured usage
+
+- **GIVEN** an image without applicable limits succeeds without `tool_usage.image_gen`
+- **WHEN** the reservation release succeeds on the initial attempt or its fallback
+- **THEN** the batch SHALL accept the release as confirmed settlement
+- **AND** an operation with applicable limits MUST still stop when usage is absent
 
 ### Requirement: Image routes expose bounded operational observability
 
@@ -287,3 +281,85 @@ Images generation and edit routes MUST select the first candidate with nonempty 
 #### Scenario: No candidate qualifies
 - **WHEN** neither candidate has plan visibility without suppression
 - **THEN** the selected host is `gpt-5.6-luna` and existing downstream error handling applies
+
+### Requirement: Bounded non-streaming Images batches
+
+The public generations and edits endpoints SHALL accept non-streaming batches of up to 10 images. Each image SHALL settle independently before the next dispatch. The service MUST stop dispatching if settlement is unconfirmed or the client disconnects. A successful response SHALL return the requested results in order. Streaming SHALL accept one image.
+
+#### Scenario: An Images client requests multiple output images
+
+- **GIVEN** a valid non-streaming Images request for three outputs
+- **WHEN** all three underlying image operations succeed
+- **THEN** the service SHALL return three image results and their observed aggregate usage
+
+#### Scenario: A later operation fails
+
+- **GIVEN** the first operation in an image batch succeeds
+- **WHEN** a later operation fails
+- **THEN** the request SHALL return an error
+- **AND** the completed operation's usage SHALL remain charged
+
+#### Scenario: The client disconnects between operations
+
+- **GIVEN** a batch with a completed operation
+- **WHEN** the server detects that the client has disconnected
+- **THEN** the service SHALL retain completed usage and stop dispatching images
+
+#### Scenario: An operation is waiting for its usage update
+
+- **WHEN** an operation has returned usage and its quota update is pending
+- **THEN** the service SHALL wait for confirmation before starting another operation
+- **AND** the batch SHALL stop with an error if usage cannot be confirmed
+
+#### Scenario: The client disconnects during admission
+
+- **GIVEN** the client disconnects while the service reserves quota for the next image
+- **WHEN** per-image admission completes
+- **THEN** the service SHALL release the unused reservation and skip upstream dispatch
+
+#### Scenario: A limited key receives an image without usage
+
+- **WHEN** a provider returns a successful image without usage for a batch reservation with applicable limits
+- **THEN** the service MUST release the reservation and return HTTP 503 with `usage_settlement_failed` before the next image
+- **AND** an existing provider error MUST take precedence over a missing usage report
+- **AND** a single image or a key without an applicable limit retains the existing response behavior
+
+#### Scenario: A limited batch receives an incomplete token count
+
+- **WHEN** the provider returns a successful image with only one of the input and output token counts
+- **THEN** the service MUST account for the reported usage once and return HTTP 503 with `usage_settlement_failed` before starting another image
+- **AND** explicitly reported zero counts MUST count as present
+- **AND** requests for one image or without applicable limits SHALL retain their existing behavior
+
+#### Scenario: The provider reports usage on a failed or incomplete image
+
+- **WHEN** the provider reports image token counts on a failed or incomplete operation in a batch
+- **THEN** the service MUST preserve the reported usage once and return the provider error without starting another image
+
+#### Scenario: The caller cancels during cleanup or settlement
+
+- **WHEN** the caller cancels while the upstream stream closes or the recorded charge is pending
+- **THEN** the service MUST propagate cancellation without starting another image
+- **AND** a tracked writer MUST finish the original settlement without a duplicate charge
+
+### Requirement: Image usage counters must be non-negative whole numbers
+
+The Images translator MUST treat negative, fractional, non-finite, boolean and non-numeric token counts as missing. Valid counts, including explicit zero and integral floating-point values, MUST survive translation and settlement. These rules apply to input, output, total and cached token counts.
+
+#### Scenario: Only one valid count is available for a limited batch
+
+- **WHEN** an image succeeds with an invalid input or output count and a valid counterpart
+- **THEN** the service MUST settle the valid count once
+- **AND** it MUST return HTTP 503 with `usage_settlement_failed` before starting another image
+
+#### Scenario: No valid counts remain
+
+- **WHEN** neither input nor output usage is valid
+- **THEN** the service MUST follow its missing-usage release policy
+- **AND** a failed provider operation MUST retain its provider error
+
+#### Scenario: Only optional usage details are invalid
+
+- **WHEN** both required counts are valid but the total or cached token count is malformed
+- **THEN** the translator MUST derive a missing total from the two valid counts and omit an invalid cached count
+- **AND** it MUST preserve valid usage details without changing whether the batch can continue
