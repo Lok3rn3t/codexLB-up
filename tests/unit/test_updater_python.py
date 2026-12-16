@@ -372,6 +372,31 @@ dist.mkdir(parents=True)
     assert next(folder.rglob("METADATA")).stat().st_mode & 0o777 == 0o644
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX uv lock permissions")
+def test_seal_only_an_owned_empty_uv_lock(tmp_path: Path) -> None:
+    driver._seal_uv_lock(tmp_path)
+    lock = tmp_path / ".lock"
+    lock.touch()
+    lock.chmod(0o666)
+    driver._seal_uv_lock(tmp_path)
+    assert lock.stat().st_mode & 0o777 == 0o600
+    lock.write_text("unexpected")
+    with pytest.raises(RuntimeError):
+        driver._seal_uv_lock(tmp_path)
+    lock.unlink()
+    outside = tmp_path / "other"
+    outside.touch()
+    outside.chmod(0o644)
+    lock.hardlink_to(outside)
+    with pytest.raises(RuntimeError):
+        driver._seal_uv_lock(tmp_path)
+    lock.unlink()
+    lock.symlink_to(outside)
+    with pytest.raises(OSError):
+        driver._seal_uv_lock(tmp_path)
+    assert outside.stat().st_mode & 0o777 == 0o644
+
+
 def test_corrupt_environment_is_refused_before_activation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     updater, service, candidate = _setup(tmp_path, monkeypatch)
     updater.stage("1.2.3b2", WHEEL, candidate)

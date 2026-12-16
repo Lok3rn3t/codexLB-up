@@ -92,6 +92,25 @@ def _private_bytes(path: Path) -> bytes:
     return path.read_bytes()
 
 
+def _seal_uv_lock(env: Path) -> None:
+    """uv deliberately overrides umask for its empty, shared lock file."""
+    if os.name != "posix":
+        return
+    try:
+        fd = os.open(env / ".lock", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return
+    try:
+        info = os.fstat(fd)
+        _require(
+            stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and info.st_nlink == 1 and info.st_size == 0
+        )
+        os.fchmod(fd, 0o600)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _version(env: Path) -> str:
     _trusted(env)
     require_unmounted(env)
@@ -305,6 +324,8 @@ class PythonDriver:
             self._install(env, wheel, digest)
             _require(os.path.samestat(env.lstat(), identity))
             require_unmounted(env)
+            if self.config.driver == "uv":
+                _seal_uv_lock(env)
             if os.name == "posix":
                 env.chmod(0o755)  # The operator's own umask may be 077.
             _require(_version(env) == version)

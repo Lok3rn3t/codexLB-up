@@ -142,8 +142,10 @@ def test_switch_and_rollback_systemd_service(kind: Literal["python", "uv"], monk
         bootstrap = root / "versions" / "bootstrap"
         first = _wheel(directory / "first", "0.1.0")
         next_wheel = _wheel(directory / "new", "0.2.0")
-        _run(uv, "--offline", "--no-config", "venv", "--no-project", "--python", base, bootstrap)
-        _run(uv, "--offline", "--no-config", "pip", "install", "--python", bootstrap / "bin/python", "--no-deps", first)
+        # Bootstrap follows the documented manual procedure. The updater
+        # never changes permissions inside an operator-provisioned environment.
+        _run(base, "-I", "-m", "venv", bootstrap)
+        _run(bootstrap / "bin/python", "-I", "-m", "pip", "--isolated", "install", "--no-index", "--no-deps", first)
         (root / "current").symlink_to(bootstrap)
         config = PythonConfig(driver=kind, root=root, python=base, unit=unit, uv=uv if kind == "uv" else None)
         driver = PythonDriver(config)
@@ -153,6 +155,9 @@ def test_switch_and_rollback_systemd_service(kind: Literal["python", "uv"], monk
         with _service(directory, unit, monkeypatch) as result:
             _await_version(result, "0.1.0")
             driver.stage("0.2.0", next_wheel.name, next_wheel.parent)
+            if kind == "uv":
+                lock = next((root / "versions").glob("lb-*/.lock"))
+                assert lock.stat().st_mode & 0o777 == 0o600
             driver.capture(old)
             assert driver.captured_version(old) == "0.1.0"
             assert driver.captured_version(next_wheel.parent) == "0.2.0"

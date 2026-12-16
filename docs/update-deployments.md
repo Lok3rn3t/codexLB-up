@@ -23,6 +23,11 @@ The published 1.27.6 wheel is too old. As the operator, create the environment
 at its permanent path. Do not move it afterward because console scripts embed
 the interpreter path.
 
+Use pip for this initial environment even if future updates use uv. The
+updater tightens permissions on uv's empty `.lock` only in a newly staged
+environment it owns. It refuses group- or world-writable files in an
+operator-provided installation.
+
 ```sh
 set -eu
 : "${WHEEL:?Set WHEEL to a compatible release wheel}"
