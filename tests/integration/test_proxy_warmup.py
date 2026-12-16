@@ -229,7 +229,6 @@ async def test_warmup_compact_keeps_local_account_and_upstream_route_separate(as
         route=None,
         route_trace=None,
         chatgpt_account_id=None,
-        codex_lb_account_id=None,
         allow_direct_egress=True,
     ):
         del headers, access_token, session
@@ -237,7 +236,6 @@ async def test_warmup_compact_keeps_local_account_and_upstream_route_separate(as
         captured["account_id"] = account_id
         captured["route"] = route
         captured["chatgpt_account_id"] = chatgpt_account_id
-        captured["codex_lb_account_id"] = codex_lb_account_id
         captured["allow_direct_egress"] = allow_direct_egress
         if route_trace is not None and route is not None:
             route_trace.record(route=route, fallback_used=False)
@@ -264,7 +262,6 @@ async def test_warmup_compact_keeps_local_account_and_upstream_route_separate(as
     assert captured["model"] == "gpt-5.4-nano"
     assert captured["account_id"] == upstream_account_id
     assert captured["chatgpt_account_id"] == upstream_account_id
-    assert captured["codex_lb_account_id"] == eligible_id
     assert captured["route"] is route
     assert captured["allow_direct_egress"] is False
     assert captured["route_account_id"] == eligible_id
