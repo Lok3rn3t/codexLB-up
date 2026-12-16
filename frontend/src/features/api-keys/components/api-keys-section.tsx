@@ -60,13 +60,13 @@ export function ApiKeysSection({
 
   const keys = apiKeysQuery.data ?? [];
   const limitedKeys = keys.filter((key) => key.limits.length > 0);
-  const busy =
+  const mutationBusy =
     disabled ||
-    apiKeysQuery.isFetching ||
     createMutation.isPending ||
     updateMutation.isPending ||
     deleteMutation.isPending ||
     regenerateMutation.isPending;
+  const busy = mutationBusy || apiKeysQuery.isFetching;
 
   const mutationError = useMemo(
     () =>
@@ -144,7 +144,7 @@ export function ApiKeysSection({
         <ApiKeyResetDialog
           targets={resetDialog.data}
           keys={keys}
-          disabled={busy || Boolean(apiKeysQuery.error)}
+          disabled={mutationBusy}
           onClose={resetDialog.hide}
         />
       ) : null}

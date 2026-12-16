@@ -74,3 +74,5 @@ Drain incoming work, close pending credit reservations, back up the database and
 Writers can select one or several keys that have limit rules. The confirmation lists the names and key prefixes. Each confirmed key gets its own `PATCH /api/api-keys/{key_id}` containing only `{"resetUsage":true}`. The server zeros all current rule counters and recalculates reset dates. Existing key material, rule definitions and historical request totals survive.
 
 For example, if two resets succeed and a third fails, refreshing the list shows both successes. Retry only the failed key after checking its current counters. The batch makes at most four requests at once and never automatically retries a failed reset. See [#2492](https://github.com/Soju06/codex-lb/issues/2492).
+
+Before sending resets, refresh the list and recheck selected IDs, names, prefixes and limit rules. A changed selection requires another confirmation. Closing the page or losing write access stops queued work. Requests already sent may still finish.

@@ -231,7 +231,7 @@ export function ApisPage() {
 				<ApiKeyResetDialog
 					targets={resetDialog.data}
 					keys={apiKeys}
-					disabled={mutationBusy || Boolean(listError)}
+					disabled={mutationBusy}
 					onClose={resetDialog.hide}
 				/>
 			) : null}

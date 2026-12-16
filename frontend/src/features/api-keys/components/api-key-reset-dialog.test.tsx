@@ -31,6 +31,7 @@ describe("API key limit counters", () => {
     const user = userEvent.setup();
     const keys = [alpha, beta, free];
     const requests: unknown[] = [];
+    server.use(http.get("/api/api-keys/", () => HttpResponse.json(keys)));
     let refused = false;
     const onClose = vi.fn();
     server.use(http.patch("/api/api-keys/:keyId", async ({ params, request }) => {
@@ -63,5 +64,100 @@ describe("API key limit counters", () => {
     renderWithProviders(<ApiKeyResetDialog keys={[beta]} targets={[alpha]} disabled={false} onClose={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Reset counters (0 keys)" })).toBeDisabled();
     expect(screen.queryByText("Beta")).toBeNull();
+  });
+
+  it.each([
+    ["renamed", { ...alpha, name: "Renamed" }],
+    ["rotated", { ...alpha, keyPrefix: "sk-new" }],
+    ["reconfigured", { ...alpha, limits: [{ ...alpha.limits[0], maxValue: 500 }] }],
+  ] as const)("requires confirmation again when a key was %s", async (_, changed) => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const submit = vi.fn();
+    server.use(
+      http.get("/api/api-keys/", () => HttpResponse.json([changed, beta])),
+      http.patch("/api/api-keys/:keyId", ({ params }) => {
+        submit(params.keyId);
+        return HttpResponse.json(changed);
+      }),
+    );
+    renderWithProviders(<ApiKeyResetDialog keys={[alpha]} targets={[alpha]} disabled={false} onClose={onClose} />);
+    const confirm = () => screen.getByRole("button", { name: "Reset counters (1 key)" });
+    await user.click(confirm());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Review the updated selection");
+    expect(screen.getByText(changed.name)).toBeVisible();
+    expect(screen.getByText(/Tokens: .*weekly/)).toBeVisible();
+    expect(screen.queryByText("Beta")).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+    await user.click(confirm());
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(submit.mock.calls).toEqual([["a"]]);
+  });
+
+  it("stops on a failed list refresh without sending a reset", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn();
+    server.use(
+      http.get("/api/api-keys/", () => new HttpResponse(null, { status: 503 })),
+      http.patch("/api/api-keys/:keyId", () => { submit(); return HttpResponse.json(alpha); }),
+    );
+    renderWithProviders(<ApiKeyResetDialog keys={[alpha]} targets={[alpha]} disabled={false} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Reset counters (1 key)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to load API keys");
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("requires a new confirmation when a selected key loses its limits", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn();
+    server.use(
+      http.get("/api/api-keys/", () => HttpResponse.json([alpha, { ...beta, limits: [] }])),
+      http.patch("/api/api-keys/:keyId", () => { submit(); return HttpResponse.json(alpha); }),
+    );
+    const keys = [alpha, beta];
+    renderWithProviders(<ApiKeyResetDialog keys={keys} targets={keys} disabled={false} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("checkbox", { name: "Select all keys with limits" }));
+    await user.click(screen.getByRole("button", { name: "Reset counters (2 keys)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Review the updated selection");
+    expect(screen.queryByText("Beta")).toBeNull();
+    expect(screen.getByRole("button", { name: "Reset counters (1 key)" })).toBeEnabled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it.each(["unmount", "disabled", "forbidden"])("stops queued groups on %s", async (reason) => {
+    const user = userEvent.setup();
+    const keys = Array.from({ length: 5 }, (_, i) => createApiKey({ id: String(i), name: "Key " + i }));
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => { resume = resolve; });
+    const calls: string[] = [];
+    const onClose = vi.fn();
+    server.use(
+      http.get("/api/api-keys/", () => HttpResponse.json(keys)),
+      http.patch("/api/api-keys/:keyId", async ({ params }) => {
+        const id = String(params.keyId);
+        calls.push(id);
+        await gate;
+        if (reason === "forbidden" && id === "0") return new HttpResponse(null, { status: 403 });
+        return HttpResponse.json(keys[Number(id)]);
+      }),
+    );
+    const dialog = (disabled: boolean) => (
+      <ApiKeyResetDialog keys={keys} targets={keys} disabled={disabled} onClose={onClose} />
+    );
+    const view = renderWithProviders(dialog(false));
+    await user.click(screen.getByRole("checkbox", { name: "Select all keys with limits" }));
+    await user.click(screen.getByRole("button", { name: "Reset counters (5 keys)" }));
+    try {
+      await waitFor(() => expect(calls).toHaveLength(4));
+      if (reason === "unmount") view.unmount();
+      if (reason === "disabled") view.rerender(dialog(true));
+    } finally {
+      resume();
+    }
+    await waitFor(() => expect(view.queryClient.isMutating()).toBe(0));
+    expect(calls.sort()).toEqual(["0", "1", "2", "3"]);
+    if (reason === "forbidden") expect(screen.getByRole("alert")).toHaveTextContent("3 succeeded, 1 failed, 1 skipped");
+    if (reason === "disabled") expect(screen.getByRole("alert")).toHaveTextContent("4 succeeded, 0 failed, 1 skipped");
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

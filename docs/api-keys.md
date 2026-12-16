@@ -31,7 +31,9 @@ Keys can also be scoped to specific accounts, so a key draws quota only from the
 
 On **APIs**, select a key and choose **Reset limit counters**. For several keys choose **Bulk reset counters**, select the keys and review the names and count before confirming. The same controls are available in **Settings → API Keys**. Only keys with limits appear in the selection.
 
-The reset clears all current limits on each selected key and recalculates its reset dates. The secret, configured rules, request history and lifetime totals stay intact. If a batch partially succeeds, review the failed names and retry only those keys.
+If a selected key changes, review the updated list and confirm again. Leaving the page or losing write access stops the queue. Requests already sent can still complete.
+
+The reset clears all current limit counters on each selected key and recalculates its reset dates. The secret, configured rules, request history and lifetime totals stay intact. If a batch partially succeeds, review the failed names and retry only those keys.
 
 ## Credit limits
 

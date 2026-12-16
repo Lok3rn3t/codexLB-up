@@ -336,6 +336,8 @@
   "apiKeys.reset.partial": "{{succeeded}} succeeded, {{failed}} failed. Only the failed keys are listed for retry.",
   "apiKeys.reset.retry_one": "Retry {{count}} key",
   "apiKeys.reset.retry_other": "Retry {{count}} keys",
+  "apiKeys.reset.stopped": "{{succeeded}} succeeded, {{failed}} failed, {{skipped}} skipped. Check access and review the remaining keys before retrying.",
+  "apiKeys.reset.changed": "Review the updated selection before confirming again.",
   "apiKeys.reset.unavailable": "The selected keys no longer have limits or are unavailable.",
   "apiKeys.table.actions": "操作",
   "apiKeys.table.empty": "还没有创建 API Key",

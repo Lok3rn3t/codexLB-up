@@ -6,6 +6,7 @@ Operators can reset limit usage without rotating a key through the existing PATC
 
 - Add confirmation, single-key and selected-key reset actions scoped to keys with limits.
 - Refresh counters, surface partial errors, and verify permissions, cancellation and credential preservation.
+- Recheck the selection at confirmation and stop queued work when write access is lost.
 
 ## Impact
 
