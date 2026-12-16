@@ -154,7 +154,8 @@ async def test_manual_callback_api_preserves_oauth_error():
 
 
 @pytest.mark.asyncio
-async def test_manual_callback_service_sanitizes_unexpected_exception(monkeypatch, caplog):
+@pytest.mark.parametrize("target_id", [None, "reauth-target"])
+async def test_manual_callback_service_sanitizes_unexpected_exception(monkeypatch, caplog, target_id):
     caplog.set_level(logging.ERROR, logger=oauth_module.logger.name)
     # Persist the flow durably (real flows are written to the shared DB at start)
     # so the reconciliation gate keeps it rather than dropping it as stale.
@@ -166,6 +167,7 @@ async def test_manual_callback_service_sanitizes_unexpected_exception(monkeypatc
                 status="pending",
                 state_token="state-1",
                 code_verifier="verifier-1",
+                intended_account_id=target_id,
             )
         )
     async with oauth_module._OAUTH_STORE.lock:
@@ -176,21 +178,24 @@ async def test_manual_callback_service_sanitizes_unexpected_exception(monkeypatc
                 method="browser",
                 state_token="state-1",
                 code_verifier="verifier-1",
+                intended_account_id=target_id,
             )
         )
 
-    async def fake_oauth_route():
-        return None
+    resolve_route = AsyncMock(return_value=None)
 
     async def fake_exchange_authorization_code(**_kwargs):
         raise RuntimeError("Unexpected error: /home/app/password.txt")
 
-    monkeypatch.setattr(oauth_module, "_oauth_route", fake_oauth_route)
+    monkeypatch.setattr(oauth_module, "resolve_upstream_route", resolve_route)
     monkeypatch.setattr(oauth_module, "exchange_authorization_code", fake_exchange_authorization_code)
     service = oauth_module.OauthService(cast(AccountsRepository, SimpleNamespace()))
 
     response = await service.manual_callback("http://localhost:1455/?code=code-1&state=state-1", flow_id="flow-1")
 
+    assert resolve_route.await_args is not None
+    assert resolve_route.await_args.kwargs["account_id"] == target_id
+    assert resolve_route.await_args.kwargs["scope"] == ("account" if target_id else "bootstrap")
     assert response.status == "error"
     assert response.error_message == "An internal error occurred."
     assert "RuntimeError" in caplog.text
@@ -375,6 +380,7 @@ async def test_device_oauth_reauth_reuses_existing_row_for_same_chatgpt_identity
         plan_type = "plus" if call_count["value"] == 1 else "team"
         payload = {
             "email": email,
+            "sub": "auth0|device-reauth-seat",
             "chatgpt_account_id": raw_account_id,
             "https://api.openai.com/auth": {"chatgpt_plan_type": plan_type},
         }
@@ -390,9 +396,11 @@ async def test_device_oauth_reauth_reuses_existing_row_for_same_chatgpt_identity
     monkeypatch.setattr(oauth_module, "request_device_code", fake_device_code)
     monkeypatch.setattr(oauth_module, "exchange_device_token", fake_exchange_device_token)
     monkeypatch.setattr(oauth_module, "_async_sleep", fake_sleep)
+    resolve_route = AsyncMock(return_value=None)
+    monkeypatch.setattr(oauth_module, "resolve_upstream_route", resolve_route)
 
-    async def _run_device_flow_once() -> None:
-        start = await async_client.post("/api/oauth/start", json={"forceMethod": "device"})
+    async def _run_device_flow_once(target_id: str | None) -> None:
+        start = await async_client.post("/api/oauth/start", json={"forceMethod": "device", "accountId": target_id})
         assert start.status_code == 200
         assert start.json()["method"] == "device"
         flow_id = start.json()["flowId"]
@@ -417,14 +425,20 @@ async def test_device_oauth_reauth_reuses_existing_row_for_same_chatgpt_identity
             await asyncio.sleep(0.05)
         assert payload and payload["status"] == "success"
 
-    await _run_device_flow_once()
-    await _run_device_flow_once()
+    base_id = generate_unique_account_id(raw_account_id, email)
+    await _run_device_flow_once(None)
+    await _run_device_flow_once(base_id)
+    assert [(call.kwargs["scope"], call.kwargs["account_id"]) for call in resolve_route.await_args_list] == [
+        ("bootstrap", None),
+        ("bootstrap", None),
+        ("account", base_id),
+        ("account", base_id),
+    ]
 
     accounts = await async_client.get("/api/accounts")
     assert accounts.status_code == 200
     data = [account for account in accounts.json()["accounts"] if account["email"] == email]
     assert len(data) == 1
-    base_id = generate_unique_account_id(raw_account_id, email)
     assert data[0]["accountId"] == base_id
     # Second reauth carried the team plan; it must be applied to the
     # existing row rather than a new __copy row.
@@ -1917,7 +1931,7 @@ async def test_browser_oauth_flow_completes_on_replica_that_did_not_start_it(mon
             id_token=_encode_jwt(payload),
         )
 
-    async def fake_oauth_route():
+    async def fake_oauth_route(_intended_account_id: str | None = None):
         return None
 
     monkeypatch.setattr(oauth_module.OAuthCallbackServer, "start", fake_callback_server_start)
@@ -2272,7 +2286,7 @@ async def test_superseded_device_poller_does_not_persist_account(monkeypatch):
             ),
         )
 
-    async def fake_oauth_route():
+    async def fake_oauth_route(_intended_account_id: str | None = None):
         return None
 
     monkeypatch.setattr(oauth_module, "request_device_code", fake_device_code)
@@ -2340,7 +2354,7 @@ async def test_concurrent_device_starts_leave_exactly_one_current_flow(monkeypat
     async def fake_exchange_device_token(**_):
         await asyncio.Event().wait()
 
-    async def fake_oauth_route():
+    async def fake_oauth_route(_intended_account_id: str | None = None):
         return None
 
     monkeypatch.setattr(oauth_module, "request_device_code", fake_device_code)
@@ -2445,7 +2459,7 @@ async def test_entry_points_honor_durable_terminal_over_local_pending(monkeypatc
     async def fake_callback_server_start(self) -> None:
         return None
 
-    async def fake_oauth_route():
+    async def fake_oauth_route(_intended_account_id: str | None = None):
         return None
 
     exchange_calls: list[str | None] = []
@@ -2541,7 +2555,7 @@ async def test_browser_callback_replay_on_origin_does_not_reexchange_consumed_co
     async def fake_callback_server_start(self) -> None:
         return None
 
-    async def fake_oauth_route():
+    async def fake_oauth_route(_intended_account_id: str | None = None):
         return None
 
     exchange_calls: list[str | None] = []
@@ -2601,7 +2615,7 @@ async def test_overlapping_same_replica_device_starts_later_start_wins_slot_and_
     async def fake_exchange_device_token(**_):
         await asyncio.Event().wait()  # never completes; keep pollers pending
 
-    async def fake_oauth_route():
+    async def fake_oauth_route(_intended_account_id: str | None = None):
         return None
 
     monkeypatch.setattr(oauth_module, "request_device_code", fake_device_code)
@@ -2668,7 +2682,7 @@ async def test_loser_device_poller_writes_no_terminal_during_winner_persist(monk
     later success is the durable outcome.
     """
 
-    async def fake_oauth_route():
+    async def fake_oauth_route(_intended_account_id: str | None = None):
         return None
 
     monkeypatch.setattr(oauth_module, "_oauth_route", fake_oauth_route)
@@ -2737,7 +2751,7 @@ async def test_non_originating_complete_reports_durable_status_without_second_po
     async def fake_exchange_device_token(**_):
         await asyncio.Event().wait()
 
-    async def fake_oauth_route():
+    async def fake_oauth_route(_intended_account_id: str | None = None):
         return None
 
     monkeypatch.setattr(oauth_module, "request_device_code", fake_device_code)
@@ -2796,7 +2810,7 @@ async def test_loser_browser_callback_honors_durable_success_not_error(monkeypat
     async def fake_callback_server_start(self) -> None:
         return None
 
-    async def fake_oauth_route():
+    async def fake_oauth_route(_intended_account_id: str | None = None):
         return None
 
     async def fake_exchange_authorization_code(**_kwargs):
