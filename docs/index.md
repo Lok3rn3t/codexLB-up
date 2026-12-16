@@ -1,6 +1,8 @@
-# codex-lb
+# codexLB-up
 
 Load balancer for ChatGPT accounts. Pool multiple accounts, track usage, manage API keys, view everything in a dashboard.
+
+Maintained fork of [Soju06/codex-lb](https://github.com/Soju06/codex-lb) · [Original documentation](https://soju06.github.io/codex-lb/)
 
 | ![dashboard](screenshots/dashboard.jpg) | ![accounts](screenshots/accounts.jpg) |
 |:---:|:---:|
@@ -16,6 +18,7 @@ Load balancer for ChatGPT accounts. Pool multiple accounts, track usage, manage 
 
 ## Where to go
 
+- [Fork Distribution](distribution.md) — packages, upgrades and backups
 - [Getting Started](getting-started.md) — Docker / uvx quick start, remote bootstrap token
 - [Client Setup](client-setup.md) — Codex CLI, OpenCode, OpenClaw, Python SDK
 - [Configuration](configuration.md) — the few settings that matter
@@ -64,10 +67,10 @@ codex-lb SwiftBar is read-only; consult its compatibility table for the
 authentication modes supported by the current release. Review each project's
 repository and release notes before connecting it.
 
-OpenSpec: the [user-documentation capability](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/user-documentation)
-governs this listing, while [admin-auth](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/admin-auth)
+OpenSpec: the [user-documentation capability](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/user-documentation)
+governs this listing, while [admin-auth](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/admin-auth)
 defines the guest and admin access contracts.
 
 ---
 
-codex-lb is spec-driven: normative behavior lives in [OpenSpec capabilities](https://github.com/Soju06/codex-lb/tree/main/openspec/specs) in the repository. Docs pages describe how to use the project and link back to the specs that govern them.
+codexLB-up is spec-driven: normative behavior lives in [OpenSpec capabilities](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs) in the repository. Docs pages describe how to use the project and link back to the specs that govern them.

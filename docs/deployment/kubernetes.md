@@ -1,10 +1,14 @@
 # Kubernetes
 
-Install with Helm:
+For a fresh installation, use the fork's Helm chart and a private file
+containing the database password. The example uses a disposable cluster and
+bundled PostgreSQL. For production, review the [chart installation modes](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/deploy/helm/codex-lb/README.md#install-modes).
+For an existing installation, follow the [upgrade guide](../distribution.md)
+before changing the chart or image.
 
 ```bash
-helm install codex-lb oci://ghcr.io/soju06/charts/codex-lb \
-  --set postgresql.auth.password=changeme \
+helm install codex-lb oci://ghcr.io/lok3rn3t/charts/codex-lb \
+  --set-file postgresql.auth.password=./postgres-password \
   --set config.databaseMigrateOnStartup=true \
   --set migration.schemaGate.enabled=false
 kubectl port-forward svc/codex-lb 2455:2455
@@ -24,7 +28,7 @@ it runs *before* the new pods roll and therefore before the old ones drain: an o
 ```bash
 # Scale to zero, upgrade, scale back up.
 kubectl scale deploy/codex-lb --replicas=0
-helm upgrade codex-lb oci://ghcr.io/soju06/charts/codex-lb
+helm upgrade codex-lb oci://ghcr.io/lok3rn3t/charts/codex-lb
 ```
 
 or run the migration by hand after the old colour is stopped
@@ -70,7 +74,7 @@ values before the drop), so there is no data to lose, only the read path to prot
 never configured", which is what they always were. Do not start a rolled-back replica while the drop
 is in flight; roll back the schema first, then the image.
 
-Contract: [database-migrations](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/database-migrations).
+Contract: [database-migrations](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/database-migrations).
 
 ## Multi-replica behavior
 
@@ -90,7 +94,7 @@ Practical consequences:
 - Persistent `account_stream_cap` errors with idle replicas are the undersizing signature; raise the cap first.
 - Run one process per pod: shares are partitioned across ring members, and worker processes inside one pod would silently multiply the share. `CODEX_LB_WORKERS_PER_INSTANCE` is a startup guard, not a setting — any value other than `1` fails startup.
 
-Semantics and sizing rationale: [proxy-admission-control](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/proxy-admission-control).
+Semantics and sizing rationale: [proxy-admission-control](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-admission-control).
 
 ## Graceful shutdown
 
@@ -126,8 +130,8 @@ The defaults satisfy the chart's timing guards. When tuning them, keep
 `preStopSleepSeconds <= config.shutdownDrainTimeoutSeconds` and
 `terminationGracePeriodSeconds >= config.shutdownDrainTimeoutSeconds + 32`.
 See the owning
-[deployment-installation](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/deployment-installation)
-contract and [replica-operations](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/replica-operations)
+[deployment-installation](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/deployment-installation)
+contract and [replica-operations](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/replica-operations)
 operational context.
 
 ## Gateway API path filters
@@ -230,8 +234,8 @@ preserves the default dashboard titles.
 ## Full chart reference
 
 For external database, production config, ingress, observability, and more see the
-[Helm chart README](https://github.com/Soju06/codex-lb/blob/main/deploy/helm/codex-lb/README.md).
+[Helm chart README](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/deploy/helm/codex-lb/README.md).
 
 ---
 
-*Specs: [deployment-installation](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/deployment-installation) · [deployment-networking](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/deployment-networking) · [replica-operations](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/replica-operations) · [proxy-admission-control](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/proxy-admission-control)*
+*Specs: [deployment-installation](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/deployment-installation) · [deployment-networking](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/deployment-networking) · [replica-operations](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/replica-operations) · [proxy-admission-control](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-admission-control)*

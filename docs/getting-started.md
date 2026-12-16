@@ -1,27 +1,31 @@
 # Getting Started
 
-codex-lb runs with zero configuration — every setting has a working default, and Docker vs. host paths are auto-detected.
+Start with a new data directory. If you already run codex-lb or codexLB-up,
+read the [upgrade and backup instructions](distribution.md) before replacing it.
 
 ## Quick Start
 
 ```bash
 # Docker (recommended)
 docker volume create codex-lb-data
-docker run -d --name codex-lb \
-  -p 2455:2455 -p 1455:1455 \
+docker network inspect codex-lb-net >/dev/null 2>&1 || docker network create codex-lb-net
+docker run -d --name codex-lb --network codex-lb-net \
+  -p 127.0.0.1:2455:2455 -p 127.0.0.1:1455:1455 \
   -v codex-lb-data:/var/lib/codex-lb \
-  ghcr.io/soju06/codex-lb:latest
+  ghcr.io/lok3rn3t/codexlb-up:latest
 
-# or uvx
-uvx codex-lb
+# or uvx (Python 3.13 or newer)
+uvx --from codexLB-up codex-lb
 
 # or Nix
-nix run github:Soju06/codex-lb
+nix run github:Lok3rn3t/codexLB-up
 ```
 
-Open [localhost:2455](http://localhost:2455) → Add account → Done.
+Open [localhost:2455](http://localhost:2455) and select **Add account**.
+The Python distribution is `codexLB-up`. It installs the `codex-lb` command.
+Keep its environment separate from the upstream package.
 
-Next: point your coding agent at codex-lb — see [Client Setup](client-setup.md).
+Follow [Client Setup](client-setup.md) to connect your editor or CLI.
 
 ## Remote setup (bootstrap token)
 
@@ -39,14 +43,18 @@ docker logs codex-lb
 
 Open the dashboard → enter the token + new password → done. The token is shared across replicas and remains valid until a password is set. In multi-replica setups, replicas must share the same encryption key (the Helm chart default) for restart recovery to work — see [Kubernetes deployment](deployment/kubernetes.md).
 
-**Manual token:** To use a fixed token instead, set the env var before starting:
+**Manual token**. You can also set `CODEX_LB_DASHBOARD_BOOTSTRAP_TOKEN`
+in your deployment's secret store before first startup. The example keeps
+both ports on loopback for use with a local reverse proxy or SSH tunnel.
+Set the variable in the host environment before you run the command.
 
 ```bash
-docker run -d --name codex-lb \
-  -e CODEX_LB_DASHBOARD_BOOTSTRAP_TOKEN=your-secret-token \
-  -p 2455:2455 -p 1455:1455 \
+docker network inspect codex-lb-net >/dev/null 2>&1 || docker network create codex-lb-net
+docker run -d --name codex-lb --network codex-lb-net \
+  -e CODEX_LB_DASHBOARD_BOOTSTRAP_TOKEN \
+  -p 127.0.0.1:2455:2455 -p 127.0.0.1:1455:1455 \
   -v codex-lb-data:/var/lib/codex-lb \
-  ghcr.io/soju06/codex-lb:latest
+  ghcr.io/lok3rn3t/codexlb-up:latest
 ```
 
 **Local access** (localhost) bypasses bootstrap entirely — no token needed.
@@ -55,4 +63,4 @@ Running behind a reverse proxy or exposing codex-lb to other machines? See [Remo
 
 ---
 
-*Spec: [deployment-installation](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/deployment-installation)*
+*Spec: [deployment-installation](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/deployment-installation)*

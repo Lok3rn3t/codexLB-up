@@ -4,7 +4,7 @@
 
 **Why does codex-lb still say `rate_limited` when Codex Desktop says the window reset?**
 codex-lb refreshes usage on its own schedule and treats upstream samples conservatively. The full policy — refresh cadence, expiry, and why displays can briefly disagree with upstream — is documented in the
-[usage refresh policy context](https://github.com/Soju06/codex-lb/blob/main/openspec/specs/usage-refresh-policy/context.md).
+[usage refresh policy context](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/usage-refresh-policy/context.md).
 
 **How can I check whether one account can finish a response?**
 
@@ -96,4 +96,4 @@ puts it before the migration Job.
 
 ---
 
-*Spec: [usage-refresh-policy](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/usage-refresh-policy)*
+*Spec: [usage-refresh-policy](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/usage-refresh-policy)*

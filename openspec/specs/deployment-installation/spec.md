@@ -1005,3 +1005,16 @@ The optional external database initialization Job and bundled database readiness
 - **WHEN** the chart is rendered even with `dbInit.enabled=true`
 - **THEN** no external initialization Job is emitted
 - **AND** the upgrade readiness check uses the same client image under the registry accepted by the subchart
+
+### Requirement: Fork installation examples
+
+Published quick starts SHALL distinguish the fork's distribution name from
+the shared `codex-lb` command. Docker, Python, Nix and Helm examples for new
+installations MUST select the fork. Documented migrations from upstream MAY
+name an older upstream source explicitly.
+
+#### Scenario: Installing from the published guides
+
+- **WHEN** an operator chooses a quick start
+- **THEN** its image, package, source or chart belongs to Lok3rn3t/codexLB-up
+- **AND** an existing operator can find the upgrade and backup instructions
