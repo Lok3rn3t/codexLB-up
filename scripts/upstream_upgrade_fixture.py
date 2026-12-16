@@ -61,6 +61,18 @@ def _table_digest(cursor: sqlite3.Cursor, *, table: str, version: str) -> str:
     columns = tuple(field[0] for field in cursor.description)
     rows = cursor.fetchall()
     assert rows, f"Missing fixture rows: {table}"
+    if table == "accounts" and version != SOURCE_VERSION:
+        # Check the new defaults before comparing every original column with beta.9.
+        for name, default in (
+            ("subscription_expires_on", None),
+            ("reserve_primary_percent", 0),
+            ("reserve_secondary_percent", 0),
+        ):
+            assert name in columns, f"Missing accounts.{name}"
+            index = columns.index(name)
+            assert all(row[index] == default for row in rows), f"Unexpected accounts.{name} on migrated account"
+            columns = columns[:index] + columns[index + 1 :]
+            rows = [row[:index] + row[index + 1 :] for row in rows]
     if table == "request_logs" and version != SOURCE_VERSION:
         # The 1.27.4 migration adds a nullable mode without backfilling history.
         # Validate that field separately and compare every original name and value.

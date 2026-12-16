@@ -30,8 +30,10 @@ from app.modules.api_keys.service import (
     ApiKeyRequestUsageBudget,
     ApiKeysService,
 )
+from app.modules.proxy.reserve_guard import dispatch_reserve_failure
 from app.modules.request_logs.repository import RequestLogsRepository
 from app.modules.usage.repository import UsageRepository
+from app.modules.usage.reserves import has_reserve, reserve_block, reserve_failure
 from app.modules.usage.updater import UsageUpdater
 
 from .logic import SHORT_WINDOW_MAX_MINUTES, PlannerSettings
@@ -537,6 +539,12 @@ class QuotaWarmupService:
             return False, f"account_status_{account.status.value}"
 
         latest = (await self._usage.latest_by_account()).get(account.id)
+        if has_reserve(account):
+            secondary = (await self._usage.latest_by_account(window="secondary")).get(account.id)
+            monthly = (await self._usage.latest_by_account(window="monthly")).get(account.id)
+            block = reserve_block(account, latest, secondary, monthly=monthly, now=time.time())
+            if block is not None:
+                return False, reserve_failure(block)[0]
         if _sample_blocks_short_window_planning(latest):
             return False, "no_short_window"
         if await self._short_window_superseded(account, latest):
@@ -605,6 +613,9 @@ class QuotaWarmupService:
         # C2-3 resilience toggles: background probe, no request snapshot to
         # inherit; take one here so the breaker gate follows the dashboard.
         bind_resilience_toggles(await get_settings_cache().get())
+        refusal = await dispatch_reserve_failure(account)
+        if refusal is not None:
+            raise RuntimeError(refusal[1])
         async for event_block in stream_responses(
             payload,
             headers,

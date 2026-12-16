@@ -2340,3 +2340,28 @@ async def test_recent_attempt_cooldown_does_not_block_distinct_reset() -> None:
 
     assert sender.calls == [(account.id, "gpt-5.1-codex-mini")]
     assert [(row.reset_at, row.status) for row in repo.rows] == [(1000, "failed"), (3000, "succeeded")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", ["reserve", "missing"])
+async def test_idle_warmup_never_claims_a_protected_account(monkeypatch, cause: str) -> None:
+    repo = FakeWarmupRepo()
+    sender = FakeSender()
+    service = LimitWarmupService(repo, FakeRequestLogsRepo(), sender=sender)
+    account = _account("protected")
+    start = 1_800_000_000
+    now = datetime.fromtimestamp(start, tz=timezone.utc).replace(tzinfo=None)
+    monkeypatch.setattr(limit_warmup_service, "utcnow", lambda: now)
+    primary = _usage(account.id, used_percent=0, reset_at=start + 18_000, recorded_at=now)
+    weekly = _usage(account.id, used_percent=85, reset_at=start + 85_000, window="secondary", recorded_at=now)
+    account.reserve_secondary_percent = 15
+    await service.run_after_usage_refresh(
+        accounts=[account],
+        settings=_settings(limit_warmup_staggered_idle_enabled=True, limit_warmup_cooldown_seconds=0),
+        before_primary={},
+        after_primary={account.id: primary},
+        before_secondary={},
+        after_secondary={} if cause == "missing" else {account.id: weekly},
+        refresh_started_at=now - timedelta(seconds=30),
+    )
+    assert not sender.calls and not repo.rows

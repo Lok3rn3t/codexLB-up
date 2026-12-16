@@ -51,6 +51,7 @@ from app.modules.proxy.load_balancer import (
     AccountSelection,
     CatalogOmissionQuotaAdmission,
 )
+from app.modules.proxy.selection_errors import TERMINAL_QUOTA_CODES
 from app.modules.proxy.tool_call_dedupe import ToolCallDedupeKey
 from app.modules.proxy.work_admission import AdmissionLease
 
@@ -518,7 +519,7 @@ def _account_selection_recovery_sleep_seconds(selection: AccountSelection) -> fl
     client's own retry reach the owner with no exclusion. A genuinely
     unavailable owner the caller did NOT exclude keeps its recovery wait.
     """
-    if selection.hard_affinity_owner_excluded:
+    if selection.hard_affinity_owner_excluded or selection.error_code in TERMINAL_QUOTA_CODES:
         return None
     return _account_selection_recovery_sleep_seconds_from_message(
         selection.error_message,

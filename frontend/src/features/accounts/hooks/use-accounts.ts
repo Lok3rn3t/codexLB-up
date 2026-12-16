@@ -23,6 +23,7 @@ import {
 } from "@/features/accounts/api";
 import type {
   AccountRoutingPolicy,
+  AccountUpdateRequest,
   AccountUsageResetConsumeResponse,
 } from "@/features/accounts/schemas";
 
@@ -212,8 +213,8 @@ export function useAccountMutations() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ accountId, securityWorkAuthorized }: { accountId: string; securityWorkAuthorized: boolean }) =>
-      updateAccount(accountId, { securityWorkAuthorized }),
+    mutationFn: ({ accountId, ...changes }: { accountId: string } & AccountUpdateRequest) =>
+      updateAccount(accountId, changes),
     onSuccess: () => {
       toast.success(t("accounts.toasts.updated"));
       void invalidateAccountRelatedQueries(queryClient);

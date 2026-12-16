@@ -30,6 +30,7 @@ from app.core.clients.thread_cache_identity import (
 from app.core.clients.thread_cache_identity import (
     effective_thread_cache_identity_mode as _effective_thread_cache_identity_mode,
 )
+from app.core.clock import clock_for, scheduler_for
 from app.core.config.dashboard_overrides import with_dashboard_overrides
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
@@ -86,6 +87,7 @@ from app.modules.proxy.replay_safety import (
     project_responses_input_retaining_prior_output,
     responses_payload_is_account_neutral_fresh_replay,
 )
+from app.modules.proxy.reserve_guard import enforce_dispatch_reserve
 from app.modules.proxy.selection_errors import selection_failure_response
 from app.modules.proxy.work_admission import AdmissionLease, WorkAdmissionController
 
@@ -1130,6 +1132,7 @@ class _CompactMixin:
                         )
                     create_lease = await proxy._get_work_admission().acquire_response_create(compact=True)
                     route = await proxy._resolve_upstream_route_for_account(target, operation="compact")
+                    await enforce_dispatch_reserve(target, clock=clock_for(proxy), scheduler=scheduler_for(proxy))
                     remaining_budget = _remaining_budget_seconds(deadline)
                     if remaining_budget <= 0:
                         logger.warning(
@@ -1690,7 +1693,7 @@ class _CompactMixin:
                         log_status = "success"
                         return response
                     except ProxyResponseError as exc:
-                        if exc.failure_phase == "usage_settlement":
+                        if exc.local_pre_dispatch_refusal or exc.failure_phase == "usage_settlement":
                             raise
                         compact_continuity_error = _compact_previous_response_not_found_error(exc)
                         if compact_continuity_error is not None:

@@ -99,6 +99,7 @@ from app.modules.proxy._load_balancer.opportunistic_admission import (
     detached_runtime_snapshot,
     run_opportunistic_admission,
 )
+from app.modules.proxy._load_balancer.selection_inputs import SelectionInputs as _SelectionInputs
 from app.modules.proxy._load_balancer.sticky_selection import (
     _STICKY_EXISTING_UNSET,
     SelectionInputsProtocol,
@@ -145,6 +146,7 @@ from app.modules.proxy._load_balancer.types import (
     AccountLease,
     AccountLeaseKind,
     ProbeReservation,
+    RoutingDeadlines,
     RuntimeState,
 )
 from app.modules.proxy._load_balancer.unbound_selection import (
@@ -180,6 +182,7 @@ from app.modules.usage.additional_quota_keys import (
     normalize_additional_quota_key,
 )
 from app.modules.usage.mappers import usage_history_to_window_row
+from app.modules.usage.reserves import ReserveBlock, has_reserve, reserve_block
 
 if TYPE_CHECKING:
     from app.modules.accounts.repository import AccountsRepository
@@ -239,45 +242,6 @@ class _AdditionalLimitFilterResult:
     latest_secondary: dict[str, AdditionalUsageHistory]
     error_code: str | None = None
     error_message: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _SelectionInputs:
-    accounts: list[Account]
-    latest_primary: dict[str, UsageHistory | AdditionalUsageHistory]
-    latest_secondary: dict[str, UsageHistory | AdditionalUsageHistory]
-    latest_monthly: dict[str, UsageHistory]
-    # Resolve ownership before transient routing filters; keep that stronger
-    # candidate pool alongside the effective routing pool.
-    continuity_owner_candidates: list[Account] | None = None
-    # Sticky mutation authority precedes model/service-tier eligibility; keep
-    # it separate because a model-ineligible account can still own the raw row
-    # this authenticated request may retire.
-    sticky_mutation_authority_account_ids: frozenset[str] | None = None
-    quota_planner_settings: PlannerSettings = PlannerSettings()
-    runtime_accounts: list[Account] | None = None
-    error_message: str | None = None
-    error_code: str | None = None
-    ignore_standard_quota_account_ids: frozenset[str] = frozenset()
-    ignore_standard_quota_status: bool = False
-    persist_standard_quota_status: bool = True
-    routing_policy_override: str | None = None
-    quota_admitted_catalog_omission_account_ids: frozenset[str] = frozenset()
-    # C2-3 resilience toggles: resolved once per selection from the dashboard
-    # snapshot passed to ``select_account``; None = inherit the env alias.
-    soft_drain_enabled: bool | None = None
-
-    @property
-    def effective_continuity_owner_candidates(self) -> list[Account]:
-        if self.continuity_owner_candidates is None:
-            return self.accounts
-        return self.continuity_owner_candidates
-
-    @property
-    def effective_sticky_mutation_authority_account_ids(self) -> frozenset[str]:
-        if self.sticky_mutation_authority_account_ids is None:
-            return frozenset(account.id for account in self.effective_continuity_owner_candidates)
-        return self.sticky_mutation_authority_account_ids
 
 
 def _required_continuity_owner_failure(
@@ -391,6 +355,20 @@ class LoadBalancer:
                 estimated_tokens=estimated_tokens,
                 api_key_id=api_key_id,
             )
+
+    async def routing_deadlines(self, account_ids: Collection[str]) -> dict[str, RoutingDeadlines]:
+        """Return active cooldown and preference deadlines for this replica only."""
+        deadlines: dict[str, RoutingDeadlines] = {}
+        async with self._runtime_lock:
+            now = self._clock.time()
+            for account_id in account_ids:
+                state = self._runtime.get(account_id)
+                if state is None:
+                    continue
+                active = RoutingDeadlines.active(state, now)
+                if active is not None:
+                    deadlines[account_id] = active
+        return deadlines
 
     async def account_pressure_snapshot(self, account_id: str) -> tuple[int, int, float]:
         async with self._runtime_lock:
@@ -684,6 +662,11 @@ class LoadBalancer:
                     )
                 selection_inputs = _SelectionInputs(
                     accounts=authorized_accounts,
+                    reserve_blocks={
+                        key: block
+                        for key, block in selection_inputs.reserve_blocks.items()
+                        if key in security_authorized_account_ids
+                    },
                     latest_primary=selection_inputs.latest_primary,
                     latest_secondary=selection_inputs.latest_secondary,
                     latest_monthly=selection_inputs.latest_monthly,
@@ -740,7 +723,7 @@ class LoadBalancer:
                         error_message=error_message,
                         error_code=error_code,
                     )
-            return selection_inputs
+            return selection_inputs.without_reserved_accounts(required_account_id)
 
         async def load_selection_inputs() -> _SelectionInputs:
             # Applied after exclusion/security filtering and on every reload,
@@ -1379,6 +1362,21 @@ class LoadBalancer:
             standard_latest_primary = await repos.usage.latest_by_account()
             standard_latest_secondary = await repos.usage.latest_by_account(window="secondary")
             latest_monthly = await repos.usage.latest_by_account(window="monthly")
+            # A model-specific quota can replace both windows below. Personal
+            # reserves always refer to the account's standard windows.
+            protected_accounts = [a for a in accounts if has_reserve(a)]
+            now = self._clock.time()
+            reserve_blocks: dict[str, ReserveBlock] = {}
+            for account in protected_accounts:
+                block = reserve_block(
+                    account,
+                    standard_latest_primary.get(account.id),
+                    standard_latest_secondary.get(account.id),
+                    monthly=latest_monthly.get(account.id),
+                    now=now,
+                )
+                if block is not None:
+                    reserve_blocks[account.id] = block
             if effective_limit_name:
                 model_allowed_plans = get_model_registry().plan_types_for_model(model) if model else None
                 latest_primary = additional_filter.latest_primary
@@ -1415,6 +1413,7 @@ class LoadBalancer:
             )
             selection_inputs = _SelectionInputs(
                 accounts=[_clone_account(account) for account in accounts],
+                reserve_blocks=reserve_blocks,
                 latest_primary={account_id: clone_row(entry) for account_id, entry in latest_primary.items()},
                 latest_secondary={account_id: clone_row(entry) for account_id, entry in latest_secondary.items()},
                 latest_monthly={account_id: clone_row(entry) for account_id, entry in latest_monthly.items()},
@@ -1428,6 +1427,9 @@ class LoadBalancer:
                 routing_policy_override=routing_policy_override,
                 quota_admitted_catalog_omission_account_ids=quota_admitted_catalog_omission_account_ids,
             )
+            # Freshness and reset deadlines can pass inside the normal cache TTL.
+            if protected_accounts:
+                return selection_inputs
             await self._selection_inputs_cache.set(
                 _clone_selection_inputs(selection_inputs), key=cache_key, generation=load_generation
             )
@@ -2972,6 +2974,7 @@ def _clone_selection_inputs(selection_inputs: SelectionInputs) -> SelectionInput
         ),
         error_message=selection_inputs.error_message,
         error_code=selection_inputs.error_code,
+        reserve_blocks=selection_inputs.reserve_blocks.copy(),
         ignore_standard_quota_account_ids=frozenset(selection_inputs.ignore_standard_quota_account_ids),
         ignore_standard_quota_status=selection_inputs.ignore_standard_quota_status,
         persist_standard_quota_status=selection_inputs.persist_standard_quota_status,

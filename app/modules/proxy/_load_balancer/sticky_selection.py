@@ -53,6 +53,7 @@ from app.modules.proxy.fair_share import (
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
 from app.modules.proxy.sticky_repository import StickyOwnerLookup, StickySessionsRepository
 from app.modules.quota_planner.logic import PlannerSettings, build_routing_costs
+from app.modules.usage.reserves import ReserveBlock, reserve_failure
 
 # Preserve the established observability surface while implementation moves to
 # a private module; operators and tests filter this logger by its public owner.
@@ -76,6 +77,11 @@ AccountCapRejectionCallback = Callable[[AccountLeaseKind | None], None]
 
 
 class SelectionInputsProtocol(Protocol):
+    @property
+    def reserve_blocks(self) -> dict[str, ReserveBlock]: ...
+
+    def without_reserved_accounts(self, required_account_id: str | None = None) -> SelectionInputsProtocol: ...
+
     @property
     def accounts(self) -> list[Account]: ...
 
@@ -628,6 +634,11 @@ async def run_sticky_selection_path(
                     error_message="Account-owned continuity sources conflict; retry the logical turn",
                     error_code="continuity_owner_conflict",
                 )
+            if hard_sticky and isinstance(sticky_existing_account_id, str):
+                owner_block = selection_inputs.reserve_blocks.get(sticky_existing_account_id)
+                if owner_block is not None:
+                    code, message = reserve_failure(owner_block)
+                    return _direct_error(account=None, error_message=message, error_code=code)
             # A resolved hard row proves ownership. Without one, use the
             # same pre-health/pre-cap pool as the no-sticky path above.
             #

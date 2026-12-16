@@ -78,3 +78,7 @@ Branch A and B each create migration revisions in parallel. After merge, CI dete
 Revision `20261213_030000_index_visible_request_sources` adds a partial index on `request_logs (model_source_id, status)` where `deleted_at IS NULL`. Visible history can be small compared with a deleted cohort. For example, if the last subscription account was deleted, a lookup for a remaining pool row should stop without visiting thousands of old pool rows. The index also supports the next-source probes.
 
 Build this transactional index as part of the credit migration maintenance window. Allow time and disk space for the index build, especially on large histories. Downgrading just this revision drops the index and preserves request history.
+
+## Account dates and quota reserves
+
+Revision `20261216_000000_add_account_reserves_and_expiry` follows the request-source index. Existing accounts receive a null `subscription_expires_on` and zero for both reserve percentages. A calendar date such as `2028-02-29` stays independent of time zones. A repeated upgrade preserves existing values. Back up the database before a downgrade because it removes those three settings. Existing credentials, account IDs and associations remain in place.

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 from typing import Any, AsyncIterator, Mapping, cast
 
 import aiohttp
@@ -263,7 +262,9 @@ from app.modules.proxy._service.observability import (
     _truncate_identifier as _truncate_identifier,
 )
 from app.modules.proxy._service.streaming.helpers import (
+    _REQUEST_TRANSPORT_HTTP,
     _classify_terminal_stream_error_frame,
+    _facade,
     _HTTPPhaseLatencies,
     _mark_downstream_stream_cancelled,
     _mark_upstream_stream_incomplete,
@@ -413,6 +414,7 @@ from app.modules.proxy.http_bridge_forwarding import (
     OwnerForwardRelayFailure as OwnerForwardRelayFailure,
 )
 from app.modules.proxy.load_balancer import AccountConcurrencyCaps, AccountLease
+from app.modules.proxy.reserve_guard import enforce_dispatch_reserve
 from app.modules.proxy.tool_call_dedupe import mark_duplicate_tool_call_downstream_event
 from app.modules.proxy.tool_call_dedupe import (
     response_id_from_payload as tool_call_response_id_from_payload,
@@ -421,13 +423,6 @@ from app.modules.proxy.tool_call_dedupe import (
     rewrite_parallel_tool_call_sse_line as _rewrite_tool_call_line,
 )
 from app.modules.proxy.work_admission import AdmissionLease
-
-
-def _facade() -> Any:
-    return sys.modules["app.modules.proxy.service"]
-
-
-_REQUEST_TRANSPORT_HTTP = "http"
 
 
 class _StreamingMixin(_StreamingRetryMixin):
@@ -565,6 +560,7 @@ class _StreamingMixin(_StreamingRetryMixin):
                 concurrency_caps=concurrency_caps or _facade().effective_account_concurrency_caps(),
             )
             response_create_lease = await proxy._get_work_admission().acquire_response_create()
+            await enforce_dispatch_reserve(account, clock=clock, scheduler=scheduler_for(proxy))
             attempt_started_at = clock.monotonic()
             latency_queue_ms = max(0, int((attempt_started_at - request_started_at) * 1000))
             stream_optional_kwargs: dict[str, object] = {
@@ -984,7 +980,10 @@ class _StreamingMixin(_StreamingRetryMixin):
             )
             error_message = error.message if error else None
             settlement.record_success = False
-            settlement.account_health_error = _facade()._should_penalize_stream_error(error_code, error_message)
+            settlement.account_health_error = (
+                not exc.local_pre_dispatch_refusal
+                and _facade()._should_penalize_stream_error(error_code, error_message)
+            )
             raise
         except UpstreamProxyRouteError as exc:
             route_fail_closed_reason = exc.reason

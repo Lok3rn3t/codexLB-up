@@ -507,6 +507,14 @@ def _known_expired_reauth(state: AccountState, current: float) -> bool:
     )
 
 
+def error_backoff_deadline(error_count: int, last_error_at: float | None) -> float:
+    """The selector and operator diagnostics must agree on the same retry deadline."""
+    if error_count < ERROR_BACKOFF_THRESHOLD or not last_error_at:
+        return 0.0
+    step = min(error_count - ERROR_BACKOFF_THRESHOLD, 4)
+    return last_error_at + min(300, 30 * (2**step))
+
+
 def select_account(
     states: Iterable[AccountState],
     now: float | None = None,
@@ -645,8 +653,7 @@ def select_account(
         if state.cooldown_until and current < state.cooldown_until:
             continue
         if state.error_count >= ERROR_BACKOFF_THRESHOLD:
-            backoff = min(300, 30 * (2 ** (state.error_count - ERROR_BACKOFF_THRESHOLD)))
-            if state.last_error_at and current - state.last_error_at < backoff:
+            if error_backoff_deadline(state.error_count, state.last_error_at) > current:
                 in_error_backoff.append(state)
                 continue
             # Error backoff expired — reset error state so recovery is
@@ -700,8 +707,7 @@ def select_account(
         ):
 
             def _backoff_expires_at(s: AccountState) -> float:
-                backoff = min(300, 30 * (2 ** (s.error_count - ERROR_BACKOFF_THRESHOLD)))
-                return (s.last_error_at or 0.0) + backoff
+                return error_backoff_deadline(s.error_count, s.last_error_at)
 
             available.append(min(in_error_backoff, key=_backoff_expires_at))
             if traffic_class == TRAFFIC_CLASS_OPPORTUNISTIC:

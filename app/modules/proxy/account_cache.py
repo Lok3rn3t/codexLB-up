@@ -141,6 +141,8 @@ class RoutingAvailabilityCache:
         self._session_factory = session_factory
         self._scheduler = scheduler or REAL_SCHEDULER
         self._snapshot: dict[str, AccountStatus] | None = None
+        self._reserve_ids: set[str] = set()
+        self._reserve_edits: dict[str, object] = {}
         self._local_marks: dict[str, object] = {}
         self._local_clears: dict[str, object] = {}
         self._refresh_lock = anyio.Lock()
@@ -164,6 +166,15 @@ class RoutingAvailabilityCache:
 
     def locally_blocked(self, account_id: str) -> bool:
         return account_id in self._local_marks
+
+    def mark_reserve_changed(self, account_id: str) -> None:
+        # Old sockets hold detached accounts. Re-read policy on their next turn,
+        # even if an older refresh is currently publishing its snapshot.
+        self._reserve_edits[account_id] = object()
+        _request_account_routing_bump()
+
+    def requires_reserve_check(self, account_id: str) -> bool:
+        return account_id in self._reserve_ids or account_id in self._reserve_edits
 
     def requires_reauth(self, account_id: str) -> bool:
         return self._snapshot is not None and self._snapshot.get(account_id) == AccountStatus.REAUTH_REQUIRED
@@ -247,6 +258,8 @@ class RoutingAvailabilityCache:
                             and account_id not in self._local_marks
                         ):
                             snapshot[account_id] = status
+                            # This narrow lookup did not read the reserve columns.
+                            self._reserve_ids.add(account_id)
                 if sql_error is not None:
                     await wait_on_shared_future(close_task)
                     raise sql_error
@@ -274,11 +287,15 @@ class RoutingAvailabilityCache:
         async with self._refresh_lock:
             marks_before_refresh = self._local_marks.copy()
             clears_before_refresh = self._local_clears.copy()
+            edits_before_refresh = self._reserve_edits.copy()
             factory = self._session_factory or SessionLocal
             session = factory()
             try:
-                result = await session.execute(select(Account.id, _ROUTING_STATUS))
-                snapshot: dict[str, AccountStatus] = {account_id: status for account_id, status in result.all()}
+                reserved = (Account.reserve_primary_percent > 0) | (Account.reserve_secondary_percent > 0)
+                result = await session.execute(select(Account.id, _ROUTING_STATUS, reserved))
+                rows = result.all()
+                snapshot: dict[str, AccountStatus] = {account_id: status for account_id, status, _ in rows}
+                reserve_ids = {account_id for account_id, _, protected in rows if protected}
             finally:
                 await close_session(session)
             # Preserve local reactivations/clears made after this refresh began so an
@@ -288,6 +305,10 @@ class RoutingAvailabilityCache:
                     snapshot[account_id] = AccountStatus.ACTIVE
             self._local_clears.clear()
             self._snapshot = snapshot
+            self._reserve_ids = reserve_ids
+            self._reserve_edits = {
+                key: token for key, token in self._reserve_edits.items() if token is not edits_before_refresh.get(key)
+            }
             self._local_marks = {
                 account_id: mark
                 for account_id, mark in self._local_marks.items()
@@ -299,6 +320,8 @@ class RoutingAvailabilityCache:
     def reset(self) -> None:
         """Drop all state (snapshot back to unseeded). Test isolation helper."""
         self._snapshot = None
+        self._reserve_ids.clear()
+        self._reserve_edits.clear()
         self._local_marks.clear()
         self._local_clears.clear()
 

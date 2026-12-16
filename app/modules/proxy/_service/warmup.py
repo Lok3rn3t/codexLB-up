@@ -20,6 +20,7 @@ from app.core.auth.refresh import (
 from app.core.balancer import reauth_reason_blocks_routing
 from app.core.clients.proxy import ProxyResponseError, UpstreamProxyRouteTrace, filter_inbound_headers
 from app.core.clients.proxy import compact_responses as core_compact_responses
+from app.core.clock import clock_for, scheduler_for
 from app.core.config.dashboard_overrides import dashboard_overrides_bound, with_dashboard_overrides
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
@@ -38,6 +39,8 @@ from app.modules.proxy.request_policy import (
     service_tier_policy_from_settings,
     validate_model_access,
 )
+from app.modules.proxy.reserve_guard import dispatch_reserve_failure
+from app.modules.usage.reserves import has_reserve, reserve_block, reserve_failure
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +131,8 @@ class _WarmupAccountSnapshot:
     id_token_encrypted: bytes
     last_refresh: datetime
     status: AccountStatus
+    reserve_primary_percent: int
+    reserve_secondary_percent: int
     deactivation_reason: str | None
     reset_at: int | None
     blocked_at: int | None
@@ -152,6 +157,8 @@ def _snapshot_warmup_account(account: Account) -> _WarmupAccountSnapshot:
         id_token_encrypted=account.id_token_encrypted,
         last_refresh=account.last_refresh,
         status=account.status,
+        reserve_primary_percent=account.reserve_primary_percent or 0,
+        reserve_secondary_percent=account.reserve_secondary_percent or 0,
         deactivation_reason=account.deactivation_reason,
         reset_at=account.reset_at,
         blocked_at=account.blocked_at,
@@ -169,6 +176,8 @@ def _materialize_warmup_account(account: _WarmupAccountSnapshot) -> Account:
         id_token_encrypted=account.id_token_encrypted,
         last_refresh=account.last_refresh,
         status=account.status,
+        reserve_primary_percent=account.reserve_primary_percent,
+        reserve_secondary_percent=account.reserve_secondary_percent,
         deactivation_reason=account.deactivation_reason,
         reset_at=account.reset_at,
         blocked_at=account.blocked_at,
@@ -191,6 +200,21 @@ class _WarmupMixin:
         async with proxy._repo_factory() as repos:
             all_accounts = await repos.accounts.list_accounts()
             latest_usage = await repos.usage.latest_by_account(window="primary")
+            reserved: dict[str, str] = {}
+            protected = [account for account in all_accounts if has_reserve(account)]
+            if protected:
+                secondary = await repos.usage.latest_by_account(window="secondary")
+                monthly = await repos.usage.latest_by_account(window="monthly")
+                for account in protected:
+                    block = reserve_block(
+                        account,
+                        latest_usage.get(account.id),
+                        secondary.get(account.id),
+                        monthly=monthly.get(account.id),
+                        now=clock_for(self).time(),
+                    )
+                    if block is not None:
+                        reserved[account.id] = reserve_failure(block)[0]
             target_accounts = self._resolve_warmup_target_accounts(
                 [_snapshot_warmup_account(account) for account in all_accounts],
                 api_key=api_key,
@@ -217,6 +241,14 @@ class _WarmupMixin:
                 failed=failed,
             )
 
+        if normalized_mode == "strict" and any(account.id in reserved for account in target_accounts):
+            raise ValueError("strict warmup requires every target account to clear its quota reserve")
+        skipped.extend(
+            WarmupSkippedAccountData(account_id=account.id, reason=reserved[account.id])
+            for account in target_accounts
+            if account.id in reserved
+        )
+        target_accounts = [account for account in target_accounts if account.id not in reserved]
         eligible_accounts = [
             account for account in target_accounts if _is_warmup_usage_eligible(latest_usage_snapshots.get(account.id))
         ]
@@ -365,6 +397,12 @@ class _WarmupMixin:
                 prohibit_ultrafast_mode=prohibit_ultrafast_mode,
                 request_id=request_id,
             )
+            refusal = await dispatch_reserve_failure(live_account, clock=clock_for(self), scheduler=scheduler_for(self))
+            if refusal is not None:
+                error_code, error_message = refusal
+                return _WarmupSubmitResult(
+                    success=False, request_id=request_id, error_code=error_code, error_message=error_message
+                )
             response = await _call_with_supported_optional_kwargs(
                 _service_core_compact_responses(),
                 payload,

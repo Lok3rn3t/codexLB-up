@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.core import usage as usage_core
 from app.core.auth import DEFAULT_EMAIL, DEFAULT_PLAN, extract_id_token_claims, token_expiry_epoch_ms
+from app.core.balancer import reauth_reason_blocks_routing
 from app.core.crypto import TokenEncryptor
 from app.core.plan_types import coerce_account_plan_type
 from app.core.usage.quota import apply_usage_quota
@@ -28,7 +29,7 @@ from app.modules.rate_limit_reset_credits.store import (
     RateLimitResetCreditsStore,
     get_rate_limit_reset_credits_store,
 )
-from app.modules.usage.mappers import usage_history_to_window_row
+from app.modules.usage.reserves import reserve_readings, standard_windows
 
 _ACCOUNT_ROUTING_POLICIES = frozenset({"burn_first", "normal", "preserve"})
 _RESET_CREDITS_INELIGIBLE_STATUSES = frozenset({AccountStatus.PAUSED, AccountStatus.DEACTIVATED})
@@ -118,7 +119,7 @@ def _account_to_summary(
     # quota, but not who it belongs to upstream.
     email = mask_email(account.email) if redact_identity else account.email
     auth_status = _build_auth_status(account, encryptor) if include_auth else None
-    effective_primary_usage, effective_secondary_usage = _effective_usage_windows(
+    effective_primary_usage, effective_secondary_usage = standard_windows(
         primary_usage,
         secondary_usage,
     )
@@ -257,8 +258,39 @@ def _account_to_summary(
         reset_at_primary = None
         window_minutes_primary = None
 
+    readings = reserve_readings(account, primary_usage, secondary_usage, monthly=monthly_usage, now=now_epoch)
+    block = readings.block_for(account)
+    routing_block = None
+    blocked_until = None
+    if effective_status == AccountStatus.PAUSED:
+        routing_block = "paused"
+    elif effective_status == AccountStatus.DEACTIVATED:
+        routing_block = "deactivated"
+    elif reauth_reason_blocks_routing(account.deactivation_reason) or (
+        effective_status == AccountStatus.REAUTH_REQUIRED
+        and auth_status
+        and auth_status.access
+        and auth_status.access.expires_at
+        and auth_status.access.expires_at.timestamp() <= now_epoch
+    ):
+        routing_block = "reauth_required"
+    elif block:
+        routing_block = "reserve"
+    elif effective_status in (AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED):
+        routing_block = "rate_limited" if effective_status == AccountStatus.RATE_LIMITED else "quota_exceeded"
+        if account.reset_at and account.reset_at > now_epoch:
+            blocked_until = from_epoch_seconds(account.reset_at)
+
     return AccountSummary(
         account_id=account.id,
+        subscription_expires_on=account.subscription_expires_on,
+        reserve_primary_percent=account.reserve_primary_percent or 0,
+        reserve_secondary_percent=account.reserve_secondary_percent or 0,
+        reserve_block=block,
+        reserve_unavailable_windows=readings.unavailable_windows,
+        configured_status=account.status.value,
+        routing_block=routing_block,
+        routing_blocked_until=blocked_until,
         chatgpt_account_id=None if redact_identity else account.chatgpt_account_id,
         email=email,
         alias=account.alias,
@@ -425,23 +457,6 @@ def _usage_entry_is_recent_enough(recorded_at: datetime | None) -> bool:
 
 def _display_window_expired(entry: UsageHistory | None, now_epoch: int) -> bool:
     return entry is not None and entry.reset_at is not None and entry.reset_at <= now_epoch
-
-
-def _effective_usage_windows(
-    primary_usage: UsageHistory | None,
-    secondary_usage: UsageHistory | None,
-) -> tuple[UsageHistory | None, UsageHistory | None]:
-    if primary_usage is None:
-        return None, secondary_usage
-    if not usage_core.is_weekly_window_minutes(primary_usage.window_minutes):
-        return primary_usage, secondary_usage
-    if secondary_usage is None:
-        return None, primary_usage
-    if usage_core.should_use_weekly_primary(
-        usage_history_to_window_row(primary_usage), usage_history_to_window_row(secondary_usage)
-    ):
-        return None, primary_usage
-    return None, secondary_usage
 
 
 def _build_auth_status(account: Account, encryptor: TokenEncryptor) -> AccountAuthStatus:

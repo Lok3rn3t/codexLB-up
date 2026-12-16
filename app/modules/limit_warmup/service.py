@@ -24,7 +24,9 @@ from app.core.utils.time import naive_utc_to_epoch, utcnow
 from app.db.models import Account, AccountLimitWarmup, AccountStatus, DashboardSettings, UsageHistory
 from app.modules.accounts.auth_manager import AuthManager
 from app.modules.accounts.repository import AccountsRepository
+from app.modules.proxy.reserve_guard import dispatch_reserve_failure
 from app.modules.usage.mappers import usage_history_to_window_row
+from app.modules.usage.reserves import reserve_block
 
 logger = logging.getLogger(__name__)
 
@@ -207,6 +209,15 @@ class StreamingLimitWarmupSender:
                 upstream_proxy_fail_closed_reason=exc.reason,
             )
 
+        refusal = await dispatch_reserve_failure(fresh_account)
+        if refusal is not None:
+            return LimitWarmupSendResult(
+                request_id=request_id,
+                success=False,
+                latency_ms=_elapsed_ms(started),
+                error_code=refusal[0],
+                error_message=refusal[1],
+            )
         payload = ResponsesRequest.model_validate(
             {
                 "model": model,
@@ -379,6 +390,10 @@ class LimitWarmupService:
             if not _account_is_safe_candidate(account):
                 continue
             if not account.limit_warmup_enabled:
+                continue
+            if reserve_block(
+                account, after_primary.get(account.id), after_secondary.get(account.id), now=naive_utc_to_epoch(now)
+            ):
                 continue
             latest_attempt = latest_attempts.get(account.id)
 
