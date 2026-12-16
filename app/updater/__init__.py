@@ -1,1 +1,1 @@
-"""Optional host-side release management. Importing the package never starts a worker."""
+"""Compatibility namespace for the 1.27.7 loopback health probe."""

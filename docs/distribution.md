@@ -66,18 +66,15 @@ Since 1.27.3 the dashboard footer checks the [latest stable fork release](https:
 Older builds checked the original project. The server caches a successful
 check for six hours and retries failures after 15 minutes when queried.
 
-Version 1.27.7 adds [Settings → Updates](https://lok3rn3t.github.io/codexLB-up/updates/).
-Install 1.27.7 manually before setting up the
-[separate Linux updater](https://lok3rn3t.github.io/codexLB-up/update-setup/).
-The application runs normally without it. Automatic installation is off by
-default. Review the [supported deployments](https://lok3rn3t.github.io/codexLB-up/update-deployments/)
-and rehearse [backup and recovery](https://lok3rn3t.github.io/codexLB-up/update-backups/)
-on an isolated copy before using the updater.
+The notification links to the release notes. Install releases manually.
+If you configured the optional 1.27.7 service,
+[retire it before upgrading](https://lok3rn3t.github.io/codexLB-up/updates/#retire-the-1277-service).
+Changing the application leaves that independent service running.
 
 ## Upgrading to 1.27.7
 
 **Schedule one maintenance window for all writers sharing the database.**
-The first upgrade is manual. From **1.27.6**, there is no new database
+Install the release manually. From **1.27.6**, there is no new database
 migration. From **1.27.5**, the [account migration](#upgrading-to-1276)
 adds two quota reserve settings and an optional subscription end date.
 
@@ -105,7 +102,7 @@ credit units, so running them together can corrupt counters.
 
 For rollback, stop all writers and restore the matching backup before
 starting the old software. Restoring a backup discards later writes. Keep
-an independent backup even after setting up the updater.
+an independent backup until you have verified the deployment.
 
 ## Upgrading to 1.27.6
 

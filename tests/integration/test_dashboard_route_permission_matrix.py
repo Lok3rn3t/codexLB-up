@@ -58,12 +58,6 @@ DASHBOARD_AUTH_GATED: dict[tuple[str, str], PermissionRequirement] = {
 
 #: Routes whose permission requirement is part of the security contract.
 EXPECTED_REQUIREMENTS: dict[tuple[str, str], PermissionRequirement] = {
-    ("GET", "/api/runtime/updates"): PermissionRequirement(Permission.SECURITY_WRITE),
-    ("POST", "/api/runtime/updates/check"): PermissionRequirement(Permission.SECURITY_WRITE),
-    ("PUT", "/api/runtime/updates/policy"): PermissionRequirement(Permission.SECURITY_WRITE),
-    ("POST", "/api/runtime/updates/install"): PermissionRequirement(Permission.SECURITY_WRITE),
-    ("POST", "/api/runtime/updates/rollback"): PermissionRequirement(Permission.SECURITY_WRITE),
-    ("POST", "/api/runtime/updates/cleanup"): PermissionRequirement(Permission.SECURITY_WRITE),
     ("POST", "/api/accounts/{account_id}/export/auth"): PermissionRequirement(Permission.ACCOUNTS_EXPORT),
     ("GET", "/api/audit-logs"): PermissionRequirement(Permission.AUDIT_READ),
     ("GET", "/api/conversation-archive/records"): PermissionRequirement(Permission.CONVERSATIONS_READ),
@@ -144,11 +138,6 @@ EXPECTED_REQUIREMENTS: dict[tuple[str, str], PermissionRequirement] = {
 #: security field (handler-level, covered by ``test_step_up_auth.py``).
 STEP_UP_GATED: frozenset[tuple[str, str]] = frozenset(
     {
-        ("POST", "/api/runtime/updates/check"),
-        ("PUT", "/api/runtime/updates/policy"),
-        ("POST", "/api/runtime/updates/install"),
-        ("POST", "/api/runtime/updates/rollback"),
-        ("POST", "/api/runtime/updates/cleanup"),
         # ``POST /api/accounts/{id}/export`` and ``.../export/opencode-auth`` are the
         # retired predecessors that ``unified-auth-export`` forbids serving; only the
         # single export route below exists.
