@@ -90,6 +90,29 @@ logging. OpenCode does not add the continuing instructions or time management
 that Codex uses in a long-running session. Keeping this shortcut separate
 prevents it from appearing among fixed levels on any base model.
 
+## Client authentication and model discovery
+
+The Codex examples isolate the proxy key from the user's OpenAI sign-in.
+In a loopback test, Codex CLI 0.178.0 could send a saved synthetic OpenAI
+credential when the provider enabled OpenAI authentication without an
+environment key. With `requires_openai_auth = false`, the anonymous provider
+sent no credential and the protected provider sent only the proxy key.
+The client stopped before the network request when the required key was
+missing. This follows the [provider authentication guide](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
+
+With the optional native catalog URL and an environment key, the Codex app
+server returned all 12 entries served by the test proxy. An anonymous
+`OpenAI` provider with an explicit catalog URL returned an empty list.
+Keep that URL optional. Keep the named profile separate so ordinary traffic
+never carries its capability header.
+
+The [client guide](../../../docs/client-setup.md) also covers OpenCode 2.5.1,
+OpenClaw 2026.12.13, Hermes Agent 1.0.5 and openai-python 3.71.0. Local tests
+used synthetic keys and simulated model replies. OpenClaw and Hermes map
+their Ultra setting to `max` on these custom endpoints. A named Hermes
+provider needs an explicit default in a new profile. Omitting its key can
+select a different credential when the configured API base URLs match.
+
 ## Example
 
 A user asks "how do I upgrade the compose Postgres volume?" — the README

@@ -1,9 +1,9 @@
 # Install the updater and control ingress
 
-The first upgrade is manual. The published 1.27.6 application lacks
-`app.updater.probe` and the `checks.version` field on `/internal/drain/status`.
-Install a verified release that supports both before enabling
-[dashboard updates](updates.md). The operator runs from a separate installation.
+Install version 1.27.7 or later manually before enabling
+[dashboard updates](updates.md). Version 1.27.7 introduces `app.updater.probe`
+and the `checks.version` field on `/internal/drain/status`.
+The operator runs from a separate installation.
 Upgrade the operator itself during planned maintenance.
 
 This example assumes one Linux host with Nginx, systemd, Python 3.13 and
@@ -18,7 +18,7 @@ controls, TLS policy and security headers.
 1. Schedule a maintenance window, pause new work and settle outstanding
    reservations. Stop all writers and take a verified, independent backup
    of the database, data, key and configuration. Check the
-   [migration instructions](distribution.md#upgrading-to-1276).
+   [migration instructions](distribution.md#upgrading-to-1277).
 2. Choose a [deployment configuration](update-deployments.md). Install the
    compatible application manually. The Python example uses a permanent
    bootstrap environment and a `current` link. Verify the application data,

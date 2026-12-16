@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.7](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.6...v1.27.7) (2026-12-16)
+
+
+### Features
+
+* **updater:** manage verified releases, backups and rollback from Settings ([#66](https://github.com/Lok3rn3t/codexLB-up/issues/66)) ([6f50f50](https://github.com/Lok3rn3t/codexLB-up/commit/6f50f503e552691f4f965550dc3d97660ed8649e))
+
 ## [1.27.6](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.5...v1.27.6) (2026-12-16)
 
 

@@ -70,8 +70,10 @@ and have no mode. See [Codex setup](client-setup.md#ultra-and-persistent-on-gpt-
 
 ## Old Codex sessions missing after migrating
 
-`codex resume` filters by `model_provider` — re-tag old sessions with the built-in retag command. See
-[session retagging](client-setup.md#migrating-from-direct-openai-session-retagging).
+In Codex CLI 0.178.0, try `codex resume --all` to include other working
+directories. Add `--include-non-interactive` for scripted runs. Only consider
+[session retagging](client-setup.md#migrating-from-direct-openai-session-retagging)
+for clients that still filter by provider.
 
 ## Locked out of the dashboard
 

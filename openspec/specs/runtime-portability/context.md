@@ -4,9 +4,10 @@ See `openspec/specs/runtime-portability/spec.md` for normative requirements.
 
 ## Codex Session Retagging
 
-`codex resume` filters sessions by `model_provider`. Sessions created before
-switching to codex-lb may still be tagged as `openai`, so they will not appear
-until the stored provider tag is updated.
+The [Codex CLI 0.178.0 picker](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/tui/src/resume_picker.rs#L633)
+includes all providers. Use `codex resume --all` to include other working
+directories. Retagging is optional for clients that filter sessions by
+`model_provider` and need to find earlier `openai` sessions under `codex-lb`.
 
 Use the built-in command instead of editing Codex files by hand:
 
