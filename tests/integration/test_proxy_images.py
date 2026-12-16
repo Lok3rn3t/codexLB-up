@@ -30,6 +30,7 @@ from app.core.exceptions import ProxyModelNotAllowed, ProxyRateLimitError
 from app.core.multipart import MultipartPolicy
 from app.db.models import ApiKeyUsageReservation, DashboardSettings
 from app.db.session import SessionLocal
+from app.dependencies import get_proxy_service_for_app
 from app.modules.api_keys.repository import ApiKeysRepository
 
 pytestmark = pytest.mark.integration
@@ -398,6 +399,119 @@ async def test_images_generations_returns_envelope_on_success(async_client, monk
         "images_route_complete route=generations model=gpt-image-2 stream=false status=200 outcome=success"
         in caplog.text
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route", "outcome"),
+    [("generations", "success"), ("edits", "success"), ("generations", "failure"), ("generations", "cancel")],
+)
+async def test_multi_image_requests_settle_each_dispatched_image(
+    async_client, app_instance, monkeypatch, route, outcome
+):
+    await _enable_api_key_auth(async_client)
+    await _import_account(async_client, "acc_images_batch", "image-batch@example.com")
+    response = await async_client.post(
+        "/api/api-keys/",
+        json={
+            "name": "image-batch",
+            "limits": [{"limitType": "total_tokens", "limitWindow": "weekly", "maxValue": 1_000_000}],
+        },
+    )
+    assert response.status_code == 200
+    key = response.json()
+    headers = {"Authorization": f"Bearer {key['key']}"}
+    calls = 0
+    second_started = asyncio.Event()
+    second_closed = asyncio.Event()
+
+    async def upstream(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        index = calls
+        if index == 2 and outcome != "success":
+            yield _sse({"type": "response.created", "response": {"id": "batch-response-2"}})
+            if outcome == "cancel":
+                second_started.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    second_closed.set()
+            yield _sse({"type": "response.failed", "response": {"error": {"code": "upstream_error"}}})
+            return
+        yield _sse(
+            {
+                "type": "response.output_item.done",
+                "output_index": 0,
+                "item": {"type": "image_generation_call", "status": "completed", "result": f"image-{index}"},
+            }
+        )
+        yield _sse(
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": f"batch-response-{index}",
+                    "status": "completed",
+                    "tool_usage": {"image_gen": {"input_tokens": 7, "output_tokens": 13}},
+                },
+            }
+        )
+
+    async def fresh(self, account, **kwargs):
+        return account
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", upstream)
+    monkeypatch.setattr(proxy_module.ProxyService, "_ensure_fresh_with_budget", fresh)
+    if route == "edits":
+        request = async_client.post(
+            "/v1/images/edits",
+            headers=headers,
+            data={"model": "gpt-image-2", "prompt": "make two versions", "n": "2"},
+            files={"image": ("image.png", b"sample-image", "image/png")},
+        )
+    else:
+        request = async_client.post(
+            "/v1/images/generations",
+            headers=headers,
+            json={"model": "gpt-image-2", "prompt": "make versions", "n": 2 if outcome == "success" else 3},
+        )
+
+    if outcome == "cancel":
+        task = asyncio.create_task(request)
+        await asyncio.wait_for(second_started.wait(), timeout=5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert second_closed.is_set()
+    else:
+        response = await request
+        if outcome == "success":
+            assert response.status_code == 200, response.text
+            assert [item["b64_json"] for item in response.json()["data"]] == ["image-1", "image-2"]
+            assert response.json()["usage"] == {"input_tokens": 14, "output_tokens": 26, "total_tokens": 40}
+        else:
+            assert response.status_code == 502, response.text
+
+    assert calls == 2
+    await get_proxy_service_for_app(app_instance).drain_persistence_tasks(timeout_seconds=5)
+    async with SessionLocal() as session:
+        limits = await ApiKeysRepository(session).get_limits_by_key(key["id"])
+        reservations = (
+            await session.scalars(select(ApiKeyUsageReservation).where(ApiKeyUsageReservation.api_key_id == key["id"]))
+        ).all()
+    assert limits[0].current_value == (40 if outcome == "success" else 20)
+    assert len(reservations) == 2
+    assert all(row.status in {"released", "finalized"} for row in reservations)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("count", "stream"), [(0, False), (2, True), (11, False)])
+async def test_multi_image_request_rejects_invalid_count(async_client, count, stream):
+    response = await async_client.post("/v1/images/generations", json={"prompt": "draw", "n": count, "stream": stream})
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["param"] == "n"
+    assert error["code"] == "invalid_request_error"
 
 
 @pytest.mark.asyncio
@@ -1367,18 +1481,6 @@ async def test_images_generations_falls_back_to_default_model_when_omitted(async
     image_tool = cast(dict[str, Any], cast(list[Any], captured["tools"])[0])
     # Default falls back to DEFAULT_PUBLIC_IMAGE_MODEL = "gpt-image-2".
     assert image_tool["model"] == "gpt-image-2"
-
-
-@pytest.mark.asyncio
-async def test_images_generations_rejects_n_greater_than_one(async_client):
-    response = await async_client.post(
-        "/v1/images/generations",
-        json={"model": "gpt-image-2", "prompt": "x", "n": 2},
-    )
-    assert response.status_code == 400
-    body = response.json()
-    assert body["error"]["param"] == "n"
-    assert body["error"]["code"] == "invalid_request_error"
 
 
 @pytest.mark.asyncio

@@ -195,24 +195,13 @@ class TestValidateImageRequestParameters:
 
     @pytest.mark.parametrize("n,expect_ok", [(1, True), (0, False), (2, False), (5, False)])
     def test_n_bounds(self, n: int, expect_ok: bool) -> None:
-        """``n`` is hard-capped at 1 today regardless of ``images_max_n``
-        because client-side fan-out is not implemented yet. The cap is
-        relaxed in the same change that introduces fan-out.
-        """
+        """Each translated tool call requests one image."""
         if expect_ok:
             _validate_default(n=n)
         else:
             with pytest.raises(ClientPayloadError) as excinfo:
                 _validate_default(n=n)
             assert excinfo.value.param == "n"
-
-    def test_n_greater_than_one_is_unconditionally_rejected(self) -> None:
-        """There is no operator-tunable knob that can promote silent drop:
-        ``n > 1`` is hard-rejected as long as fan-out is unimplemented.
-        """
-        with pytest.raises(ClientPayloadError) as excinfo:
-            _validate_default(n=2)
-        assert excinfo.value.param == "n"
 
     @pytest.mark.parametrize(
         "background,expect_ok",
