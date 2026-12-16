@@ -6,8 +6,9 @@ The release workflow copies a handwritten upgrade guide over the generated relea
 
 - Keep upgrade instructions first and include GitHub's pull request and first-contribution credits for the selected tag range.
 - Link registered co-authors to their released commits without exposing email addresses.
+- Skip conflicting GitHub user IDs and warn if GitHub supplies local pull request links in an unrecognized format.
 - Reuse the release workflow's tag selection and installation commands.
 
 ## Impact
 
-Only the GitHub release body changes. The release triggers, permissions, package versions and publication order stay the same.
+Only the GitHub release body and renderer warnings change. The release triggers, permissions, package versions and publication order stay the same.

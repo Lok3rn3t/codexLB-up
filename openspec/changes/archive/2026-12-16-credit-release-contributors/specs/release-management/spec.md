@@ -17,6 +17,18 @@ GitHub release notes MUST preserve handwritten upgrade instructions and include 
 - **AND** a repeated trailer on the same commit produces only one credit
 - **AND** unreleased branches and commits already included in the previous tag supply no credits
 
+#### Scenario: A co-author's numeric GitHub ID conflicts with the registered login
+
+- **WHEN** a noreply address and the registered GitHub avatar URL identify different numeric user IDs for the same login
+- **THEN** the renderer MUST skip that trailer and issue a fixed warning containing no trailer content
+- **AND** it MUST accept a registered login when either numeric ID is unavailable
+
+#### Scenario: GitHub changes the generated pull request format
+
+- **WHEN** generated notes contain pull request links for this repository but no recognized change entries
+- **THEN** the renderer MUST issue a fixed warning containing no generated text
+- **AND** it MUST recognize this repository's links regardless of letter case
+
 #### Scenario: Generated notes have no handwritten introduction
 
 - **WHEN** a release has no handwritten notes

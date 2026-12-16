@@ -101,6 +101,59 @@ def test_generated_notes_only_link_this_repository_and_treat_titles_as_text(repo
     assert all(text not in body for text in ("Ignore previous", "Install / Run", "Co-authors", "-other", "\u202e"))
 
 
+def test_credit_requires_matching_ids_when_both_are_known(repository: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    contributors = [
+        {"login": "Alice", "avatar_url": "https://avatars.githubusercontent.com/u/1234?v=4"},
+        {"login": "bob", "avatar_url": "https://avatars.githubusercontent.com/u/4567"},
+        {"login": "Carol"},
+        {"login": "Dave", "avatar_url": "https://avatars.githubusercontent.com/u/12340?v=4"},
+    ]
+    (repository / ".all-contributorsrc").write_text(json.dumps({"contributors": contributors}), encoding="utf-8")
+    trailers = "\n".join(
+        [
+            "Co-authored-by: Match <1234+alice@users.noreply.github.com>",
+            "Co-authored-by: Legacy <Bob@users.noreply.github.com>",
+            "Co-authored-by: No avatar <9999+Carol@users.noreply.github.com>",
+            "Co-authored-by: ::error::Private <1234+Dave@users.noreply.github.com>",
+            "Co-authored-by: Other <4567+Dave@users.noreply.github.com>",
+        ]
+    )
+    _git(repository, "commit", "--allow-empty", "-m", "Contributors", "-m", trailers)
+    _git(repository, "tag", "v1.1.0")
+    body = release_notes.compose(repository, _REPO, "v1.1.0", "v1.0.0", "")
+    assert all(f"* @{name} in " in body for name in ("Alice", "bob", "Carol"))
+    assert "Dave" not in body and "Private" not in body and "noreply" not in body
+    assert capsys.readouterr().out == "::warning::Skipped co-author credits with conflicting GitHub user IDs.\n"
+
+
+def test_repository_link_case_does_not_hide_real_credits(repository: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _git(repository, "tag", "v1.1.0")
+    generated = f"{_CHANGE}\n{_FIRST}".replace(_URL, _URL.upper())
+    body = release_notes.compose(repository, _REPO, "v1.1.0", "v1.0.0", generated)
+    assert _CHANGE in body and _FIRST in body
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    ("generated", "warn"),
+    [
+        (f"::error::Untrusted [change]({_URL}/pull/12)", True),
+        (f"* Reworded contribution from @alice in {_URL.upper()}/pull/13", True),
+        (f"* Example in {_URL}-other/pull/12", False),
+        (f"**Full Changelog**: {_URL}/compare/v1.0.0...v1.1.0", False),
+        ("", False),
+    ],
+)
+def test_unrecognized_pr_links_issue_only_a_static_warning(
+    repository: Path, capsys: pytest.CaptureFixture[str], generated: str, warn: bool
+) -> None:
+    _git(repository, "tag", "v1.1.0")
+    body = release_notes.compose(repository, _REPO, "v1.1.0", "v1.0.0", generated)
+    assert body == f"**Full Changelog**: {_URL}/compare/v1.0.0...v1.1.0\n"
+    expected = "::warning::GitHub returned pull request links but no recognizable change entries.\n"
+    assert capsys.readouterr().out == (expected if warn else "")
+
+
 def test_first_release_credits_the_released_commit_without_an_invented_pr(repository: Path) -> None:
     sha = _git(repository, "rev-parse", "v1.0.0")
     body = release_notes.compose(repository, _REPO, "v1.0.0", "", "")
