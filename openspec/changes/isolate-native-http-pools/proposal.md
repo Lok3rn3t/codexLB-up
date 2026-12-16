@@ -5,6 +5,7 @@ Direct native HTTP requests from unrelated Codex accounts can share one physical
 ## What Changes
 
 - Partition native HTTP connection reuse by the local account identity for direct streaming and compact requests.
+- Bound the worker's cache across all account and transport keys without interrupting active requests.
 
 ## Capabilities
 

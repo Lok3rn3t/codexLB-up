@@ -42803,6 +42803,7 @@ async def test_compact_responses_forwards_codex_compaction_to_upstream(monkeypat
     assert response.model_extra == {"compaction_summary": {"encrypted_content": "ENCRYPTED_COMPACTION"}}
     select_account.assert_awaited_once()
     upstream.assert_awaited_once()
+    assert upstream.await_args_list[0].kwargs["codex_lb_account_id"] == account.id
     assert await service.drain_persistence_tasks(timeout_seconds=1)
     assert request_logs.calls[0]["status"] == "success"
 

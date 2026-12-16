@@ -15,6 +15,7 @@ pub(crate) const CODEX_H2_INITIAL_STREAM_WINDOW_SIZE: u32 = 2 * 1024 * 1024;
 pub(crate) const CODEX_H2_INITIAL_CONNECTION_WINDOW_SIZE: u32 = 5 * 1024 * 1024;
 pub(crate) const CODEX_H2_MAX_FRAME_SIZE: u32 = 16 * 1024;
 pub(crate) const CODEX_H2_MAX_HEADER_LIST_SIZE: u32 = 16 * 1024;
+pub(crate) const MAX_CACHED_CLIENTS: usize = 256;
 const SSE_READ_CHUNK_SIZE: usize = 16 * 1024;
 const SSE_IPC_TEXT_FRAGMENT_SIZE: usize = 16 * 1024;
 
@@ -39,12 +40,15 @@ pub(crate) struct ClientKey {
 
 #[derive(Default)]
 pub(crate) struct ClientPool {
-    pub(crate) clients: HashMap<ClientKey, reqwest::Client>,
+    pub(crate) clients: HashMap<ClientKey, (u64, reqwest::Client)>,
+    access: u64,
 }
 
 impl ClientPool {
     pub(crate) fn get(&mut self, key: &ClientKey) -> Result<reqwest::Client, reqwest::Error> {
-        if let Some(client) = self.clients.get(key) {
+        self.access = self.access.wrapping_add(1);
+        if let Some((last_used, client)) = self.clients.get_mut(key) {
+            *last_used = self.access;
             return Ok(client.clone());
         }
         let mut builder = reqwest::Client::builder()
@@ -65,7 +69,16 @@ impl ClientPool {
             builder = builder.proxy(reqwest::Proxy::all(proxy_url)?);
         }
         let client = builder.build()?;
-        self.clients.insert(key.clone(), client.clone());
+        // Socket idle timeouts do not reclaim client keys. Scan only on a
+        // successful miss at capacity. Active requests own independent clones.
+        if self.clients.len() >= MAX_CACHED_CLIENTS
+            && let Some((oldest, _)) = self.clients.iter().min_by_key(|(_, (used, _))| *used)
+        {
+            let oldest = oldest.clone();
+            self.clients.remove(&oldest);
+        }
+        self.clients
+            .insert(key.clone(), (self.access, client.clone()));
         Ok(client)
     }
 }

@@ -404,7 +404,7 @@ mod tests {
     use crate::http::{
         CODEX_H2_INITIAL_CONNECTION_WINDOW_SIZE, CODEX_H2_INITIAL_STREAM_WINDOW_SIZE,
         CODEX_H2_MAX_FRAME_SIZE, CODEX_H2_MAX_HEADER_LIST_SIZE, ClientKey, ClientPool,
-        error_chain_has_invalid_certificate,
+        MAX_CACHED_CLIENTS, error_chain_has_invalid_certificate,
     };
     use codex_lb_protocol::NativeWebSocketRequest;
 
@@ -457,6 +457,74 @@ mod tests {
         pool.get(&second).expect("second account client");
 
         assert_eq!(pool.clients.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn eviction_keeps_recent_clients_and_in_flight_requests() {
+        use std::time::Duration;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        install_provider();
+        let mut pool = ClientPool::default();
+        let key = |index: usize| ClientKey {
+            pool_key: Some(format!("seat-{index}")),
+            proxy_url: None,
+            connect_timeout_ms: Some(5_000),
+            decode_response: true,
+        };
+        pool.get(&key(0)).expect("first client");
+        let active = pool.get(&key(1)).expect("active client");
+        for index in 2..MAX_CACHED_CLIENTS {
+            pool.get(&key(index)).expect("fill cache");
+        }
+        pool.get(&key(0)).expect("refresh the oldest entry");
+        let invalid = ClientKey {
+            proxy_url: Some("http://[invalid".to_owned()),
+            ..key(MAX_CACHED_CLIENTS)
+        };
+        assert!(pool.get(&invalid).is_err());
+        assert_eq!(pool.clients.len(), MAX_CACHED_CLIENTS);
+        assert!(pool.clients.contains_key(&key(1)));
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("local origin");
+        let url = format!("http://{}/", listener.local_addr().expect("origin address"));
+        let origin = async {
+            let (mut stream, _) = listener.accept().await.expect("accept request");
+            let mut lines = BufReader::new(&mut stream).lines();
+            while !lines
+                .next_line()
+                .await
+                .expect("read header")
+                .expect("request")
+                .is_empty()
+            {}
+
+            pool.get(&key(MAX_CACHED_CLIENTS))
+                .expect("replace LRU entry");
+            assert_eq!(pool.clients.len(), MAX_CACHED_CLIENTS);
+            assert!(pool.clients.contains_key(&key(0)));
+            assert!(!pool.clients.contains_key(&key(1)));
+            assert!(pool.clients.contains_key(&key(MAX_CACHED_CLIENTS)));
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .await
+                .expect("reply");
+        };
+        let exchange = async {
+            let response = active
+                .get(url)
+                .send()
+                .await
+                .expect("complete in-flight request");
+            assert_eq!(response.bytes().await.expect("body").as_ref(), b"ok");
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(origin, exchange)
+        })
+        .await
+        .expect("local exchange timed out");
     }
 
     #[test]
