@@ -134,3 +134,7 @@ See the [release decision and migration timings](releases/1.27.5.md) and the [de
 ## Refreshing distribution packages
 
 An unchanged base image can have newer packages in the distribution repositories. The CI and release builds refresh the Rust, Bun and Python base stages on each build. See the [cache behavior](../../changes/archive/2026-12-16-refresh-container-package-layers/context.md) and [dependency review](../../changes/archive/2026-12-16-refresh-container-package-layers/dependency-review.md) for the local Buildx command and verification limits.
+
+## Stable 1.27.6 publication
+
+See the [release decision, account migration rehearsal, contributor credits and build checks](releases/1.27.6.md).
