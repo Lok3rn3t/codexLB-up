@@ -1,4 +1,4 @@
-import { ShieldCheck } from "lucide-react";
+import { RotateCcw, ShieldCheck } from "lucide-react";
 import { lazy, Suspense, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
@@ -12,6 +12,7 @@ import type {
 	ApiKeyUpdateRequest,
 } from "@/features/api-keys/schemas";
 import { ApiKeyCreatedDialog } from "@/features/api-keys/components/api-key-created-dialog";
+import { ApiKeyResetDialog } from "@/features/api-keys/components/api-key-reset-dialog";
 import { ApiKeysOverview } from "@/features/api-keys/components/api-keys-overview";
 import { ApiDetail } from "@/features/apis/components/api-detail";
 import { ApiList } from "@/features/apis/components/api-list";
@@ -44,6 +45,7 @@ export function ApisPage() {
 	// Mutations still run behind the coarse write alias, so the controls follow it.
 	const canReadKeys = usePermission("api_keys:read");
 	const canWrite = useAuthStore((state) => state.canWrite);
+	const mayResetKeys = usePermission("api_keys:write");
 	const {
 		apiKeysQuery,
 		createMutation,
@@ -56,8 +58,11 @@ export function ApisPage() {
 	const editDialog = useDialogState<ApiKey>();
 	const deleteDialog = useDialogState<ApiKey>();
 	const createdDialog = useDialogState<string>();
+	const resetDialog = useDialogState<ApiKey[]>();
 
 	const apiKeys = useMemo(() => apiKeysQuery.data ?? [], [apiKeysQuery.data]);
+	const limitedKeys = apiKeys.filter((key) => key.limits.length > 0);
+	const canReset = canWrite && mayResetKeys;
 	const selectedKeyId = searchParams.get("selected");
 
 	const handleSelectKey = useCallback(
@@ -137,11 +142,19 @@ export function ApisPage() {
 
 	return (
 		<div className="animate-fade-in-up space-y-6">
-			<div>
-				<h1 className="text-2xl font-semibold tracking-tight">{t("apis.page.title")}</h1>
-				<p className="mt-1 text-sm text-muted-foreground">
-					{t("apis.page.subtitle")}
-				</p>
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<div>
+					<h1 className="text-2xl font-semibold tracking-tight">{t("apis.page.title")}</h1>
+					<p className="mt-1 text-sm text-muted-foreground">
+						{t("apis.page.subtitle")}
+					</p>
+				</div>
+				{canReset && limitedKeys.length > 1 ? (
+					<Button size="sm" variant="outline" disabled={mutationBusy} onClick={() => resetDialog.show(limitedKeys)}>
+						<RotateCcw className="size-4" aria-hidden="true" />
+						{t("apiKeys.reset.bulk")}
+					</Button>
+				) : null}
 			</div>
 
 			{pageError ? (
@@ -191,6 +204,7 @@ export function ApisPage() {
 							busy={mutationBusy}
 							readOnly={!canWrite}
 							onEdit={(apiKey) => editDialog.show(apiKey)}
+							onReset={canReset ? (key) => resetDialog.show([key]) : undefined}
 							onToggleActive={(apiKey) => {
 								void updateMutation
 									.mutateAsync({
@@ -213,6 +227,14 @@ export function ApisPage() {
 				</div>
 			)}
 
+			{canReset && resetDialog.data ? (
+				<ApiKeyResetDialog
+					targets={resetDialog.data}
+					keys={apiKeys}
+					disabled={mutationBusy}
+					onClose={resetDialog.hide}
+				/>
+			) : null}
 			<Suspense fallback={null}>
 				<ApiKeyCreateDialog
 					open={createDialog.open}

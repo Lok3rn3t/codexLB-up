@@ -186,6 +186,7 @@ describe("ApisPage", () => {
 		expect(screen.queryByRole("button", { name: "Create API Key" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Actions" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /Reset.*counters/ })).not.toBeInTheDocument();
 	});
 
 	it("enables the API key queries for writers", () => {

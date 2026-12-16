@@ -1,6 +1,6 @@
 import { summarizeTokenUsage } from "@/utils/token-usage";
 import type { TokenUsageCoverage } from "@/schemas/token-usage";
-import { Ellipsis, KeyRound, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Ellipsis, KeyRound, Pencil, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { EmptyState } from "@/components/empty-state";
@@ -21,7 +21,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ApiKey, LimitRule, LimitType } from "@/features/api-keys/schemas";
+import { formatLimitSummary } from "@/features/api-keys/limit-summary";
+import type { ApiKey } from "@/features/api-keys/schemas";
 import { useDateDisplayFormatStore, type DateDisplayFormat } from "@/hooks/use-date-format";
 import { formatCompactNumber, formatCurrency, formatTimeLong } from "@/utils/formatters";
 
@@ -31,31 +32,6 @@ function formatExpiry(value: string | null, neverLabel: string, displayFormat: D
   }
   const parsed = formatTimeLong(value, displayFormat);
   return `${parsed.date} ${parsed.time}`;
-}
-
-const LIMIT_TYPE_SHORT: Record<LimitType, string> = {
-  total_tokens: "Tokens",
-  input_tokens: "Input",
-  output_tokens: "Output",
-  cost_usd: "Cost",
-  credits: "Credits",
-};
-
-function formatLimitSummary(limits: LimitRule[], t: ReturnType<typeof useTranslation>["t"]): string {
-  if (limits.length === 0) return "-";
-  return limits
-    .map((l) => {
-      const type = t(`apiKeys.limitTypes.${l.limitType}`, { defaultValue: LIMIT_TYPE_SHORT[l.limitType] });
-      const isCost = l.limitType === "cost_usd";
-      const current = isCost
-        ? `$${(l.currentValue / 1_000_000).toFixed(2)}`
-        : l.currentCredits ?? formatCompactNumber(l.currentValue);
-      const max = isCost
-        ? `$${(l.maxValue / 1_000_000).toFixed(2)}`
-        : formatCompactNumber(l.maxValue);
-      return `${type}: ${current}/${max} ${l.limitWindow}`;
-    })
-    .join(" | ");
 }
 
 function formatUsageSummary(
@@ -103,9 +79,10 @@ export type ApiKeyTableProps = {
   onEdit: (apiKey: ApiKey) => void;
   onDelete: (apiKey: ApiKey) => void;
   onRegenerate: (apiKey: ApiKey) => void;
+  onReset?: (apiKey: ApiKey) => void;
 };
 
-export function ApiKeyTable({ keys, busy, onEdit, onDelete, onRegenerate }: ApiKeyTableProps) {
+export function ApiKeyTable({ keys, busy, onEdit, onDelete, onRegenerate, onReset }: ApiKeyTableProps) {
   const { t } = useTranslation();
   const dateDisplayFormat = useDateDisplayFormatStore((state) => state.dateDisplayFormat);
   if (keys.length === 0) {
@@ -160,6 +137,12 @@ export function ApiKeyTable({ keys, busy, onEdit, onDelete, onRegenerate }: ApiK
                       <Pencil className="size-4" />
                       {t("common.actions.edit")}
                     </DropdownMenuItem>
+                    {onReset && apiKey.limits.length > 0 ? (
+                      <DropdownMenuItem onClick={() => onReset(apiKey)}>
+                        <RotateCcw className="size-4" />
+                        {t("apiKeys.reset.action")}
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuItem onClick={() => onRegenerate(apiKey)}>
                       <RefreshCw className="size-4" />
                       {t("common.actions.regenerate")}

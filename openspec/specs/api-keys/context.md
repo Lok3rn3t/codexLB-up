@@ -68,3 +68,11 @@ A `credits` limit uses the published [purchased-credit reference](https://learn.
 Store the requested tier with the admitted model and reservation time. The GPT-6.2 Astra and Sol Ultrafast multiplier changes from 3 to 6 on March 1, 2027 at 08:00 UTC. A rebuild groups complete token reports by key, model, requested tier and pricing period. It skips warmups and partial usage. Missing prices block only the affected credit rules. Historical rows without a requested tier use Standard.
 
 Drain incoming work, close pending credit reservations, back up the database and stop every writer before upgrading or downgrading. The conversion preserves whole counters without repricing earlier logs. Older processes interpret the same columns in different units. A downgrade truncates fractions. See the [operator guide](../../../docs/api-keys.md#upgrade-and-rollback).
+
+## Resetting limit counters
+
+Writers can select one or several keys that have limit rules. The confirmation lists the names and key prefixes. Each confirmed key gets its own `PATCH /api/api-keys/{key_id}` containing only `{"resetUsage":true}`. The server zeros all current rule counters and recalculates reset dates. Existing key material, rule definitions and historical request totals survive.
+
+For example, if two resets succeed and a third fails, refreshing the list shows both successes. Retry only the failed key after checking its current counters. The batch makes at most four requests at once and never automatically retries a failed reset. See [#2492](https://github.com/Soju06/codex-lb/issues/2492).
+
+Before sending resets, refresh the list and recheck selected IDs, names, prefixes and limit rules. A changed selection requires another confirmation. Closing the page or losing write access stops queued work. Requests already sent may still finish.
