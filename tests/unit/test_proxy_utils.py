@@ -110,6 +110,7 @@ from app.modules.proxy.work_admission import AdmissionLease
 from app.modules.request_logs.repository import PreviousResponseOwnerRecord, RequestLogsRepository
 from app.modules.usage.repository import AdditionalUsageRepository, UsageRepository
 from app.modules.usage.updater import UsageUpdater
+from tests.fixtures.inline_images import INLINE_JPEG_URL, INLINE_PNG_URL
 from tests.simulation.virtual_time import VirtualClock
 from tests.unit._proxy_test_helpers import runtime_basic_auth_url
 
@@ -4818,8 +4819,12 @@ async def test_core_inline_input_image_urls_converts_top_level_input_image(monke
 @pytest.mark.parametrize(
     ("image_url", "expected_path"),
     [
-        ("data:image/png;base64,iVBORw0KGgo=", "bridge"),
-        ("data:image/jpeg;base64,/9j/2Q==", "bridge"),
+        pytest.param(INLINE_PNG_URL, "bridge", id="complete-png"),
+        pytest.param(INLINE_JPEG_URL, "bridge", id="complete-jpeg"),
+        pytest.param(INLINE_PNG_URL[:-4], "retry", id="truncated-png"),
+        pytest.param(INLINE_JPEG_URL[:-4], "retry", id="truncated-jpeg"),
+        ("data:image/png;base64,iVBORw0KGgo=", "retry"),
+        ("data:image/jpeg;base64,/9j/2Q==", "retry"),
         ("data:image/png;base64,%%%", "retry"),
         ("data:image/png;base64,aGVsbG8=", "retry"),
         ("data:image/png;base64,/9j/2Q==", "retry"),
