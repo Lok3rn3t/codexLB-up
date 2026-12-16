@@ -32,6 +32,7 @@ from app.db.models import Account, AccountStatus
 from app.modules.accounts.auth_manager import AuthManager
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.cache_isolation_probe.prefix import PROBE_INSTRUCTIONS, PROBE_QUESTION
+from app.modules.proxy.reserve_guard import dispatch_reserve_failure
 
 CACHE_PROBE_HEADER = "x-codex-lb-cache-isolation-probe"
 CACHE_PROBE_USER_AGENT = "codex-lb-cache-isolation-probe"
@@ -112,6 +113,14 @@ class CacheProbeSender:
                 error_message=f"Upstream proxy route unavailable: {exc.reason}",
             )
 
+        refusal = await dispatch_reserve_failure(account)
+        if refusal is not None:
+            return ProbeSendResult(
+                ok=False,
+                latency_ms=_elapsed_ms(started),
+                error_code=refusal[0],
+                error_message=refusal[1],
+            )
         access_token = self._encryptor.decrypt(account.access_token_encrypted)
         payload = ResponsesRequest.model_validate(
             {

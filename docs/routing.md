@@ -45,7 +45,9 @@ An account's badge (`Active`, `Paused`, `Limited`, …) is its **displayed statu
 
 ### Keep part of an account’s quota for personal use
 
-In **Accounts**, select an account and choose **Routing and reserves → Edit**. Enter a whole percentage from 0 to 100 for the five-hour window, the weekly window or both. Zero disables that reserve. For example, a 15% weekly reserve stops new requests when the provider reports 85% used. The account stays Active. Warm-up requests also respect these settings.
+In **Accounts**, select an account and choose **Routing and reserves → Edit**. Enter a whole percentage from 0 to 100 for the five-hour window, the weekly window or both. Zero disables that reserve. For example, a 15% weekly reserve stops new requests when the provider reports 85% used. The account stays Active. Warm-ups, automation pings, account tests and cache isolation probes also respect these settings.
+
+The cache isolation preview excludes accounts blocked by a reserve. If a reserve starts blocking an account during a run, the affected call shows a local error and spends no model quota.
 
 The panel shows how much quota remains above each reserve. If the chart retains an older reading, the editor warns you when that reading is too old to use. A reserve on an unsupported window blocks new work until you clear the setting or fresh data becomes available. Concurrent requests, delayed reports and replica propagation can allow usage to cross the configured threshold.
 

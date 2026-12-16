@@ -37,6 +37,7 @@ from app.modules.accounts.auth_manager import AuthManager
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.accounts.schemas import AccountDiagnosticRequest, AccountDiagnosticResponse, DiagnosticOutcome
 from app.modules.proxy.request_policy import service_tier_policy_from_settings
+from app.modules.proxy.reserve_guard import dispatch_reserve_failure
 
 _TIMEOUT_SECONDS = 30.0
 _READ_LIMITS = HttpStreamLimits(event_bytes=64 * 1024, stream_bytes=256 * 1024)
@@ -183,6 +184,9 @@ async def diagnose_account(
             if account.chatgpt_account_id and account.chatgpt_account_id != current.chatgpt_account_id:
                 raise DiagnosticBlockedError("The account identity changed. Reopen the account and try again.")
             account = current
+            refusal = await dispatch_reserve_failure(account)
+            if refusal is not None:
+                raise DiagnosticBlockedError(refusal[1])
             upstream_id = account.chatgpt_account_id
             if upstream_id and upstream_id.startswith(("email_", "local_")):
                 upstream_id = None

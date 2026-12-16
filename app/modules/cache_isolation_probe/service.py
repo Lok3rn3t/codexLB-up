@@ -28,10 +28,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 import uuid
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import batched
 from typing import Literal
 
 from app.core.clients.proxy import override_stream_timeouts
@@ -51,6 +53,8 @@ from app.modules.cache_isolation_probe.prefix import (
     new_probe_nonce,
 )
 from app.modules.cache_isolation_probe.sender import CacheProbeSender, CacheProbeSenderPort, ProbeSendResult
+from app.modules.usage.repository import UsageRepository
+from app.modules.usage.reserves import has_reserve, reserve_block
 
 logger = logging.getLogger(__name__)
 
@@ -301,7 +305,28 @@ class CacheIsolationProbeService:
 
     async def _list_accounts(self) -> list[Account]:
         async with _accounts_repo() as repo:
-            return await repo.list_accounts()
+            accounts = await repo.list_accounts()
+            # Keep throttled accounts in the pressure calculation. Only active
+            # candidates can spend quota. The sender rechecks each actual call.
+            protected = (a for a in accounts if a.status == AccountStatus.ACTIVE and has_reserve(a))
+            blocked: set[str] = set()
+            for batch in batched(protected, 500):
+                ids = [a.id for a in batch]
+                usage = UsageRepository(repo.session)
+                primary = await usage.latest_by_account(window="primary", account_ids=ids)
+                secondary = await usage.latest_by_account(window="secondary", account_ids=ids)
+                monthly = await usage.latest_by_account(window="monthly", account_ids=ids)
+                now = time.time()
+                for account in batch:
+                    if reserve_block(
+                        account,
+                        primary.get(account.id),
+                        secondary.get(account.id),
+                        monthly=monthly.get(account.id),
+                        now=now,
+                    ):
+                        blocked.add(account.id)
+            return [account for account in accounts if account.id not in blocked]
 
     async def plan(
         self,

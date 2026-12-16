@@ -2,7 +2,9 @@
 
 ## Purpose
 Governs operator-defined automation jobs that send scheduled ping traffic from selected accounts and models for readiness checks and warm-up. It defines the dashboard API for managing jobs, daily schedules with timezone and weekday semantics, safe execution in multi-replica deployments, account failover within a run, and queryable run history. Automation traffic must never alter durable user continuity such as sticky sessions.
+
 ## Requirements
+
 ### Requirement: Automation jobs are manageable via dashboard APIs
 
 The system MUST provide dashboard APIs to create, list, update, enable/disable, delete, and manually trigger automation jobs. A job MUST include name, enabled state, schedule type, schedule time, timezone, schedule days, model, and account targeting.
@@ -315,3 +317,30 @@ The dashboard setting `automations_scheduler_enabled` (a nullable `dashboard_set
 - **WHEN** an operator sets `automations_scheduler_enabled` to `true` in the dashboard
 - **THEN** ticks dispatch due work and `provenance.automations_scheduler_enabled.source` is `dashboard`
 
+### Requirement: Automation pings respect personal quota reserves
+
+Manual and scheduled pings MUST check the current account's enabled reserves immediately before compact dispatch. A local refusal MUST NOT send a ping, write an upstream request log, count as a provider attempt or penalize account health.
+
+#### Scenario: The selected account reaches its reserve after scheduling
+
+- **GIVEN** a manual or scheduled slot for an account with an enabled reserve
+- **WHEN** the reserve is reached or fresh quota data is unavailable before dispatch
+- **THEN** the slot MUST finish with the local reserve error and zero attempts
+- **AND** the runner MUST NOT redirect this ping to another account
+
+#### Scenario: A protected account is a fallback candidate
+
+- **GIVEN** a ping failed with a retryable upstream error
+- **WHEN** the next candidate is protected by its reserve
+- **THEN** the runner MUST skip that candidate and continue within the cycle snapshot
+- **AND** if no eligible fallback remains it MUST retain the original failure and attempt count
+
+#### Scenario: The operator clears a reserve
+
+- **WHEN** an operator clears the blocking reserve before dispatch
+- **THEN** an otherwise eligible ping MUST be allowed to proceed
+
+#### Scenario: Cancellation during the reserve check
+
+- **WHEN** a running task is cancelled during the reserve check
+- **THEN** cancellation MUST propagate without a compact request or a provider failure

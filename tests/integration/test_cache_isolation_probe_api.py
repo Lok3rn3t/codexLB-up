@@ -19,9 +19,11 @@ from app.db.models import Account, AccountStatus
 from app.db.session import SessionLocal
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.cache_isolation_probe import api as probe_api
+from app.modules.cache_isolation_probe import sender as probe_sender
 from app.modules.cache_isolation_probe import service as probe_service
 from app.modules.cache_isolation_probe.sender import ProbeSendResult
 from app.modules.cache_isolation_probe.service import CacheIsolationProbeService
+from tests.integration.test_account_reserves import _weekly
 
 pytestmark = pytest.mark.integration
 
@@ -109,6 +111,54 @@ async def test_plan_prices_the_run_and_reports_pool_health(async_client, stub_se
     assert body["maxOtherAccounts"] == 5
     assert body["pressure"]["underPressure"] is False
     assert stub_sender.calls == []
+
+
+async def test_cache_probe_plan_and_run_exclude_reached_and_stale_reserves(async_client, stub_sender) -> None:
+    await _create_accounts(4)
+    path = "/api/diagnostics/cache-isolation-probe"
+    for index, (value, age) in enumerate([(85, 0), (10, 600), (84, 0)]):
+        key = f"probe-{index:02d}"
+        await _weekly(key, value, age=age)
+        response = await async_client.patch(f"/api/accounts/{key}", json={"reserveSecondaryPercent": 15})
+        assert response.status_code == 200
+    plan = (await async_client.get(path)).json()
+    assert plan["seedAccount"]["accountId"] == "probe-02"
+    assert plan["pressure"]["eligibleAccountCount"] == 2
+    assert [a["accountId"] for a in plan["availableOtherAccounts"]] == ["probe-03"]
+    response = await async_client.post(f"{path}/run", json={"confirm": True, "seedRepetitions": 1})
+    assert response.status_code == 200
+    assert stub_sender.calls == ["probe-02", "probe-03"]
+    assert (await async_client.patch("/api/accounts/probe-00", json={"reserveSecondaryPercent": 0})).status_code == 200
+    assert (await async_client.get(path)).json()["seedAccount"]["accountId"] == "probe-00"
+
+
+async def test_cache_probe_rechecks_each_call_after_route_lookup(async_client, monkeypatch) -> None:
+    await _create_accounts(2)
+    # Construct the real sender with this test's isolated encryption key.
+    monkeypatch.setattr(probe_api, "_service", CacheIsolationProbeService())
+    await _weekly("probe-00", 85)
+    sent = []
+
+    async def resolve(self, account):
+        if account.id == "probe-00":
+            response = await async_client.patch("/api/accounts/probe-00", json={"reserveSecondaryPercent": 15})
+            assert response.status_code == 200
+
+    async def record(*args, **kwargs):
+        sent.append(kwargs["codex_lb_account_id"])
+        yield 'data: {"type":"response.completed","response":{"id":"r","status":"completed"}}\n\n'
+
+    monkeypatch.setattr(probe_sender.CacheProbeSender, "_resolve_route", resolve)
+    monkeypatch.setattr(probe_sender, "stream_responses", record)
+    response = await async_client.post(
+        "/api/diagnostics/cache-isolation-probe/run",
+        json={"confirm": True, "seedRepetitions": 2, "otherAccountCount": 1, "model": "gpt-probe"},
+    )
+    assert response.status_code == 200
+    calls = response.json()["calls"]
+    assert sent == ["probe-01"]
+    assert [row["errorCode"] for row in calls[:2]] == ["account_usage_limit_reached"] * 2
+    assert response.json()["verdict"] == "inconclusive"
 
 
 async def test_run_without_confirmation_spends_nothing(async_client, stub_sender) -> None:
