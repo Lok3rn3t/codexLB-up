@@ -138,3 +138,10 @@ An unchanged base image can have newer packages in the distribution repositories
 ## Stable 1.27.6 publication
 
 See the [release decision, account migration rehearsal, contributor credits and build checks](releases/1.27.6.md).
+
+## Stable 1.27.7 publication
+
+See the [release decision, updater setup and upgrade rehearsal](releases/1.27.7.md).
+The Helm example in the release notes selects the existing external database
+mode and links to the bundled installation guide. A bare chart install uses
+a placeholder password and lacks a first-install migration path.

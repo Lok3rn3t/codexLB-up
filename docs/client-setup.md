@@ -1,6 +1,10 @@
 # Client Setup
 
-Point any OpenAI-compatible client at codex-lb. If [API key auth](api-keys.md) is enabled, pass a key from the dashboard as a Bearer token.
+The examples use a proxy on the same machine. For a remote proxy, replace
+the loopback address with a trusted HTTPS endpoint or use a secure tunnel.
+If [API key auth](api-keys.md) is enabled, set `CODEX_LB_API_KEY` to a key
+from the dashboard in the environment that starts the client. Keep real keys
+out of configuration files and shell history.
 
 Model availability is discovered from the upstream Codex model catalog and can vary by account plan, workspace, rollout, and upstream deprecation state. Prefer the live `GET /v1/models` or `GET /backend-api/codex/models` response over a copied static table when configuring clients or API-key model allowlists.
 
@@ -37,8 +41,20 @@ wire_api = "responses"
 supports_websockets = true
 supports_standalone_web_search = true # requires codex-lb >= 1.22.0
 # env_key = "CODEX_LB_API_KEY"  # Enable for a protected proxy
-# requires_openai_auth = true  # For clients that also require OpenAI sign-in
+requires_openai_auth = false
 ```
+
+For a protected proxy, uncomment `env_key` in the provider table. Leave
+`requires_openai_auth` off so the proxy does not receive a saved OpenAI
+credential. See [provider authentication](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
+
+For live model discovery with a protected proxy and `env_key` configured
+in Codex CLI 0.178.0, you can add
+`model_catalog_url = "http://127.0.0.1:2455/backend-api/codex/models"`
+to the same provider table. Use the native Codex catalog on the same trusted
+server as `base_url`. This request uses the provider's credentials. Leave
+`model_catalog_url` unset on an anonymous local connection. The IDE can
+otherwise show an empty model list.
 
 ### Ultra and Persistent on GPT-6.3 Astra
 
@@ -146,7 +162,7 @@ base_url = "http://127.0.0.1:2455/backend-api/codex"
 wire_api = "responses"
 env_key = "CODEX_LB_API_KEY"
 supports_websockets = true
-requires_openai_auth = true
+requires_openai_auth = false
 http_headers = { "X-Codex-LB-Required-Capability" = "trusted_cyber" }
 ```
 
@@ -161,7 +177,7 @@ Activate it explicitly for the task or orchestration root that needs the
 restricted route:
 
 ```bash
-export CODEX_LB_API_KEY="sk-clb-..." # key from the dashboard
+: "${CODEX_LB_API_KEY:?Set CODEX_LB_API_KEY before starting Codex}"
 codex --profile daybreak-blue
 codex exec --profile daybreak-blue "<authorized defensive task>"
 ```
@@ -206,14 +222,10 @@ roll back, stop using `--profile daybreak-blue`, remove the profile file, and
 optionally remove only the `codex-lb-daybreak-blue` provider block. No server or
 database change is required.
 
-This documented `requires_openai_auth = true` setup makes the provider eligible
-for Codex's built-in `$imagegen` tool, but the Daybreak carrier is intentionally
-rejected on the Images HTTP routes before their ordinary account-routing
-pipeline. Consequently `$imagegen` fails closed inside the Daybreak profile;
-do not remove the carrier to make it work during a restricted task. Use the
-ordinary provider only for separate work that does not require Daybreak
-routing. Provider configurations that intentionally skip OpenAI login have a
-different eligibility path; see the [Images compatibility context](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/images-api-compat/context.md#codex-provider-eligibility).
+The Daybreak example uses only the proxy key. It does not enable Codex's
+built-in `$imagegen` tool. Images HTTP routes reject the Daybreak header
+before selecting an account. Keep the header for restricted tasks. See the
+[Images compatibility context](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/images-api-compat/context.md#codex-provider-eligibility).
 
 ### WebSocket transport
 
@@ -246,8 +258,8 @@ environment proxies and connect directly.
 
 When [API key auth](api-keys.md) is enabled, set `CODEX_LB_API_KEY` in the
 environment of the process starting Codex. Edit the existing provider
-table instead of declaring it twice. For clients that also require OpenAI
-sign-in, set `requires_openai_auth = true` in the same table.
+table instead of declaring it twice. The key belongs to the proxy and is
+independent of your OpenAI sign-in.
 
 ```toml
 [model_providers.codex-lb]
@@ -255,26 +267,28 @@ name = "OpenAI"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
 wire_api = "responses"
 env_key = "CODEX_LB_API_KEY"
+requires_openai_auth = false
 supports_websockets = true
 supports_standalone_web_search = true # requires codex-lb >= 1.22.0
 ```
 
 ```bash
-export CODEX_LB_API_KEY="sk-clb-..."   # key from dashboard
+: "${CODEX_LB_API_KEY:?Set CODEX_LB_API_KEY before starting Codex}"
 codex
 ```
 
 ### Verify WebSocket transport
 
-Use a one-off debug run:
+Log only the WebSocket handshake for one run. This uses model quota.
 
 ```bash
-RUST_LOG=debug codex exec "Reply with OK only."
+RUST_LOG=codex_api::endpoint::responses_websocket=info codex exec "Reply with OK only."
 ```
 
 Healthy websocket signals:
 
-- CLI logs contain `connecting to websocket` and `successfully connected to websocket`
+- Codex CLI 0.178.0 logs show `connecting to Responses WebSocket` and
+  `successfully connected to Responses WebSocket status=101`
 - `codex-lb` logs show `WebSocket /backend-api/codex/responses`
 - `codex-lb` logs do **not** show fallback `POST /backend-api/codex/responses` for the same run
 
@@ -282,7 +296,14 @@ If you run `codex-lb` behind a reverse proxy, make sure it forwards WebSocket up
 
 ### Migrating from direct OpenAI (session retagging)
 
-`codex resume` filters by `model_provider`; old sessions won't appear until you re-tag them. Use the built-in retag command instead of editing Codex files by hand; see [Codex session retagging](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/runtime-portability/context.md#codex-session-retagging) for backups, Docker, WSL, and rollback details.
+Codex CLI 0.178.0 lists sessions across providers. Try `codex resume --all`
+to include other working directories, or `codex resume <SESSION_ID>` to
+open a specific session. Use `--include-non-interactive` for scripted runs.
+
+Retagging rewrites local session metadata. Use it only for clients or
+workflows that still filter by provider. Review the dry run and the
+[backup and rollback instructions](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/runtime-portability/context.md#codex-session-retagging)
+before applying changes.
 
 ```bash
 # Preview what will change first.
@@ -486,8 +507,9 @@ command output private.
 In [OpenClaw 2026.12.13](https://github.com/openclaw/openclaw/releases/tag/v2026.12.13),
 add a [custom provider](https://docs.openclaw.ai/gateway/config-tools/custom-providers)
 to `~/.openclaw/openclaw.json`. Set `CODEX_LB_API_KEY` in the gateway's environment
-or `~/.openclaw/.env`. For a local proxy with [API key auth](api-keys.md) disabled,
-use `"apiKey": "dummy"`. The OpenClaw Responses client requires a nonempty key.
+or `~/.openclaw/.env`. For a loopback proxy with [API key auth](api-keys.md)
+disabled, remove the `apiKey` line. Merge the entries with any existing providers
+and model allowlist.
 
 ```jsonc
 {
@@ -495,9 +517,9 @@ use `"apiKey": "dummy"`. The OpenClaw Responses client requires a nonempty key.
     "defaults": {
       "model": { "primary": "codex-lb/gpt-6.3-astra" },
       "models": {
-        "codex-lb/gpt-6.3-astra": { "params": { "cacheRetention": "short" } },
-        "codex-lb/gpt-6.2-sol": { "params": { "cacheRetention": "short" } },
-        "codex-lb/gpt-6.2-astra": { "params": { "cacheRetention": "short" } }
+        "codex-lb/gpt-6.3-astra": {},
+        "codex-lb/gpt-6.2-sol": {},
+        "codex-lb/gpt-6.2-astra": {}
       }
     }
   },
@@ -547,19 +569,35 @@ openclaw config validate
 openclaw models list --provider codex-lb
 ```
 
+The model list shows the configured inventory. To test the full request path,
+run the following command. It consumes model quota.
+
+```bash
+openclaw agent exec "Reply only with OK." --model codex-lb/gpt-6.3-astra --thinking max --timeout 30 --json
+```
+
 The `openai-responses` adapter sends requests to `POST /v1/responses`.
 The declared [thinking levels](https://docs.openclaw.ai/tools/thinking#custom-openai-compatible-endpoints)
-enable `/think xhigh` and `/think max`. OpenClaw handles `/think ultra` itself,
-using the highest supported effort and adding planning and verification instructions.
+enable `/think xhigh` and `/think max`. OpenClaw 2026.12.13 handles Ultra
+locally and sends `max` with these models. Persistent is unavailable on this route.
 
 ## Hermes Agent
 
-[Hermes Agent 1.0.4](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.4)
+[Hermes Agent 1.0.5](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.5)
 uses a [named provider](https://hermesagent.com/docs/integrations/providers#named-custom-providers)
 in `~/.hermes/config.yaml`. Set `CODEX_LB_API_KEY` in the environment or
-`~/.hermes/.env`. For a local proxy with API key auth disabled, omit `key_env`.
+`~/.hermes/.env`. For a loopback proxy with authentication disabled,
+replace `key_env: CODEX_LB_API_KEY` with `api_key: local`. This prevents
+fallback to `OPENAI_API_KEY` if the base URLs match.
+
+For a fresh profile, include the top-level `model` section so Hermes selects
+the custom provider at startup. To keep an existing default, merge just the
+`providers.codex-lb` section and select the model explicitly.
 
 ```yaml
+model:
+  provider: custom:codex-lb
+  default: gpt-6.3-astra
 providers:
   codex-lb:
     api: http://127.0.0.1:2455/v1
@@ -577,7 +615,7 @@ encrypted reasoning items on later turns. Older `custom_providers` lists
 still work. Their `api_mode` field corresponds to `transport` above.
 
 ```bash
-hermes chat --model custom:codex-lb:gpt-6.3-astra
+hermes chat --model custom:codex-lb:gpt-6.3-astra -q "Reply with OK" --oneshot
 ```
 
 To switch in an existing session, use the same provider and model.
@@ -592,7 +630,10 @@ For Codex task delegation and continuation, see [Ultra and Persistent](#ultra-an
 ## OpenAI Python SDK
 
 This example uses [openai-python 3.71.0](https://github.com/openai/openai-python/releases/tag/v3.71.0)
-and the Responses API. Set `CODEX_LB_API_KEY` before starting Python.
+and the Responses API. In a dedicated Python environment, run
+`python -m pip install "openai==3.71.0"`. Set `CODEX_LB_API_KEY` before
+starting Python. For a loopback proxy with authentication disabled,
+replace the `api_key` argument with `api_key="local"`.
 
 ```python
 import os
@@ -642,4 +683,4 @@ See the [Images API specification](https://github.com/Lok3rn3t/codexLB-up/tree/c
 
 ---
 
-*Specs: [responses-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat) · [images-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/images-api-compat) · [chat-completions-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/chat-completions-compat) · [realtime-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/realtime-api-compat) · [proxy-admission-control](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-admission-control) · [proxy-warmup](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-warmup) · [files-upload-protocol](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/files-upload-protocol) · [audio-transcriptions-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/audio-transcriptions-compat) · [model-catalog-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/model-catalog-compat) · [runtime-portability](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/runtime-portability)*
+*Specs: [user-documentation](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/user-documentation) · [responses-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat) · [images-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/images-api-compat) · [chat-completions-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/chat-completions-compat) · [realtime-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/realtime-api-compat) · [proxy-admission-control](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-admission-control) · [proxy-warmup](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-warmup) · [files-upload-protocol](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/files-upload-protocol) · [audio-transcriptions-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/audio-transcriptions-compat) · [model-catalog-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/model-catalog-compat) · [runtime-portability](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/runtime-portability)*

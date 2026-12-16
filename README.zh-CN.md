@@ -78,7 +78,7 @@ wire_api = "responses"
 supports_websockets = true
 supports_standalone_web_search = true # 需要 codex-lb >= 1.22.0
 # env_key = "CODEX_LB_API_KEY"  # Enable for a protected proxy
-# requires_openai_auth = true  # For clients that also require OpenAI sign-in
+requires_openai_auth = false
 ```
 
 | Logo | 客户端 | 端点 | 指南 |

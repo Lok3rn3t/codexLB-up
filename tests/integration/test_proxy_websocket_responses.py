@@ -1082,12 +1082,12 @@ def test_codex_provider_profiles_route_before_first_account_attempt(
     normalized_provider_headers = {name.lower(): value for name, value in provider_headers.items()}
 
     assert provider_id == expected_provider_id
-    assert model == "gpt-5.6-sol"
-    assert provider["name"] == "openai"
+    assert model == ("gpt-5.6-sol" if expected_security_requirement else "gpt-6.3-astra")
+    assert provider["name"] == "OpenAI"
     assert provider["base_url"].endswith("/backend-api/codex")
     assert provider["wire_api"] == "responses"
     assert provider["supports_websockets"] is True
-    assert provider["requires_openai_auth"] is True
+    assert provider["requires_openai_auth"] is False
     if expected_security_requirement:
         assert provider["env_key"] == "CODEX_LB_API_KEY"
         assert normalized_provider_headers == {REQUIRED_CAPABILITY_HEADER: "trusted_cyber"}

@@ -569,7 +569,16 @@ jobs:
             if [ "${IS_PRERELEASE}" = "true" ]; then
               helm_flags=" --devel"
             fi
-            echo "helm install codex-lb oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/codex-lb --version ${TAG_VERSION}${helm_flags}"
+            echo '```'
+            echo
+            echo "### Helm with external PostgreSQL"
+            echo
+            echo 'For a new deployment, first create a Kubernetes Secret named `codex-lb-app` in the release namespace. Set `database-url` to the async PostgreSQL URL and `encryption-key` to a Fernet key. Keep a secure backup of this key.'
+            echo
+            echo "For bundled PostgreSQL, follow the [bundled installation guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG_NAME}/deploy/helm/codex-lb/README.md#1-bundled). Set a private password and enable startup migrations for the first install."
+            echo
+            echo '```bash'
+            echo "helm install codex-lb oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/codex-lb --version ${TAG_VERSION}${helm_flags} --set postgresql.enabled=false --set auth.existingSecret=codex-lb-app"
             echo '```'
           } >> release_notes.md
 

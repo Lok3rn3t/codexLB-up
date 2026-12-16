@@ -47,7 +47,12 @@ def test_release_install_commands_select_the_tag(tmp_path: Path, tag: str, publi
         assert python_commands == [f'uvx --from "{url}" codex-lb']
     assert f"docker pull ghcr.io/lok3rn3t/codexlb-up:{release.version}" in lines
     helm = f"helm install codex-lb oci://ghcr.io/lok3rn3t/charts/codex-lb --version {release.version}"
-    assert helm + (" --devel" if release.is_prerelease else "") in lines
+    if release.is_prerelease:
+        helm += " --devel"
+    helm += " --set postgresql.enabled=false --set auth.existingSecret=codex-lb-app"
+    assert [line for line in lines if line.startswith("helm install ")] == [helm]
+    assert any("`database-url`" in line and "`encryption-key`" in line for line in lines)
+    assert any(f"/blob/{tag}/deploy/helm/codex-lb/README.md#1-bundled" in line for line in lines)
 
 
 @pytest.mark.parametrize("tag", ["v1.26.0", "v1.26.0-beta.1"])

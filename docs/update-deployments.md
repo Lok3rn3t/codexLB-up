@@ -18,9 +18,9 @@ the updater's own installation elsewhere.
 ### Create the first application environment
 
 Choose a fresh absolute directory without symlink components. Set `WHEEL` to
-the verified local application wheel for a release containing the new probe.
-The published 1.27.6 wheel is too old. As the operator, create the environment
-at its permanent path. Do not move it afterward because console scripts embed
+the verified local application wheel for 1.27.7 or later. Earlier versions
+lack the required probe. As the operator, create the environment at its
+permanent path. Do not move it afterward because console scripts embed
 the interpreter path.
 
 Use pip for this initial environment even if future updates use uv. The

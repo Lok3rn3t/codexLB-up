@@ -39,9 +39,10 @@ Maintained fork of [Soju06/codex-lb](https://github.com/Soju06/codex-lb). See th
 
 ## Quick Start
 
-**Upgrading an existing installation?** Follow the [1.27.6 maintenance steps](docs/distribution.md#upgrading-to-1276)
-before starting a new image. Back up the database and encryption key. Stop all
-writers before crossing the 1.27.5 credit migration.
+**Upgrading an existing installation?** Follow the [1.27.7 maintenance steps](docs/distribution.md#upgrading-to-1277).
+Back up your database and encryption key. Stop all writers before crossing the
+1.27.5 credit migration. Install 1.27.7 manually. For future upgrades, set up
+[Settings → Updates](docs/updates.md) with a separate Linux updater.
 
 ```bash
 # Docker (recommended)
@@ -68,11 +69,11 @@ see [Getting started](https://lok3rn3t.github.io/codexLB-up/getting-started/).
 ### Migrating from the original codex-lb
 
 For `codex-lb==1.25.0b9` (`ghcr.io/soju06/codex-lb:1.25.0-beta.9`),
-replace the application image with `ghcr.io/lok3rn3t/codexlb-up:1.27.6`.
+replace the application image with `ghcr.io/lok3rn3t/codexlb-up:1.27.7`.
 Drain requests and pending credit reservations. Stop all writers, then back up
 the database, encryption key and data directory. Keep the existing mounts,
 environment, ports and networks. Normal startup applies the schema updates.
-Follow the [maintenance steps](docs/distribution.md#upgrading-to-1276) and
+Follow the [maintenance steps](docs/distribution.md#upgrading-to-1277) and
 [Docker migration and rollback instructions](docs/distribution.md#upgrading-from-the-original-beta9)
 before changing the image. Older versions use incompatible credit units.
 
@@ -92,7 +93,7 @@ wire_api = "responses"
 supports_websockets = true
 supports_standalone_web_search = true # requires codex-lb >= 1.22.0
 # env_key = "CODEX_LB_API_KEY"  # Enable for a protected proxy
-# requires_openai_auth = true  # For clients that also require OpenAI sign-in
+requires_openai_auth = false
 ```
 
 | Logo | Client | Endpoint | Guide |
@@ -125,7 +126,7 @@ Backup this directory to preserve your data.
 Full docs live at **<https://lok3rn3t.github.io/codexLB-up/>**:
 
 - [Getting started](https://lok3rn3t.github.io/codexLB-up/getting-started/) — quick start, remote bootstrap token
-- [Client setup](https://lok3rn3t.github.io/codexLB-up/client-setup/) — Codex CLI, OpenCode, OpenClaw, Python SDK
+- [Client setup](https://lok3rn3t.github.io/codexLB-up/client-setup/) — Codex CLI, OpenCode, OpenClaw, Hermes Agent, Python SDK
 - [Configuration](https://lok3rn3t.github.io/codexLB-up/configuration/) — the few settings that matter
 - [Authentication](https://lok3rn3t.github.io/codexLB-up/authentication/) — dashboard auth modes
 - [API keys](https://lok3rn3t.github.io/codexLB-up/api-keys/) — protecting proxy routes

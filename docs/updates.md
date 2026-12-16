@@ -5,10 +5,10 @@ previous version together with its data. The section opens directly at
 `/settings#updates` for users with `security:write`. To make changes, sign in
 with an administrator account and complete any required identity check.
 
-**Upgrading from 1.27.6 or earlier?** Plan one manual upgrade first. The published
-1.27.6 build cannot report the version required by the new updater. Review the
-[existing database migration steps](distribution.md#upgrading-to-1276), then
-follow the [first installation guide](update-setup.md) with a compatible release.
+**Upgrading from 1.27.6 or earlier?** Install 1.27.7 manually first. It is
+the first release that supports dashboard updates. Read the
+[upgrade instructions](distribution.md#upgrading-to-1277) and follow the
+[first installation guide](update-setup.md).
 
 Without an operator, use **Release notes** and the
 [manual installation instructions](distribution.md). The footer still checks
