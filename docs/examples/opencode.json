@@ -20,9 +20,7 @@
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } },
-            { "id": "persistent", "settings": { "reasoningEffort": "persistent", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6.3-astra-max": {
@@ -36,7 +34,7 @@
           "modelID": "gpt-6.3-astra",
           "name": "GPT-6.3 Astra Persistent · codexLB",
           "capabilities": { "reasoning": { "supported": true } },
-          "settings": { "reasoningEffort": "persistent", "reasoningSummary": "detailed" },
+          "settings": { "reasoningEffort": "disabled", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-astra": {
@@ -49,8 +47,7 @@
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6.2-sol": {
@@ -63,8 +60,7 @@
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6.1-sol": {
@@ -77,8 +73,7 @@
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6.1-terra": {
@@ -91,8 +86,7 @@
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6-sol": {
@@ -105,8 +99,7 @@
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6-luna": {
@@ -132,8 +125,7 @@
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         }
       }

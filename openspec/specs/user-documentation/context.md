@@ -75,6 +75,21 @@ README and sample env stay slim without losing content.
 - PyPI reads `docs/distribution.md`. Use absolute links there so the same guide
   works both in package metadata and on the site.
 
+## OpenCode reasoning choices
+
+The bundled catalog serves several clients. Some entries depend on Codex
+orchestrating a task. Passing one of those mode names as a reasoning effort
+from OpenCode only changes the request field that the proxy forwards.
+The sample filters each model's choices to fixed efforts. For example,
+`codexlb/gpt-6.3-astra#max` and the dedicated Max shortcut both use
+`gpt-6.3-astra` with `reasoning.effort` set to `max`.
+
+The separate Persistent entry for GPT-6.3 Astra sends `disabled` through
+the Responses adapter. The proxy recognizes that value for key policy and
+logging. OpenCode does not add the continuing instructions or time management
+that Codex uses in a long-running session. Keeping this shortcut separate
+prevents it from appearing among fixed levels on any base model.
+
 ## Example
 
 A user asks "how do I upgrade the compose Postgres volume?" — the README
