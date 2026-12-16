@@ -35225,10 +35225,12 @@ async def test_stream_api_key_cancelled_settlement_transfers_to_release(monkeypa
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("input_tokens", "output_tokens"), [(3, 4), (0, 0)])
+@pytest.mark.parametrize("require_usage_commit", [False, True])
 async def test_image_api_key_settlement_maps_captured_usage_once(
     monkeypatch,
     input_tokens,
     output_tokens,
+    require_usage_commit,
 ):
     repo = SimpleNamespace(api_keys=object())
 
@@ -35262,6 +35264,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
             proxy_service._StreamSettlement,
             str,
             bool,
+            bool,
         ]
     ] = []
 
@@ -35272,6 +35275,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
         request_id: str,
         *,
         wait_for_settlement: bool = False,
+        require_usage_commit: bool = False,
     ) -> bool:
         settlement.usage_settlement_transferred = True
         captured.append(
@@ -35281,6 +35285,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
                 settlement,
                 request_id,
                 wait_for_settlement,
+                require_usage_commit,
             )
         )
         return True
@@ -35295,6 +35300,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
         output_tokens=output_tokens,
         cached_input_tokens=None,
         request_id="req_image_handoff",
+        require_usage_commit=require_usage_commit,
     )
 
     assert len(captured) == 1
@@ -35304,6 +35310,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
         settlement,
         request_id,
         wait_for_settlement,
+        captured_require_usage_commit,
     ) = captured[0]
     assert captured_api_key is api_key
     assert captured_reservation is reservation
@@ -35316,6 +35323,7 @@ async def test_image_api_key_settlement_maps_captured_usage_once(
     assert settlement.usage_settlement_transferred
     assert request_id == "req_image_handoff"
     assert wait_for_settlement is False
+    assert captured_require_usage_commit is require_usage_commit
 
 
 @pytest.mark.asyncio

@@ -307,6 +307,7 @@ from app.modules.proxy.images_observability import (
     IMAGE_ROUTE_MODEL_STATE,
     IMAGE_ROUTE_STARTED_AT_STATE,
     IMAGE_ROUTE_STREAM_STATE,
+    ImageRoute,
     record_images_route_observability,
 )
 from app.modules.proxy.request_policy import (
@@ -3334,7 +3335,23 @@ async def _settle_collected_image_usage(
     return confirmed
 
 
-def _image_usage_settlement_error(request: Request, headers: dict[str, str]) -> Response:
+def _image_usage_settlement_error(
+    request: Request,
+    headers: dict[str, str],
+    *,
+    route: ImageRoute,
+    model: str,
+    started_at: float,
+) -> Response:
+    ingress_started_at = getattr(request.state, IMAGE_ROUTE_STARTED_AT_STATE, None)
+    record_images_route_observability(
+        route=route,
+        model=model,
+        stream=False,
+        status=503,
+        outcome="usage_settlement_failed",
+        started_at=ingress_started_at if isinstance(ingress_started_at, float) else started_at,
+    )
     error = openai_error("usage_settlement_failed", "The image usage could not be settled.", error_type="server_error")
     return _logged_error_json_response(request, 503, error, headers=headers)
 
@@ -3698,7 +3715,9 @@ async def _proxy_images_generation_request(
             headers=rate_limit_headers,
         )
     if not settlement_confirmed:
-        return _image_usage_settlement_error(request, rate_limit_headers)
+        return _image_usage_settlement_error(
+            request, rate_limit_headers, route=route, model=public_model, started_at=started_at
+        )
     assert response_payload is not None
     images_result = images_service_module.images_response_from_responses(response_payload)
     if not isinstance(images_result, V1ImageResponse):
@@ -4020,7 +4039,9 @@ async def _proxy_images_edit_request(
             headers=rate_limit_headers,
         )
     if not settlement_confirmed:
-        return _image_usage_settlement_error(request, rate_limit_headers)
+        return _image_usage_settlement_error(
+            request, rate_limit_headers, route=route, model=public_model, started_at=started_at
+        )
     assert response_payload is not None
     images_result = images_service_module.images_response_from_responses(response_payload)
     if not isinstance(images_result, V1ImageResponse):

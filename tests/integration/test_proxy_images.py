@@ -29,6 +29,7 @@ from app.core.clock import REAL_SCHEDULER
 from app.core.config.settings import Settings
 from app.core.exceptions import ProxyModelNotAllowed, ProxyRateLimitError
 from app.core.multipart import MultipartPolicy
+from app.core.usage import credit_pricing
 from app.db.models import ApiKeyUsageReservation, DashboardSettings
 from app.db.session import SessionLocal
 from app.dependencies import get_proxy_service_for_app
@@ -511,19 +512,22 @@ async def test_multi_image_requests_settle_each_dispatched_image(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["success", "commit_failure", "disconnect", "cancel"])
+@pytest.mark.parametrize("outcome", ["success", "slow_credits", "commit_failure", "disconnect", "cancel"])
 async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
-    async_client, app_instance, monkeypatch, outcome
+    async_client, app_instance, monkeypatch, caplog, outcome
 ):
     await _enable_api_key_auth(async_client)
     await _import_account(async_client, "acc_images_ordering", "image-ordering@example.com")
     budget = API_KEY_USAGE_RESERVATION_DEFAULT_INPUT_TOKENS + API_KEY_USAGE_RESERVATION_DEFAULT_OUTPUT_TOKENS + 20
+    rules = [{"limitType": "total_tokens", "limitWindow": "weekly", "maxValue": budget}]
+    if outcome == "slow_credits":
+        # Images have no published purchased-credit price. Use a test rate
+        # to exercise the settlement path through the public endpoint.
+        monkeypatch.setitem(credit_pricing._CREDIT_RATES, "gpt-image-2", (1000, 100, 5000))
+        rules.append({"limitType": "credits", "limitWindow": "5h", "maxValue": 100})
     response = await async_client.post(
         "/api/api-keys/",
-        json={
-            "name": "ordering",
-            "limits": [{"limitType": "total_tokens", "limitWindow": "weekly", "maxValue": budget}],
-        },
+        json={"name": "ordering", "limits": rules},
     )
     assert response.status_code == 200
     key = response.json()
@@ -580,7 +584,7 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
     )
     try:
         await asyncio.wait_for(settlement_started.wait(), timeout=5)
-        done, _ = await asyncio.wait({task}, timeout=0.2)
+        done, _ = await asyncio.wait({task}, timeout=1.2 if outcome == "slow_credits" else 0.2)
         assert not done
         assert calls == 1
         if outcome == "cancel":
@@ -594,10 +598,15 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
         assert task.cancelled()
     else:
         result = task.result()
-        assert result.status_code == {"success": 200, "commit_failure": 503, "disconnect": 499}[outcome], result.text
+        expected_status = {"success": 200, "slow_credits": 200, "commit_failure": 503, "disconnect": 499}
+        assert result.status_code == expected_status[outcome], result.text
         if outcome == "commit_failure":
             assert result.json()["error"]["code"] == "usage_settlement_failed"
-    assert calls == (2 if outcome == "success" else 1)
+            assert (
+                "images_route_complete route=generations model=gpt-image-2 stream=false "
+                "status=503 outcome=usage_settlement_failed"
+            ) in caplog.text
+    assert calls == (2 if outcome in {"success", "slow_credits"} else 1)
 
     await get_proxy_service_for_app(app_instance).drain_persistence_tasks(timeout_seconds=5)
     async with SessionLocal() as session:
@@ -605,7 +614,12 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
         reservations = (
             await session.scalars(select(ApiKeyUsageReservation).where(ApiKeyUsageReservation.api_key_id == key["id"]))
         ).all()
-    assert limits[0].current_value == {"success": 40, "commit_failure": 0, "disconnect": 20, "cancel": 20}[outcome]
+    token_limit = next(limit for limit in limits if limit.limit_type == "total_tokens")
+    expected_usage = {"success": 40, "slow_credits": 40, "commit_failure": 0, "disconnect": 20, "cancel": 20}
+    assert token_limit.current_value == expected_usage[outcome]
+    if outcome == "slow_credits":
+        credit_limit = next(limit for limit in limits if limit.limit_type == "credits")
+        assert credit_limit.current_value == 2 * (7 * 1000 + 13 * 5000)
     assert len(reservations) == calls
     assert all(row.status in {"released", "finalized"} for row in reservations)
 

@@ -524,8 +524,12 @@ class _ApiKeyUsageMixin:
         output_tokens = settlement.output_tokens
         cached_input_tokens = settlement.cached_input_tokens
         service_tier = settlement.service_tier
+        # Images batches wait for the outcome of the normal finalize
+        # transaction, including its finite database retries. The live stream
+        # retry loop can outlive its short wait and charge after a 503.
         retry_credit_usage = (
-            input_tokens is not None
+            not require_usage_commit
+            and input_tokens is not None
             and output_tokens is not None
             and bool(input_tokens or output_tokens)
             and (api_key_reservation.has_credit_limit or any(rule.limit_type == "credits" for rule in api_key.limits))
