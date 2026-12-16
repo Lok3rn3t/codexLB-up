@@ -5,6 +5,7 @@ import logging
 import sys
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, cast
@@ -20,14 +21,17 @@ from app.core.auth.refresh import (
 from app.core.balancer import reauth_reason_blocks_routing
 from app.core.clients.proxy import ProxyResponseError, UpstreamProxyRouteTrace, filter_inbound_headers
 from app.core.clients.proxy import compact_responses as core_compact_responses
+from app.core.clients.proxy import stream_responses as core_stream_responses
 from app.core.config.dashboard_overrides import dashboard_overrides_bound, with_dashboard_overrides
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
+from app.core.errors import openai_error
 from app.core.exceptions import ProxyAuthError, ProxyRateLimitError
-from app.core.openai.models import CompactResponsePayload
-from app.core.openai.requests import ResponsesCompactRequest
+from app.core.openai.models import CompactResponsePayload, ResponseUsage
+from app.core.openai.parsing import parse_sse_event
+from app.core.openai.requests import ResponsesCompactRequest, ResponsesRequest
 from app.core.resilience.toggles import bind_resilience_toggles
-from app.core.upstream_proxy import UpstreamProxyRouteError
+from app.core.upstream_proxy import ResolvedUpstreamRoute, UpstreamProxyRouteError
 from app.db.models import Account, AccountStatus
 from app.modules.api_keys.service import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy._service.support import _call_with_supported_optional_kwargs, _request_log_client_fields
@@ -60,7 +64,9 @@ class _WarmupServiceProtocol(Protocol):
 
     async def _handle_proxy_error(self, account: Account, exc: ProxyResponseError) -> None: ...
 
-    async def _resolve_upstream_route_for_account(self, account: Account, *, operation: str) -> Any: ...
+    async def _resolve_upstream_route_for_account(
+        self, account: Account, *, operation: str
+    ) -> ResolvedUpstreamRoute | None: ...
 
     async def _write_request_log(self, **kwargs: Any) -> None: ...
 
@@ -72,6 +78,65 @@ def _service_core_compact_responses() -> _CompactResponses:
     if service_module is not None:
         return cast(_CompactResponses, getattr(service_module, "core_compact_responses", core_compact_responses))
     return core_compact_responses
+
+
+async def _plain_responses_warmup(
+    payload: ResponsesCompactRequest,
+    headers: Mapping[str, str],
+    access_token: str,
+    upstream_account_id: str | None,
+    *,
+    local_account_id: str,
+    route: ResolvedUpstreamRoute | None,
+    route_trace: UpstreamProxyRouteTrace,
+) -> CompactResponsePayload:
+    plain = ResponsesRequest(
+        model=payload.model,
+        instructions=payload.instructions,
+        input=payload.input,
+        reasoning=payload.reasoning,
+        service_tier=payload.service_tier,
+        stream=True,
+        store=False,
+    )
+    usage: ResponseUsage | None = None
+    response_id: str | None = None
+    async with aclosing(
+        core_stream_responses(
+            plain,
+            headers,
+            access_token,
+            upstream_account_id,
+            raise_for_status=True,
+            upstream_stream_transport_override="http",
+            route=route,
+            route_trace=route_trace,
+            allow_direct_egress=route is None,
+            codex_lb_account_id=local_account_id,
+            suppress_live_usage=True,
+        )
+    ) as stream:
+        async for block in stream:
+            event = parse_sse_event(block)
+            if event is None:
+                continue
+            if event.response is not None:
+                response_id = event.response.id or response_id
+                usage = event.response.usage or usage
+            if event.type == "response.completed":
+                return CompactResponsePayload(
+                    object="response.compact", status="completed", id=response_id, usage=usage, error=None
+                )
+            if event.type in {"error", "response.failed", "response.incomplete"}:
+                error = event.error or (event.response.error if event.response is not None else None)
+                raise ProxyResponseError(
+                    502,
+                    openai_error(
+                        (error.code if error else None) or "upstream_error",
+                        (error.message if error else None) or "Plain Responses warmup failed",
+                    ),
+                )
+    raise ProxyResponseError(502, openai_error("stream_incomplete", "Plain Responses warmup ended before completion"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -365,19 +430,32 @@ class _WarmupMixin:
                 prohibit_ultrafast_mode=prohibit_ultrafast_mode,
                 request_id=request_id,
             )
-            response = await _call_with_supported_optional_kwargs(
-                _service_core_compact_responses(),
-                payload,
-                upstream_headers,
-                access_token,
-                account_header_id,
-                optional_kwargs={
-                    "route": route,
-                    "allow_direct_egress": route is None,
-                    "route_trace": route_trace,
-                    "chatgpt_account_id": account_header_id,
-                },
-            )
+            try:
+                response = await _call_with_supported_optional_kwargs(
+                    _service_core_compact_responses(),
+                    payload,
+                    upstream_headers,
+                    access_token,
+                    account_header_id,
+                    optional_kwargs={
+                        "route": route,
+                        "allow_direct_egress": route is None,
+                        "route_trace": route_trace,
+                        "chatgpt_account_id": account_header_id,
+                    },
+                )
+            except ProxyResponseError as exc:
+                if (exc.upstream_status_code or exc.status_code) != 404:
+                    raise
+                response = await _plain_responses_warmup(
+                    payload,
+                    upstream_headers,
+                    access_token,
+                    account_header_id,
+                    local_account_id=live_account.id,
+                    route=route,
+                    route_trace=route_trace,
+                )
             if route_trace.mode is not None:
                 upstream_proxy_route_mode = route_trace.mode
                 upstream_proxy_pool_id = route_trace.pool_id
