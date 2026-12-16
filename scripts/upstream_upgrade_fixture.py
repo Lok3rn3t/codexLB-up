@@ -69,6 +69,14 @@ def _table_digest(cursor: sqlite3.Cursor, *, table: str, version: str) -> str:
         assert all(row[index] is None for row in rows), "Historical reasoning mode must remain null"
         columns = columns[:index] + columns[index + 1 :]
         rows = [row[:index] + row[index + 1 :] for row in rows]
+    if table == "accounts" and version != SOURCE_VERSION:
+        # The quota ceiling is unset for every historical account. Compare
+        # original columns and values only after validating the new state.
+        assert "quota_limit_percent" in columns, "Missing accounts.quota_limit_percent"
+        index = columns.index("quota_limit_percent")
+        assert all(row[index] is None for row in rows), "Historical account quota ceilings must remain null"
+        columns = columns[:index] + columns[index + 1 :]
+        rows = [row[:index] + row[index + 1 :] for row in rows]
     return hashlib.sha256(repr((columns, rows)).encode()).hexdigest()
 
 

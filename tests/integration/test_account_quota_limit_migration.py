@@ -8,7 +8,7 @@ from app.db.migrate import _build_alembic_config, run_upgrade
 
 pytestmark = pytest.mark.integration
 _PARENT = "20261213_030000_index_visible_request_sources"
-_REVISION = "20261216_000000_add_account_quota_limit"
+_REVISION = "20261216_010000_add_account_quota_limit"
 
 
 def test_account_quota_limit_migration_preserves_historical_rows(tmp_path: Path) -> None:

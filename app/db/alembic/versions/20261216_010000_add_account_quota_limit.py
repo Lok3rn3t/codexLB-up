@@ -3,7 +3,7 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "20261216_000000_add_account_quota_limit"
+revision = "20261216_010000_add_account_quota_limit"
 down_revision = "20261213_030000_index_visible_request_sources"
 branch_labels = None
 depends_on = None
