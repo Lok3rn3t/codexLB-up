@@ -23,13 +23,6 @@
             { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
-        "gpt-6.3-astra-max": {
-          "modelID": "gpt-6.3-astra",
-          "name": "GPT-6.3 Astra Max · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
-          "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 }
-        },
         "gpt-6.3-astra-persistent": {
           "modelID": "gpt-6.3-astra",
           "name": "GPT-6.3 Astra Persistent · codexLB",

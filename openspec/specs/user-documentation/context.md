@@ -81,8 +81,8 @@ The bundled catalog serves several clients. Some entries depend on Codex
 orchestrating a task. Passing one of those mode names as a reasoning effort
 from OpenCode only changes the request field that the proxy forwards.
 The sample filters each model's choices to fixed efforts. For example,
-`codexlb/gpt-6.3-astra#max` and the dedicated Max shortcut both use
-`gpt-6.3-astra` with `reasoning.effort` set to `max`.
+`codexlb/gpt-6.3-astra#max` sends `gpt-6.3-astra` with `reasoning.effort`
+set to `max`. A second entry would send the same request.
 
 The separate Persistent entry for GPT-6.3 Astra sends `disabled` through
 the Responses adapter. The proxy recognizes that value for key policy and

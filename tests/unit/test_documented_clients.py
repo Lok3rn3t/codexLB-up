@@ -22,29 +22,29 @@ def test_opencode_download_matches_guide_and_bundled_models() -> None:
     catalog = json.loads((_ROOT / "app/core/openai/codex_models_snapshot.json").read_text(encoding="utf-8"))
     models = {model["slug"]: model for model in catalog["models"]}
     fixed = ("low", "medium", "high", "xhigh", "max")
-    shortcuts = {"gpt-6.3-astra-max", "gpt-6.3-astra-persistent"}
-    assert {key for key, entry in provider["models"].items() if "modelID" in entry} == shortcuts
-    assert len(provider["models"]) == 10
+    persistent = "gpt-6.3-astra-persistent"
+    assert {key for key, entry in provider["models"].items() if "modelID" in entry} == {persistent}
+    assert len(provider["models"]) == 9
+    assert "gpt-6.3-astra-max" not in section
+    assert 'opencode run --model "codexlb/gpt-6.3-astra#max"' in section
     for alias, options in provider["models"].items():
         model = models[options.get("modelID", alias)]
         assert options["limit"]["context"] == model["context_window"]
         efforts = {level["effort"] for level in model["supported_reasoning_levels"]}
         assert options["capabilities"]["reasoning"] == {"supported": True}
-        if alias == "gpt-6.3-astra-persistent":
+        assert "codexLB" in options["name"]
+        if alias == persistent:
             assert "persistent" in efforts
             assert options["settings"]["reasoningEffort"] == "disabled"
-        else:
-            assert options["settings"]["reasoningEffort"] in efforts.intersection(fixed)
-        assert "codexLB" in options["name"]
-        if alias in shortcuts:
             assert "variants" not in options
         else:
+            assert options["settings"]["reasoningEffort"] in efforts.intersection(fixed)
             assert [variant["id"] for variant in options["variants"]] == [
                 effort for effort in fixed if effort in efforts
             ]
             for variant in options["variants"]:
                 assert variant["settings"] == {"reasoningEffort": variant["id"], "reasoningSummary": "detailed"}
-    for suffix, effort in (("", "xhigh"), ("-max", "max"), ("-persistent", "disabled")):
+    for suffix, effort in (("", "xhigh"), ("-persistent", "disabled")):
         alias = f"gpt-6.3-astra{suffix}"
         options = provider["models"][alias]
         assert options.get("modelID", alias) == "gpt-6.3-astra"

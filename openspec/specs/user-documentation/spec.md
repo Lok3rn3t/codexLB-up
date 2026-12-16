@@ -141,8 +141,13 @@ variants SHALL use fixed efforts. The example MUST NOT send literal
 
 #### Scenario: Selecting the Max alias
 
-- **WHEN** the user selects the codexLB Max entry in OpenCode
-- **THEN** the request targets `gpt-6.3-astra` with fixed effort `max` and no service tier override
+- **WHEN** a user looks for the former Max alias in the model picker
+- **THEN** the example offers Max as a variant on the base model only
+
+#### Scenario: Selecting Max on GPT-6.3 Astra
+
+- **WHEN** a user selects `codexlb/gpt-6.3-astra#max` in OpenCode
+- **THEN** the Responses request targets `gpt-6.3-astra` with fixed effort `max` and no service tier override
 
 #### Scenario: Selecting the Persistent alias
 
