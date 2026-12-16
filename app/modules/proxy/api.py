@@ -3242,7 +3242,7 @@ async def _prime_upstream_stream(
     upstream: AsyncIterator[str],
     rate_limit_headers: Mapping[str, str],
     *,
-    scheduler: Scheduler,
+    scheduler: Scheduler = REAL_SCHEDULER,
     on_error: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[AsyncIterator[str] | None, Response | None]:
     """Pull the first chunk from ``upstream`` so any error raised before the

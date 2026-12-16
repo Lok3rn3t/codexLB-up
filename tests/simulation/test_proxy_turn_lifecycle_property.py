@@ -314,6 +314,7 @@ class _RecordingProxyService(proxy_service.ProxyService):
         request_id: str,
         *,
         wait_for_settlement: bool = False,
+        require_usage_commit: bool = False,
     ) -> bool:
         del settlement
         if api_key is None or api_key_reservation is None:
@@ -325,7 +326,7 @@ class _RecordingProxyService(proxy_service.ProxyService):
             self._write_reservation(api_key_reservation, _settlement_path.get()),
             name=f"proxy-stream-api-key-settle-{request_id}",
         )
-        if wait_for_settlement:
+        if wait_for_settlement or require_usage_commit:
             with anyio.CancelScope(shield=True):
                 while True:
                     try:
