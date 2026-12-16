@@ -20,7 +20,7 @@ from app.core.config.dashboard_overrides import with_dashboard_overrides
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
 from app.core.crypto import TokenEncryptor
-from app.core.utils.time import utcnow
+from app.core.utils.time import naive_utc_to_epoch, utcnow
 from app.db.models import (
     Account,
     AccountLimitWarmup,
@@ -718,6 +718,29 @@ async def test_limit_warmup_attempts_dedup_within_tolerance_across_processes(mon
             select(func.count(AccountLimitWarmup.id)).where(AccountLimitWarmup.account_id == "acc-limit-warm")
         )
     assert row_count == 1
+
+
+@pytest.mark.asyncio
+async def test_idle_claim_keeps_actual_reset_and_blocks_another_sliding_sample(db_setup):
+    start = utcnow().replace(microsecond=0)
+    async with SessionLocal() as session:
+        session.add(_account("sliding"))
+        await session.commit()
+
+    async def claim(elapsed: int) -> AccountLimitWarmup | None:
+        async with SessionLocal() as session:
+            return await LimitWarmupRepository(session).try_create_attempt(
+                account_id="sliding",
+                window="primary_idle",
+                reset_at=naive_utc_to_epoch(start) + elapsed + 18_000,
+                model="gpt-5.4-mini",
+                attempted_at=start + timedelta(seconds=elapsed),
+            )
+
+    first = await claim(0)
+    assert first and first.reset_at == naive_utc_to_epoch(start) + 18_000
+    assert await claim(90) is None
+    assert await claim(18_000) is not None
 
 
 @pytest.mark.asyncio

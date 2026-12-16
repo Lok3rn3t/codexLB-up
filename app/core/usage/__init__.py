@@ -15,6 +15,7 @@ from app.core.usage.types import (
     UsageWindowSnapshot,
     UsageWindowSummary,
 )
+from app.core.utils.time import to_utc_naive
 from app.db.models import Account, UsageHistory
 
 PLAN_CAPACITY_CREDITS_PRIMARY = {
@@ -221,6 +222,18 @@ def monthly_usage_is_current(
             if capacity_for_plan(plan_type, "monthly") is None or is_weekly_window_minutes(row.window_minutes):
                 return False
     return True
+
+
+def newer_window_sample(entry: UsageHistory | None, sibling: UsageHistory | None) -> bool:
+    """Only a later fetch can supersede a short window. Siblings may be written milliseconds apart."""
+    return (
+        entry is not None
+        and entry.recorded_at is not None
+        and sibling is not None
+        and sibling.recorded_at is not None
+        and (to_utc_naive(sibling.recorded_at) - to_utc_naive(entry.recorded_at)).total_seconds()
+        > SIBLING_FETCH_MARGIN_SECONDS
+    )
 
 
 def current_usage_with_long_window(entry: UsageHistory | None, long_window: UsageHistory | None) -> UsageHistory | None:

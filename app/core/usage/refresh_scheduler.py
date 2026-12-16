@@ -24,6 +24,7 @@ from app.modules.limit_warmup.repository import LimitWarmupRepository
 from app.modules.limit_warmup.service import (
     LimitWarmupService,
     StreamingLimitWarmupSender,
+    has_only_long_windows,
     usage_reset_confirmed,
 )
 from app.modules.proxy.account_cache import get_account_selection_cache
@@ -172,6 +173,7 @@ class UsageRefreshScheduler:
     interval_seconds: int
     enabled: bool
     _next_account_index: int = 0
+    _long_only_accounts: set[str] = field(default_factory=set, init=False)
     _task: asyncio.Task[None] | None = None
     _stop: asyncio.Event = field(default_factory=asyncio.Event)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -240,6 +242,7 @@ class UsageRefreshScheduler:
                     detach_session_objects(session)
                 account_count = len(accounts)
                 if selected_account is None:
+                    self._long_only_accounts.clear()
                     await _invalidate_usage_refresh_caches()
                     return float(self.interval_seconds)
 
@@ -296,9 +299,22 @@ class UsageRefreshScheduler:
                             accounts_repo_factory=_background_accounts_repo,
                         ),
                     )
+                    current_secondary = _select_long_window_entries(
+                        accounts=refreshed_selected_accounts,
+                        monthly_entries=warmup_after_monthly,
+                        secondary_entries=after_secondary,
+                    )
+                    # Remember only the selected account's own sample. Never widen a slice's usage reads.
+                    self._long_only_accounts.intersection_update(account.id for account in refreshed_accounts)
+                    if has_only_long_windows(
+                        after_primary.get(selected_account.id), current_secondary.get(selected_account.id)
+                    ):
+                        self._long_only_accounts.add(selected_account.id)
+                    elif selected_account.id in after_primary:
+                        self._long_only_accounts.discard(selected_account.id)
                     await warmup_service.run_after_usage_refresh(
                         accounts=refreshed_selected_accounts,
-                        stagger_accounts=refreshed_accounts,
+                        stagger_accounts=[a for a in refreshed_accounts if a.id not in self._long_only_accounts],
                         settings=dashboard_settings,
                         before_primary=before_primary,
                         before_secondary=_select_long_window_entries(
@@ -307,11 +323,7 @@ class UsageRefreshScheduler:
                             secondary_entries=before_secondary,
                         ),
                         after_primary=after_primary,
-                        after_secondary=_select_long_window_entries(
-                            accounts=refreshed_selected_accounts,
-                            monthly_entries=warmup_after_monthly,
-                            secondary_entries=after_secondary,
-                        ),
+                        after_secondary=current_secondary,
                         previous_plan_types=previous_plan_types,
                         refresh_started_at=refresh_started_at,
                         usage_refresh_interval_seconds=self.interval_seconds,

@@ -65,9 +65,11 @@ async def test_background_accounts_repo_keeps_loaded_account_usable_after_contex
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("weekly_only", [False, True])
 async def test_scheduler_repository_path_scopes_selected_account_history_and_followups(
     db_setup,
     monkeypatch: pytest.MonkeyPatch,
+    weekly_only: bool,
 ) -> None:
     del db_setup
     now = utcnow()
@@ -91,7 +93,7 @@ async def test_scheduler_repository_path_scopes_selected_account_history_and_fol
                 window="primary",
                 recorded_at=now,
                 reset_at=int(time.time()) + 3600,
-                window_minutes=300,
+                window_minutes=10_080 if weekly_only and account is selected else 300,
             )
             await usage_repo.add_entry(
                 account.id,
@@ -166,10 +168,8 @@ async def test_scheduler_repository_path_scopes_selected_account_history_and_fol
     ]
     assert len(warmup_calls) == 1
     assert [account.id for account in cast("list[Account]", warmup_calls[0]["accounts"])] == [selected.id]
-    assert {account.id for account in cast("list[Account]", warmup_calls[0]["stagger_accounts"])} == {
-        selected.id,
-        unrelated.id,
-    }
+    expected_roster = {unrelated.id} if weekly_only else {selected.id, unrelated.id}
+    assert {account.id for account in cast("list[Account]", warmup_calls[0]["stagger_accounts"])} == expected_roster
     assert warmup_calls[0]["previous_plan_types"] == {selected.id: "plus"}
     for snapshot_name in ("before_primary", "before_secondary", "after_primary", "after_secondary"):
         assert set(cast("dict[str, UsageHistory]", warmup_calls[0][snapshot_name])) <= {selected.id}
@@ -180,6 +180,11 @@ async def test_scheduler_repository_path_scopes_selected_account_history_and_fol
     assert persisted_selected is not None
     assert persisted_selected.status == AccountStatus.RATE_LIMITED
     assert persisted_unrelated is not None
+    if weekly_only:
+        query_scopes.clear()
+        await scheduler._refresh_once()
+        assert all(scope == (unrelated.id,) for _, scope in query_scopes)
+        assert [a.id for a in cast("list[Account]", warmup_calls[-1]["stagger_accounts"])] == [unrelated.id]
     assert persisted_unrelated.status == AccountStatus.ACTIVE
 
 
