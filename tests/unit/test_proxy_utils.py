@@ -5040,7 +5040,7 @@ async def test_stream_http_bridge_or_retry_bypasses_bridge_for_image_generation_
 
 
 @pytest.mark.asyncio
-async def test_native_image_bypass_emits_capacity_keepalive_before_upstream_start(monkeypatch):
+async def test_native_unsupported_image_bypass_emits_capacity_keepalive_before_upstream_start(monkeypatch):
     service = proxy_service.ProxyService(_repo_factory(_RequestLogsRecorder()))
     settings = _make_proxy_settings()
     account = _make_account("acc_native_image_capacity")
@@ -5108,7 +5108,7 @@ async def test_native_image_bypass_emits_capacity_keepalive_before_upstream_star
                     "role": "user",
                     "content": [
                         {"type": "input_text", "text": "describe"},
-                        {"type": "input_image", "image_url": "data:image/png;base64,iVBORw0KGgo="},
+                        {"type": "input_image", "image_url": "data:image/gif;base64,R0lGODlh"},
                     ],
                 }
             ],
