@@ -9,7 +9,11 @@ on:
     paths:
       - ".github/workflows/updater.yml"
       - "app/updater/**"
+      - "app/modules/health/api.py"
       - "app/modules/runtime/updates.py"
+      - "docs/examples/updater/**"
+      - "openspec/specs/deployment-updates/**"
+      - "tests/fixtures/updater/**"
       - "tests/unit/test_updater_*.py"
       - "tests/integration/test_runtime_updates.py"
       - "tests/integration/test_updater_*.py"
@@ -57,7 +61,7 @@ jobs:
           .venv/bin/python -m pytest -v --junitxml="$RUNNER_TEMP/results.xml" \
             tests/unit/test_updater_*.py tests/integration/test_runtime_updates.py tests/integration/test_updater_protocol.py
 
-      - name: Exercise Docker, Compose and local Portainer projects
+      - name: Exercise Docker, Compose, local Portainer projects and the Nginx gate
         if: matrix.target == 'docker'
         env:
           CODEX_LB_TEST_DISPOSABLE_DOCKER: "1"

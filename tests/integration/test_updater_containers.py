@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import uuid
@@ -31,6 +32,29 @@ def _docker(*args: str) -> str:
         text=True,
         env={"PATH": os.environ["PATH"], "COMPOSE_REMOVE_ORPHANS": "false"},
     ).strip()
+
+
+def test_nginx_gate_isolates_public_traffic(tmp_path: Path) -> None:
+    # Build only from these public files. No host directories, credentials or
+    # network interfaces are available to the test container at runtime.
+    root = Path(__file__).resolve().parents[2]
+    for name in ("gate.py", "nginx.conf"):
+        shutil.copyfile(root / "docs/examples/updater" / name, tmp_path / name)
+    shutil.copyfile(root / "tests/fixtures/updater/check-nginx.sh", tmp_path / "check-nginx.sh")
+    (tmp_path / "Dockerfile").write_text(
+        f"FROM {NEW}\n"
+        "USER root\n"
+        "RUN apt-get update --error-on=any && DEBIAN_FRONTEND=noninteractive "
+        "apt-get install -y --no-install-recommends nginx openssl curl\n"
+        "WORKDIR /check\n"
+        "COPY gate.py nginx.conf check-nginx.sh ./\n"
+    )
+    tag = f"localhost/updater-gate:{uuid.uuid4().hex}"
+    _docker("build", "-t", tag, str(tmp_path))
+    try:
+        _docker("run", "--rm", "--network=none", "--security-opt=no-new-privileges", tag, "sh", "check-nginx.sh")
+    finally:
+        _docker("image", "rm", tag)
 
 
 @pytest.mark.parametrize("kind", ["docker", "compose", "portainer"])
