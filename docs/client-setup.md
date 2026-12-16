@@ -95,6 +95,8 @@ of this setup. The Codex version and selected model must also support standalone
 search. See [OpenAI's web-search documentation](https://learn.chatgpt.com/docs/web-search)
 and the [standalone search proxy specification](https://github.com/Soju06/codex-lb/blob/main/openspec/specs/responses-api-compat/spec.md#requirement-standalone-codex-web-search-is-forwarded-faithfully).
 
+Both `POST /v1/alpha/search` and `POST /backend-api/codex/alpha/search` accept a trailing slash. Keep the same API key and base URL as your Responses requests. The [standalone search routes](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat) share the same access checks and upstream handler.
+
 ### Opting into the 872k context window
 
 GPT-5.6 ships a 272,000-token default input budget with an 872,000-token

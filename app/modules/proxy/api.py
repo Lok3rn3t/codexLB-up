@@ -1113,6 +1113,9 @@ async def codex_safety_arc(
 
 
 @router.post("/alpha/search")
+@router.post("/alpha/search/", include_in_schema=False)
+@v1_router.post("/alpha/search")
+@v1_router.post("/alpha/search/", include_in_schema=False)
 async def codex_alpha_search(
     request: Request,
     context: ProxyContext = Depends(get_proxy_context),
