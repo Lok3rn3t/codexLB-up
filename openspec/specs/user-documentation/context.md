@@ -8,7 +8,7 @@ rationale and operational notes for the docs site and entry-point documents.
 Restore the founding "1-click setup" promise of the entry-point documents. The
 README had grown to 653 lines and `.env.example` to 115 lines / ~45 active
 values; both buried the quickstart. Detailed material now has a real home (the
-published mkdocs-material site at https://soju06.github.io/codex-lb/) so the
+published mkdocs-material site at https://lok3rn3t.github.io/codexLB-up/) so the
 README and sample env stay slim without losing content.
 
 ## Decisions
@@ -17,7 +17,7 @@ README and sample env stay slim without losing content.
   existing `docs/screenshots/` images ship into the site unchanged and README
   image paths keep working on GitHub. Pages live directly under `docs/` (not
   `docs/content/`) so the site homepage is
-  `https://soju06.github.io/codex-lb/` itself.
+  `https://lok3rn3t.github.io/codexLB-up/` itself.
 - **Strict build as the docs gate.** The `validation:` block in `mkdocs.yml`
   plus `--strict` turns broken internal links, missing anchors, and
   nav-orphaned pages into CI failures. Corollary: any stray `.md` dropped into
@@ -26,7 +26,7 @@ README and sample env stay slim without losing content.
   dependency tree; `uv run --no-sync` stops the run step from re-syncing to the
   dev defaults. The `docs` group is not in uv default-groups, so `make test`
   and friends do not pull mkdocs.
-- **Deploy only from main, never cancel in-flight.** PR runs stop after the
+- **Deploy only from `codexLB-up`, never cancel in-flight.** PR runs stop after the
   strict build; push runs upload the Pages artifact and deploy via
   `actions/deploy-pages` (`build_type=workflow`).
 - **README keeps exactly one client path inline** (Codex CLI `config.toml`) —
@@ -67,19 +67,18 @@ README and sample env stay slim without losing content.
 ## Constraints / failure modes
 
 - GitHub Pages must be enabled out-of-band by an admin
-  (`gh api -X POST repos/Soju06/codex-lb/pages -f build_type=workflow`) before
-  the first `main` deploy; until then the deploy job fails while the build
+  (`gh api -X POST repos/Lok3rn3t/codexLB-up/pages -f build_type=workflow`) before
+  the first `codexLB-up` deploy; until then the deploy job fails while the build
   check still protects PRs.
 - `uv.lock` must be regenerated whenever the `docs` group changes — CI and the
   Makefile use `--frozen` unconditionally.
-- The README is the PyPI long description (`pyproject.toml`
-  `readme = "README.md"`); relative screenshot paths already did not render on
-  PyPI, so the diet does not regress it.
+- PyPI reads `docs/distribution.md`. Use absolute links there so the same guide
+  works both in package metadata and on the site.
 
 ## Example
 
 A user asks "how do I upgrade the compose Postgres volume?" — the README
 Configuration section links the docs Database page;
-`https://soju06.github.io/codex-lb/database/` carries the verbatim 16→18
+`https://lok3rn3t.github.io/codexLB-up/database/` carries the verbatim 16→18
 runbook and links the `database-backends` / `database-migrations` specs for the
 normative behavior.

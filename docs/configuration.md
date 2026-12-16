@@ -2,7 +2,7 @@
 
 codex-lb runs with zero configuration — every setting has a working default, and container vs. host environments are auto-detected. Configure only what a docs page for your scenario tells you to.
 
-Settings are environment variables with the `CODEX_LB_` prefix, or a `.env.local` file next to the process. The commented sample lives at [`.env.example`](https://github.com/Soju06/codex-lb/blob/main/.env.example).
+Settings are environment variables with the `CODEX_LB_` prefix, or a `.env.local` file next to the process. The commented sample lives at [`.env.example`](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/.env.example).
 
 ## The settings that matter
 
@@ -36,4 +36,4 @@ This is the placement rule for new and migrated settings. Environment-only value
 
 ---
 
-*Specs: [deployment-installation](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/deployment-installation) · [replica-operations](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/replica-operations) · [configuration-tiers](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/configuration-tiers)*
+*Specs: [deployment-installation](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/deployment-installation) · [replica-operations](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/replica-operations) · [configuration-tiers](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/configuration-tiers)*

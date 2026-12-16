@@ -8,7 +8,10 @@ The [Images API](#image-generation-and-edits) can serve `gpt-image-*` models
 even when the catalog omits them. See the
 [Images API example and troubleshooting notes](https://github.com/Lok3rn3t/codexLB-up/blob/f10cdd7b8cdef6a55fdd3a30ccd4d8b19fa15561/openspec/specs/images-api-compat/context.md#model-discovery-and-direct-api-example).
 
-The examples below use **`gpt-5.6-sol`**, **`gpt-5.6-terra`**, and **`gpt-5.6-luna`** — all with a 272k default input budget and an 872k upstream maximum ([opt-in, Codex CLI only](#opting-into-the-872k-context-window)). `gpt-5.5` and `gpt-5.4` are still served for older pinned clients; retired slugs such as `gpt-5.3-codex`, `gpt-5.3-codex-spark`, and `gpt-5.1-codex-mini` were dropped from the upstream bundled catalog and should no longer be used in new configs.
+The examples use GPT-6.3 Astra and related models from the fork's bundled
+catalog. For example, `gpt-6.3-astra` and `gpt-6.2-astra` default to 272,000
+input tokens. `gpt-6.2-sol` and `gpt-6.1-terra` default to 500,000. Check the
+[live context window](#opting-into-the-872k-context-window) before raising a limit.
 
 | Client | Endpoint | Config |
 |--------|----------|--------|
@@ -23,17 +26,18 @@ The examples below use **`gpt-5.6-sol`**, **`gpt-5.6-terra`**, and **`gpt-5.6-lu
 `~/.codex/config.toml`:
 
 ```toml
-model = "gpt-5.6-sol"
+model = "gpt-6.3-astra"
 model_reasoning_effort = "xhigh"
 model_provider = "codex-lb"
 
 [model_providers.codex-lb]
-name = "openai"  # required — enables remote /responses/compact. Lowercase since Codex 2026-05-23; older "OpenAI" stops resolving gpt-5.5
+name = "OpenAI"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
 wire_api = "responses"
 supports_websockets = true
 supports_standalone_web_search = true # requires codex-lb >= 1.22.0
-requires_openai_auth = true # required for codex app
+# env_key = "CODEX_LB_API_KEY"  # Enable for a protected proxy
+# requires_openai_auth = true  # For clients that also require OpenAI sign-in
 ```
 
 ### Ultra and Persistent on GPT-6.3 Astra
@@ -45,16 +49,21 @@ Look for **Persistent** in the picker before starting the task. On supported mod
 `/persistent` and `/goal` also enable the mode.
 
 For an existing Codex CLI provider, choose one of the following commands.
-These overrides last for the current invocation. Both were tested with Codex CLI 0.177.4 against an isolated proxy.
+These overrides last for the current invocation. They were tested with
+[Codex CLI 0.178.0](https://github.com/openai/codex/releases/tag/rust-v0.178.0)
+against an isolated proxy.
 
 ```sh
+codex -m gpt-6.3-astra -c 'model_reasoning_effort="max"'
 codex -m gpt-6.3-astra -c 'model_reasoning_effort="ultra"'
 codex -m gpt-6.3-astra -c 'model_reasoning_effort="persistent"'
 ```
 
 To keep a selection, set `model = "gpt-6.3-astra"` and one `model_reasoning_effort` value
 above the provider table in your Codex configuration. Optional `service_tier = "fast"`
-requests priority processing independently of the effort.
+requests priority processing independently of the effort. [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+supports Fast. Check the current catalog for [Ultrafast eligibility](https://learn.chatgpt.com/docs/agent-configuration/speed).
+The service tier returned by the provider can differ from the one requested.
 
 | Client choice | Typical Astra request | Meaning |
 | --- | --- | --- |
@@ -91,13 +100,13 @@ preference. This provider capability is separate from the experimental
 `[features].standalone_web_search` flag; enabling that feature flag is not part
 of this setup. The Codex version and selected model must also support standalone
 search. See [OpenAI's web-search documentation](https://learn.chatgpt.com/docs/web-search)
-and the [standalone search proxy specification](https://github.com/Soju06/codex-lb/blob/main/openspec/specs/responses-api-compat/spec.md#requirement-standalone-codex-web-search-is-forwarded-faithfully).
+and the [standalone search proxy specification](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/spec.md#requirement-standalone-codex-web-search-is-forwarded-faithfully).
 
 Both `POST /v1/alpha/search` and `POST /backend-api/codex/alpha/search` accept a trailing slash. Keep the same API key and base URL as your Responses requests. The [standalone search routes](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat) share the same access checks and upstream handler.
 
 ### Opting into the 872k context window
 
-GPT-5.6 ships a 272,000-token default input budget with an 872,000-token
+The bundled GPT-6.3 Astra has a 272,000-token default input budget with an 872,000-token
 maximum. codex-lb advertises both — `context_window` and `max_context_window`
 on `GET /backend-api/codex/models` — and the Codex CLI stays on the default
 until you raise it in `~/.codex/config.toml` (top level, before any
@@ -113,12 +122,11 @@ model_context_window = 872000
   the resolved window — 784,800 tokens here — and clamps any larger configured
   value down to that, so setting `900000` is a no-op. Set it only to compact
   *earlier*.
-- Cost: input beyond the 272,000-token threshold is metered at the upstream
-  long-context rate. That threshold is why 272,000 stays the default.
+- Check [pricing and credit accounting](distribution.md#gpt-63-astra) before
+  raising the input budget. Long requests can use more credits.
 
-These keys are Codex-CLI-only. The OpenCode / OpenClaw / SDK examples below
-stay at 272000 because `/v1/models` reports the default input budget, not the
-ceiling.
+These keys configure Codex CLI. The OpenCode and OpenClaw examples use each
+model's default budget. Check your live catalog for account-specific limits.
 
 ### Daybreak Blue profile (Trusted Access)
 
@@ -131,7 +139,7 @@ First add this opt-in provider to the same machine-local
 
 ```toml
 [model_providers.codex-lb-daybreak-blue]
-name = "openai"
+name = "OpenAI"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
 wire_api = "responses"
 env_key = "CODEX_LB_API_KEY"
@@ -203,7 +211,7 @@ pipeline. Consequently `$imagegen` fails closed inside the Daybreak profile;
 do not remove the carrier to make it work during a restricted task. Use the
 ordinary provider only for separate work that does not require Daybreak
 routing. Provider configurations that intentionally skip OpenAI login have a
-different eligibility path; see the [Images compatibility context](https://github.com/Soju06/codex-lb/blob/main/openspec/specs/images-api-compat/context.md#codex-provider-eligibility).
+different eligibility path; see the [Images compatibility context](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/images-api-compat/context.md#codex-provider-eligibility).
 
 ### WebSocket transport
 
@@ -234,17 +242,19 @@ environment proxies and connect directly.
 
 ### With API key auth
 
-When [API key auth](api-keys.md) is enabled:
+When [API key auth](api-keys.md) is enabled, set `CODEX_LB_API_KEY` in the
+environment of the process starting Codex. Edit the existing provider
+table instead of declaring it twice. For clients that also require OpenAI
+sign-in, set `requires_openai_auth = true` in the same table.
 
 ```toml
 [model_providers.codex-lb]
-name = "openai"
+name = "OpenAI"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
 wire_api = "responses"
 env_key = "CODEX_LB_API_KEY"
 supports_websockets = true
 supports_standalone_web_search = true # requires codex-lb >= 1.22.0
-requires_openai_auth = true # required for codex app
 ```
 
 ```bash
@@ -270,7 +280,7 @@ If you run `codex-lb` behind a reverse proxy, make sure it forwards WebSocket up
 
 ### Migrating from direct OpenAI (session retagging)
 
-`codex resume` filters by `model_provider`; old sessions won't appear until you re-tag them. Use the built-in retag command instead of editing Codex files by hand; see [Codex session retagging](https://github.com/Soju06/codex-lb/blob/main/openspec/specs/runtime-portability/context.md#codex-session-retagging) for backups, Docker, WSL, and rollback details.
+`codex resume` filters by `model_provider`; old sessions won't appear until you re-tag them. Use the built-in retag command instead of editing Codex files by hand; see [Codex session retagging](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/runtime-portability/context.md#codex-session-retagging) for backups, Docker, WSL, and rollback details.
 
 ```bash
 # Preview what will change first.
@@ -290,79 +300,221 @@ codex-lb codex-sessions retag --from openai --to codex-lb --yes
 
 ## OpenCode
 
-!!! important
-    Use the built-in `openai` provider with `baseURL` override — not a custom provider with `@ai-sdk/openai-compatible`. Custom providers use the Chat Completions API which **drops reasoning/thinking content**. The built-in `openai` provider uses the Responses API, which properly preserves `encrypted_content` and multi-turn reasoning state.
+[Download opencode.json](examples/opencode.json) or merge the `providers.codexlb`
+entry below into `~/.config/opencode/opencode.json`. Set `CODEX_LB_API_KEY` in the
+environment that starts OpenCode. Replace the loopback address if the proxy
+runs elsewhere. Keep your existing OpenAI login and other provider settings.
 
-Before starting, please ensure that all existing OpenAI credentials are cleared in `~/.local/share/opencode/auth.json`.
-You can clean the config by using this one-liner:
+This example uses the [OpenCode 2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1)
+[provider format](https://opencode.ai/docs/providers/) and the Responses
+adapter. The `codexLB` entries in `/models` use the limits shown below.
+Remove models your key cannot access. The output limit is a client setting.
 
-```bash
-jq 'del(.openai)' ~/.local/share/opencode/auth.json > auth.json.tmp && mv auth.json.tmp ~/.local/share/opencode/auth.json
+Use the [variant selector](https://opencode.ai/docs/models/#variants) to change
+the reasoning effort for the selected model. For a single command, append
+`#` and the effort to its OpenCode name.
+
+| Model | Fixed reasoning efforts | Additional codexLB mode aliases |
+| --- | --- | --- |
+| GPT-6.3 Astra | `low`, `medium`, `high`, `xhigh`, `max` | `ultra`, `persistent` |
+| GPT-6.2 Astra and Sol, GPT-6.1 Sol and Terra, GPT-6 Astra and Sol | `low`, `medium`, `high`, `xhigh`, `max` | `ultra` |
+| GPT-6 Luna | `low`, `medium`, `high`, `xhigh`, `max` | None |
+
+Each variant sets a single `reasoningEffort` and keeps `reasoningSummary` at
+`detailed`. The separate Max and Persistent entries are shortcuts for Astra 6.3.
+
+!!! note "What Ultra does"
+    [Codex](https://developers.openai.com/codex/models/) offers Ultra in its
+    reasoning picker. On GPT-6.3 Astra, Codex [resolves Ultra to xhigh](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L8-L38)
+    and [enables proactive delegation](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/core/src/session/multi_agents.rs#L122-L123).
+    OpenCode sends the selected alias to codexLB-up. The proxy translates
+    the effort for the upstream model. OpenCode still controls its own tools,
+    subagents and task lifetime. Direct OpenAI API users should follow the
+    [model's supported effort list](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
+
+```sh
+opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
 ```
 
-`~/.config/opencode/opencode.json`:
-
-```jsonc
+```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "provider": {
-    "openai": {
-      "options": {
+  "providers": {
+    "codexlb": {
+      "name": "codexLB",
+      "package": "@opencode/ai/providers/openai/responses",
+      "env": ["CODEX_LB_API_KEY"],
+      "settings": {
         "baseURL": "http://127.0.0.1:2455/v1",
         "apiKey": "{env:CODEX_LB_API_KEY}"
       },
       "models": {
-        "gpt-5.6-sol": {
-          "name": "GPT-5.6-Sol",
-          "reasoning": true,
-          "options": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
+        "gpt-6.3-astra": {
+          "name": "GPT-6.3 Astra · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
+          "limit": { "context": 272000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } },
+            { "id": "persistent", "settings": { "reasoningEffort": "persistent", "reasoningSummary": "detailed" } }
+          ]
+        },
+        "gpt-6.3-astra-max": {
+          "modelID": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra Max · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
-        "gpt-5.6-terra": {
-          "name": "GPT-5.6-Terra",
-          "reasoning": true,
-          "options": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+        "gpt-6.3-astra-persistent": {
+          "modelID": "gpt-6.3-astra",
+          "name": "GPT-6.3 Astra Persistent · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "persistent", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
-        "gpt-5.6-luna": {
-          "name": "GPT-5.6-Luna",
-          "reasoning": true,
-          "options": { "reasoningEffort": "medium", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 }
+        "gpt-6.2-astra": {
+          "name": "GPT-6.2 Astra · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
+          "limit": { "context": 272000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
         },
-        "gpt-5.5": {
-          "name": "GPT-5.5",
-          "reasoning": true,
-          "options": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 }
+        "gpt-6.2-sol": {
+          "name": "GPT-6.2 Sol · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+          "limit": { "context": 500000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
+        },
+        "gpt-6.1-sol": {
+          "name": "GPT-6.1 Sol · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+          "limit": { "context": 500000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
+        },
+        "gpt-6.1-terra": {
+          "name": "GPT-6.1 Terra · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+          "limit": { "context": 500000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
+        },
+        "gpt-6-sol": {
+          "name": "GPT-6 Sol · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+          "limit": { "context": 272000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
+        },
+        "gpt-6-luna": {
+          "name": "GPT-6 Luna · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" },
+          "limit": { "context": 272000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
+          ]
+        },
+        "gpt-6-astra": {
+          "name": "GPT-6 Astra · codexLB",
+          "capabilities": { "reasoning": { "supported": true } },
+          "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
+          "limit": { "context": 272000, "output": 65536 },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
+            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+          ]
         }
       }
     }
   },
-  "model": "openai/gpt-5.6-sol"
+  "model": "codexlb/gpt-6.3-astra"
 }
 ```
 
-This overrides the built-in `openai` provider's endpoint to point at codex-lb while keeping the Responses API code path that handles reasoning properly.
+Start OpenCode and select a model in `/models`, or test a single selection.
 
-```bash
-export CODEX_LB_API_KEY="sk-clb-..."   # key from dashboard
-opencode
+```sh
+opencode run --model codexlb/gpt-6.3-astra "Reply with OK"
+opencode run --model codexlb/gpt-6.3-astra-max "Reply with OK"
+opencode run --model codexlb/gpt-6.3-astra-persistent "Reply with OK"
 ```
+
+**Max** and **Persistent** are local [aliases](https://opencode.ai/docs/models/#aliases).
+All three Astra 6.3 entries send `gpt-6.3-astra` to `/v1/responses`.
+The default asks for `xhigh`. Max requests `max` without changing the service
+tier. Persistent requests `persistent`, which codexLB-up 1.27.4 and later
+translate to the Codex wire value `disabled`. A key policy may restrict or
+override that choice. The alias alone cannot add Codex's long-running task
+loop to OpenCode. For task continuation, see [Persistent in Codex](#ultra-and-persistent-on-gpt-63-astra).
 
 ## OpenClaw
 
-`~/.openclaw/openclaw.json`:
+In [OpenClaw 2026.12.13](https://github.com/openclaw/openclaw/releases/tag/v2026.12.13),
+add a [custom provider](https://docs.openclaw.ai/gateway/config-tools/custom-providers)
+to `~/.openclaw/openclaw.json`. Set `CODEX_LB_API_KEY` in the gateway's environment
+or `~/.openclaw/.env`. For a local proxy with [API key auth](api-keys.md) disabled,
+use `"apiKey": "dummy"`. The OpenClaw Responses client requires a nonempty key.
 
 ```jsonc
 {
   "agents": {
     "defaults": {
-      "model": { "primary": "codex-lb/gpt-5.6-sol" },
+      "model": { "primary": "codex-lb/gpt-6.3-astra" },
       "models": {
-        "codex-lb/gpt-5.6-sol": { "params": { "cacheRetention": "short" } },
-        "codex-lb/gpt-5.6-terra": { "params": { "cacheRetention": "short" } },
-        "codex-lb/gpt-5.6-luna": { "params": { "cacheRetention": "short" } }
+        "codex-lb/gpt-6.3-astra": { "params": { "cacheRetention": "short" } },
+        "codex-lb/gpt-6.2-sol": { "params": { "cacheRetention": "short" } },
+        "codex-lb/gpt-6.2-astra": { "params": { "cacheRetention": "short" } }
       }
     }
   },
@@ -371,35 +523,32 @@ opencode
     "providers": {
       "codex-lb": {
         "baseUrl": "http://127.0.0.1:2455/v1",
-        "apiKey": "${CODEX_LB_API_KEY}",   // or "dummy" if API key auth is disabled
+        "apiKey": "${CODEX_LB_API_KEY}",
         "api": "openai-responses",
         "models": [
           {
-            "id": "gpt-5.6-sol",
-            "name": "gpt-5.6-sol (codex-lb)",
+            "id": "gpt-6.3-astra",
+            "name": "GPT-6.3 Astra (codex-lb)",
             "contextWindow": 272000,
-            "contextTokens": 272000,
-            "maxTokens": 4096,
-            "input": ["text"],
-            "reasoning": false
+            "input": ["text", "image"],
+            "reasoning": true,
+            "compat": { "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max"] }
           },
           {
-            "id": "gpt-5.6-terra",
-            "name": "gpt-5.6-terra (codex-lb)",
-            "contextWindow": 272000,
-            "contextTokens": 272000,
-            "maxTokens": 4096,
-            "input": ["text"],
-            "reasoning": false
+            "id": "gpt-6.2-sol",
+            "name": "GPT-6.2 Sol (codex-lb)",
+            "contextWindow": 500000,
+            "input": ["text", "image"],
+            "reasoning": true,
+            "compat": { "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max"] }
           },
           {
-            "id": "gpt-5.6-luna",
-            "name": "gpt-5.6-luna (codex-lb)",
+            "id": "gpt-6.2-astra",
+            "name": "GPT-6.2 Astra (codex-lb)",
             "contextWindow": 272000,
-            "contextTokens": 272000,
-            "maxTokens": 4096,
-            "input": ["text"],
-            "reasoning": false
+            "input": ["text", "image"],
+            "reasoning": true,
+            "compat": { "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max"] }
           }
         ]
       }
@@ -408,51 +557,76 @@ opencode
 }
 ```
 
-Set the env var or replace `${CODEX_LB_API_KEY}` with a key from the dashboard. If API key auth is disabled,
-local requests can omit the key, but non-local requests are still rejected until proxy authentication is configured.
+Check the configuration and the models OpenClaw can see.
 
-The `/v1` route is the simplest OpenAI-compatible setup. If your OpenClaw build uses a Codex-native provider path such as `openai-codex-responses` and needs Codex-style usage/accounting behavior, point that provider at `http://127.0.0.1:2455/backend-api/codex` instead. For third-party Codex-compatible backends, the client must allow opaque bearer-token passthrough and should only send `chatgpt-account-id` when it actually decoded one from an official ChatGPT/Codex token.
+```bash
+openclaw config validate
+openclaw models list --provider codex-lb
+```
+
+The `openai-responses` adapter sends requests to `POST /v1/responses`.
+The declared [thinking levels](https://docs.openclaw.ai/tools/thinking#custom-openai-compatible-endpoints)
+enable `/think xhigh` and `/think max`. OpenClaw handles `/think ultra` itself,
+using the highest supported effort and adding planning and verification instructions.
 
 ## Hermes Agent
 
-[Hermes Agent](https://github.com/NousResearch/hermes-agent) works with any model provider; point a named custom provider at codex-lb with the `codex_responses` API mode so multi-turn reasoning state is preserved over the Responses API (the plain `chat_completions` mode drops reasoning content, same caveat as OpenCode).
-
-`~/.hermes/config.yaml`:
+[Hermes Agent 1.0.4](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.4)
+uses a [named provider](https://hermesagent.com/docs/integrations/providers#named-custom-providers)
+in `~/.hermes/config.yaml`. Set `CODEX_LB_API_KEY` in the environment or
+`~/.hermes/.env`. For a local proxy with API key auth disabled, omit `key_env`.
 
 ```yaml
-custom_providers:
-  - name: codex-lb
-    base_url: http://127.0.0.1:2455/v1
-    key_env: CODEX_LB_API_KEY   # omit for local runs without API key auth
-    api_mode: codex_responses
+providers:
+  codex-lb:
+    api: http://127.0.0.1:2455/v1
+    key_env: CODEX_LB_API_KEY
+    transport: codex_responses
+    default_model: gpt-6.3-astra
+    models:
+      gpt-6.3-astra:
+        context_length: 272000
+        supports_vision: true
 ```
 
-Then select the model interactively with `hermes model`, or in a session:
-
-```text
-/model custom:codex-lb:gpt-5.6-sol
-```
+Use `codex_responses` to send requests to `POST /v1/responses` and replay
+encrypted reasoning items on later turns. Older `custom_providers` lists
+still work. Their `api_mode` field corresponds to `transport` above.
 
 ```bash
-export CODEX_LB_API_KEY="sk-clb-..."   # key from dashboard
-hermes
+hermes chat --model custom:codex-lb:gpt-6.3-astra
 ```
+
+To switch in an existing session, use the same provider and model.
+
+```text
+/model custom:codex-lb:gpt-6.3-astra
+```
+
+On this custom endpoint, Hermes sends `max` for its own `ultra` setting.
+For Codex task delegation and continuation, see [Ultra and Persistent](#ultra-and-persistent-on-gpt-63-astra).
 
 ## OpenAI Python SDK
 
+This example uses [openai-python 3.71.0](https://github.com/openai/openai-python/releases/tag/v3.71.0)
+and the Responses API. Set `CODEX_LB_API_KEY` before starting Python.
+
 ```python
+import os
+
 from openai import OpenAI
 
 client = OpenAI(
     base_url="http://127.0.0.1:2455/v1",
-    api_key="sk-clb-...",  # from dashboard, or any non-empty string if auth is disabled
+    api_key=os.environ["CODEX_LB_API_KEY"],
 )
 
-response = client.chat.completions.create(
-    model="gpt-5.6-terra",
-    messages=[{"role": "user", "content": "Hello!"}],
+response = client.responses.create(
+    model="gpt-6.3-astra",
+    input="Reply with OK",
+    reasoning={"effort": "high"},
 )
-print(response.choices[0].message.content)
+print(response.output_text)
 ```
 
 ## Image generation and edits
@@ -485,4 +659,4 @@ See the [Images API specification](https://github.com/Lok3rn3t/codexLB-up/tree/c
 
 ---
 
-*Specs: [responses-api-compat](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/responses-api-compat) · [images-api-compat](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/images-api-compat) · [chat-completions-compat](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/chat-completions-compat) · [realtime-api-compat](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/realtime-api-compat) · [proxy-admission-control](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/proxy-admission-control) · [proxy-warmup](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/proxy-warmup) · [files-upload-protocol](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/files-upload-protocol) · [audio-transcriptions-compat](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/audio-transcriptions-compat) · [model-catalog-compat](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/model-catalog-compat) · [runtime-portability](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/runtime-portability)*
+*Specs: [responses-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat) · [images-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/images-api-compat) · [chat-completions-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/chat-completions-compat) · [realtime-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/realtime-api-compat) · [proxy-admission-control](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-admission-control) · [proxy-warmup](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-warmup) · [files-upload-protocol](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/files-upload-protocol) · [audio-transcriptions-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/audio-transcriptions-compat) · [model-catalog-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/model-catalog-compat) · [runtime-portability](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/runtime-portability)*

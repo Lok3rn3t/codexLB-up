@@ -30,4 +30,4 @@ Only sources inside the trusted CIDRs may set forwarded headers; everything else
 
 ---
 
-*Specs: [deployment-networking](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/deployment-networking) · [api-firewall](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/api-firewall) · [http-ingress-limits](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/http-ingress-limits) · [admin-auth](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/admin-auth)*
+*Specs: [deployment-networking](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/deployment-networking) · [api-firewall](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/api-firewall) · [http-ingress-limits](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/http-ingress-limits) · [admin-auth](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/admin-auth)*
