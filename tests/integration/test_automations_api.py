@@ -4800,12 +4800,13 @@ async def test_automations_scheduler_finds_old_cycle_with_only_stale_running_row
 
 
 @pytest.mark.asyncio
-async def test_automations_scheduled_cycle_execution_uses_upstream_route(async_client, monkeypatch):
+@pytest.mark.parametrize("direct", [False, True])
+async def test_automations_scheduled_cycle_execution_uses_upstream_route(async_client, monkeypatch, direct):
     accounts = await _create_accounts("auto-scheduled-route-a")
     now = utcnow().replace(second=0, microsecond=0)
     compact_calls: list[dict[str, object]] = []
     resolved_accounts: list[str] = []
-    route = SimpleNamespace(mode="account", pool_id="pool", endpoint_id="endpoint")
+    route = None if direct else SimpleNamespace(mode="account_bound", pool_id="pool", endpoint_id="endpoint")
 
     async def _fake_compact(*_args, **kwargs):
         compact_calls.append(kwargs)
@@ -4854,8 +4855,10 @@ async def test_automations_scheduled_cycle_execution_uses_upstream_route(async_c
     assert executed == 1
     assert len(compact_calls) == 1
     assert resolved_accounts == [accounts[0].id]
+    assert compact_calls[0]["account_id"] == accounts[0].chatgpt_account_id
+    assert compact_calls[0]["codex_lb_account_id"] == accounts[0].id
     assert compact_calls[0]["route"] is route
-    assert compact_calls[0]["allow_direct_egress"] is False
+    assert compact_calls[0]["allow_direct_egress"] is direct
 
 
 @pytest.mark.asyncio

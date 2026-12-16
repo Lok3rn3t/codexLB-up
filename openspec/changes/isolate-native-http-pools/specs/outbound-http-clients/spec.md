@@ -17,6 +17,20 @@ Direct Responses streaming and compact exchanges sent through native HTTP egress
 - **THEN** direct native HTTP requests MUST use separate pools
 - **AND** the worker MUST NOT forward the local pool key in upstream headers or bodies
 
+#### Scenario: Background requests carry the selected account identity
+
+- **WHEN** a quota planner probe or an automation compact ping is dispatched
+- **THEN** it MUST supply the selected local account ID for native direct connection reuse
+- **AND** the upstream account header MUST retain its normal ChatGPT account semantics
+
+#### Scenario: A planner probe requires an upstream proxy
+
+- **GIVEN** an account has a bound pool or dashboard policy requires a default pool
+- **WHEN** the quota planner attempts a warmup
+- **THEN** it MUST use the existing account route resolver and record credential-safe route details
+- **AND** if the required route is unavailable it MUST send neither a probe nor a follow-up usage refresh
+- **AND** it MUST settle any API key reservation with zero usage and record the route failure reason
+
 ### Requirement: Native HTTP client retention is bounded
 
 Each worker SHALL cache at most 256 HTTP clients across all account and transport keys. A cache hit MUST refresh recency.
