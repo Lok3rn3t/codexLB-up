@@ -7,6 +7,7 @@ The administrative API already supports explicit usage resets. The settings tabl
 - Submit the existing PATCH operation once per selected key. Process requests serially to bound concurrency and avoid competing SQLite writes.
 - Keep failed keys selected and show their names and errors. Refresh usage queries after the batch completes.
 - Use the existing confirmation dialog and identify every affected key before execution.
+- Freeze the original IDs when opening the dialog. Show eligible keys from the live inventory and recheck them on confirmation. If the last refresh changes the list, let the operator review it before proceeding. Losing access stops further dispatch without cancelling an already submitted reset.
 
 ## Attribution
 

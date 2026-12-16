@@ -10,6 +10,7 @@ import {
   updateApiKey,
 } from "@/features/api-keys/api";
 import type {
+  ApiKey,
   ApiKeyCreateRequest,
   ApiKeyUpdateRequest,
 } from "@/features/api-keys/schemas";
@@ -70,9 +71,14 @@ export function useApiKeys() {
   });
 
   const resetUsageMutation = useMutation({
-    mutationFn: async (keyIds: string[]) => {
+    mutationFn: async ({ keyIds, signal }: { keyIds: string[]; signal: AbortSignal }) => {
       const failures = new Map<string, string>();
       for (const keyId of keyIds) {
+        const inventory = queryClient.getQueryData<ApiKey[]>(["api-keys", "list"]);
+        if (signal.aborted || !inventory?.some((key) => key.id === keyId && key.limits.length > 0)) {
+          failures.set(keyId, t("common.states.unavailable"));
+          continue;
+        }
         try {
           await updateApiKey(keyId, { resetUsage: true });
         } catch (error) {
@@ -81,7 +87,7 @@ export function useApiKeys() {
       }
       return failures;
     },
-    onSuccess: (failures, keyIds) => {
+    onSuccess: (failures, { keyIds }) => {
       const count = keyIds.length - failures.size;
       if (count > 0) {
         toast.success(t("apiKeys.resetUsage.success", { count }));
