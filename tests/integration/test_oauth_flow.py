@@ -22,12 +22,12 @@ from app.core.auth import generate_unique_account_id
 from app.core.clients.oauth import DeviceCode, OAuthError, OAuthTokens
 from app.core.crypto import TokenEncryptor
 from app.core.upstream_proxy import UpstreamProxyRouteError
-from app.core.utils.time import utcnow
-from app.db.models import Account, AccountStatus, OAuthFlowState
+from app.core.utils.time import to_utc_naive, utcnow
+from app.db.models import Account, AccountStatus, OAuthDeviceFlowSlot, OAuthFlowState
 from app.db.session import SessionLocal
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.oauth import api as oauth_api_module
-from app.modules.oauth.repository import OAuthFlowRepository
+from app.modules.oauth.repository import DEVICE_FLOW_SLOT_KEY, OAuthFlowRecord, OAuthFlowRepository
 from app.modules.oauth.schemas import ManualCallbackRequest
 
 pytestmark = pytest.mark.integration
@@ -2117,6 +2117,48 @@ def test_is_expired_pending_normalizes_tz_aware_expiry():
 
 
 @pytest.mark.asyncio
+async def test_oauth_flow_timestamps_preserve_utc_across_sessions():
+    """Check the persisted instants, including a naive UTC deadline and an explicit non-UTC offset."""
+
+    encryptor = TokenEncryptor()
+    before = utcnow()
+    deadline = before + timedelta(minutes=15)
+    expired = (before - timedelta(minutes=1)).replace(tzinfo=timezone.utc).astimezone(timezone(timedelta(hours=5)))
+    async with SessionLocal() as session:
+        repo = OAuthFlowRepository(session, encryptor)
+        await repo.create(
+            OAuthFlowRecord(
+                flow_id="live", method="browser", status="pending", state_token="live-state", expires_at=deadline
+            )
+        )
+        await repo.create(OAuthFlowRecord(flow_id="expired", method="device", status="pending", expires_at=expired))
+        await repo.claim_device_slot("expired")
+
+    async with SessionLocal() as session:
+        repo = OAuthFlowRepository(session, encryptor)
+        row = await session.get(OAuthFlowState, "live")
+        assert row is not None and row.expires_at is not None
+        assert to_utc_naive(row.expires_at) == deadline
+        assert before <= to_utc_naive(row.created_at) <= utcnow()
+        slot = await session.get(OAuthDeviceFlowSlot, DEVICE_FLOW_SLOT_KEY)
+        assert slot is not None and before <= to_utc_naive(slot.updated_at) <= utcnow()
+        assert await repo.get_by_state_token("live-state") is not None
+        assert await repo.get_by_flow_id("expired") is None
+        await repo.purge_expired(terminal_keep=1)
+
+    async with SessionLocal() as session:
+        assert await session.get(OAuthFlowState, "expired") is None
+        repo = OAuthFlowRepository(session, encryptor)
+        assert await repo.get_by_flow_id("live") is not None
+        assert await repo.set_status("live", status="success", error_message=None)
+
+    async with SessionLocal() as session:
+        row = await session.get(OAuthFlowState, "live")
+        assert row is not None and row.finished_at is not None
+        assert before <= to_utc_naive(row.finished_at) <= utcnow()
+
+
+@pytest.mark.asyncio
 async def test_get_by_flow_id_survives_tz_aware_expiry_from_asyncpg():
     """Finding 1 (read path): ``get_by_flow_id`` / ``get_by_state_token`` must
     not raise when the ORM row carries an offset-aware ``expires_at`` (asyncpg's
@@ -2527,7 +2569,7 @@ async def test_expired_local_browser_flow_callback_is_rejected_on_origin_replica
     async with SessionLocal() as session:
         row = await session.get(OAuthFlowState, start.flow_id)
         assert row is not None
-        row.expires_at = utcnow() - timedelta(seconds=1)
+        row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         await session.commit()
 
     result = await replica.manual_callback(
