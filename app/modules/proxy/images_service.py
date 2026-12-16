@@ -845,6 +845,7 @@ async def collect_responses_stream_for_images(
     upstream: AsyncIterator[str],
     *,
     captured: dict[str, object] | None = None,
+    capture_error_usage: bool = False,
 ) -> tuple[dict[str, JsonValue] | None, OpenAIErrorEnvelope | None]:
     """Drain a Responses SSE stream and return the final ``response`` payload.
 
@@ -854,7 +855,8 @@ async def collect_responses_stream_for_images(
 
     When ``captured`` is provided, stores the upstream Responses ``id`` the
     first time it appears in any event, so the caller can correlate the
-    resulting request log with the public effective model.
+    resulting request log with the public effective model. Batch callers
+    also capture billed image tokens from failed or incomplete operations.
     """
     output_items: dict[int, dict[str, JsonValue]] = {}
     fallback_items: list[dict[str, JsonValue]] = []
@@ -873,15 +875,22 @@ async def collect_responses_stream_for_images(
         if not isinstance(event_type, str):
             continue
 
-        # Capture the upstream Responses id once so the route handler can
-        # rewrite the request log with the public effective model after the
-        # stream completes.
-        if captured is not None and "response_id" not in captured:
-            response_value = payload.get("response")
-            if is_json_mapping(response_value):
+        response_value = payload.get("response")
+        if captured is not None and is_json_mapping(response_value):
+            if "response_id" not in captured:
                 response_id = response_value.get("id")
                 if isinstance(response_id, str) and response_id:
                     captured["response_id"] = response_id
+            # Preserve billed image usage from the first terminal event.
+            # Standard stream settlement ignores tool_usage.image_gen.
+            capture_usage = event_type == _UPSTREAM_RESPONSE_COMPLETED_EVENT or (
+                capture_error_usage
+                and event_type in (_UPSTREAM_RESPONSE_FAILED_EVENT, _UPSTREAM_RESPONSE_INCOMPLETE_EVENT)
+            )
+            if final_response is None and capture_usage:
+                usage = _extract_image_usage(response_value)
+                if usage is not None:
+                    _stash_image_usage_tokens(captured, usage)
 
         if event_type == _UPSTREAM_OUTPUT_ITEM_DONE_EVENT:
             output_index = payload.get("output_index")
@@ -897,7 +906,6 @@ async def collect_responses_stream_for_images(
             continue
 
         if event_type == _UPSTREAM_RESPONSE_COMPLETED_EVENT and final_response is None:
-            response_value = payload.get("response")
             base: dict[str, JsonValue]
             if is_json_mapping(response_value):
                 base = dict(response_value)
@@ -909,15 +917,6 @@ async def collect_responses_stream_for_images(
                 merged_output.extend(fallback_items)
                 base["output"] = merged_output
             final_response = base
-            # Stash the image usage tokens so the route handler can
-            # post-hoc charge the API key. The standard stream
-            # settlement only reads ``response.usage`` which is
-            # typically empty for the image_generation tool path.
-            if captured is not None:
-                tool_usage_payload = base
-                usage = _extract_image_usage(tool_usage_payload)
-                if usage is not None:
-                    _stash_image_usage_tokens(captured, usage)
             # Don't break — keep draining so the upstream stream_responses
             # generator finalizes (which writes the request log) before we
             # return control to the caller. Once we have ``final_response``
@@ -943,7 +942,6 @@ async def collect_responses_stream_for_images(
             # 200 envelope into a spurious 502.
             if final_response is not None:
                 continue
-            response_value = payload.get("response")
             error_value: JsonValue | None = None
             if is_json_mapping(response_value):
                 error_value = response_value.get("error")

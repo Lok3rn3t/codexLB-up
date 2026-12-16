@@ -500,9 +500,11 @@ class _ApiKeyUsageMixin:
             request_id=request_id,
             require_usage_commit=require_usage_commit,
         )
-        # A released hold alone cannot confirm usage for a limited batch.
-        if require_usage_commit and not has_usage and reservation is not None and reservation.has_applicable_limits:
-            return False
+        # Account for every reported token above. A missing count cannot
+        # confirm the full charge for a limited batch, even if the known
+        # portion was committed. An explicitly reported zero is valid.
+        if require_usage_commit and reservation is not None and reservation.has_applicable_limits:
+            return settled and input_tokens is not None and output_tokens is not None
         return settled
 
     async def _settle_stream_api_key_usage(
@@ -527,6 +529,10 @@ class _ApiKeyUsageMixin:
         output_tokens = settlement.output_tokens
         cached_input_tokens = settlement.cached_input_tokens
         service_tier = settlement.service_tier
+        # A release-only operation can retry its release once inline.
+        # Failed charges leave fallback release to the task tracker.
+        if require_usage_commit and input_tokens is None and output_tokens is None:
+            wait_for_settlement = True
         # Images batches wait for the outcome of the normal finalize
         # transaction, including its finite database retries. The live stream
         # retry loop can outlive its short wait and charge after a 503.

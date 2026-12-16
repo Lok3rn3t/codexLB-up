@@ -3352,6 +3352,25 @@ def _image_usage_settlement_error(
     return _logged_error_json_response(request, 503, error, headers=headers)
 
 
+async def _image_batch_can_dispatch(
+    request: Request,
+    context: ProxyContext,
+    reservation: ApiKeyUsageReservationData | None,
+) -> bool:
+    connected = False
+    try:
+        connected = not await request.is_disconnected()
+        return connected
+    finally:
+        if not connected and reservation is not None:
+            await _release_reservation_best_effort(
+                reservation,
+                action="images batch disconnect before dispatch",
+                scheduler=_responses_cleanup_scheduler(context.service),
+                request_id=get_request_id() or reservation.reservation_id,
+            )
+
+
 def _sum_complete_image_counts(values: Sequence[int | None]) -> int | None:
     if any(value is None for value in values):
         return None
@@ -3542,9 +3561,11 @@ async def _proxy_images_generation_request(
             headers=rate_limit_headers,
         )
 
-    # We always need an upstream stream because tool_usage.image_gen only
-    # appears on response.completed. For non-streaming clients we drain the
-    # stream and translate to a JSON envelope.
+    if require_usage_commit and not await _image_batch_can_dispatch(request, context, reservation):
+        return Response(status_code=499)
+
+    # Drain the upstream stream to capture tool_usage.image_gen from the
+    # terminal response even when the caller expects a JSON envelope.
     # Pass ``api_key_reservation=None`` so the standard stream settlement
     # in ``_settle_stream_api_key_usage`` does NOT release/finalize the
     # reservation from ``response.usage`` (which is typically empty for
@@ -3657,6 +3678,7 @@ async def _proxy_images_generation_request(
             response_payload, error_envelope = await images_service_module.collect_responses_stream_for_images(
                 primed_upstream,
                 captured=captured,
+                capture_error_usage=require_usage_commit,
             )
         finally:
             cancelled = await _shared_await_cleanup_deferring_cancellation(
@@ -3888,6 +3910,8 @@ async def _proxy_images_edit_request(
     # See ``_proxy_images_generation_request`` for why we pass
     # ``api_key_reservation=None`` and finalize via
     # ``_finalize_image_reservation`` instead.
+    if require_usage_commit and not await _image_batch_can_dispatch(request, context, reservation):
+        return Response(status_code=499)
     upstream = context.service.stream_responses(
         responses_payload,
         request.headers,
@@ -3981,6 +4005,7 @@ async def _proxy_images_edit_request(
             response_payload, error_envelope = await images_service_module.collect_responses_stream_for_images(
                 primed_upstream,
                 captured=captured,
+                capture_error_usage=require_usage_commit,
             )
         finally:
             cancelled = await _shared_await_cleanup_deferring_cancellation(

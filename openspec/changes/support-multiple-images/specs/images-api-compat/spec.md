@@ -29,12 +29,30 @@ The public generations and edits endpoints SHALL accept non-streaming batches of
 - **THEN** the service SHALL wait for confirmation before starting another operation
 - **AND** the batch SHALL stop with an error if usage cannot be confirmed
 
+#### Scenario: The client disconnects during admission
+
+- **GIVEN** the client disconnects while the service reserves quota for the next image
+- **WHEN** per-image admission completes
+- **THEN** the service SHALL release the unused reservation and skip upstream dispatch
+
 #### Scenario: A limited key receives an image without usage
 
 - **WHEN** a provider returns a successful image without usage for a batch reservation with applicable limits
 - **THEN** the service MUST release the reservation and return HTTP 503 with `usage_settlement_failed` before the next image
 - **AND** an existing provider error MUST take precedence over a missing usage report
 - **AND** a single image or a key without an applicable limit retains the existing response behavior
+
+#### Scenario: A limited batch receives an incomplete token count
+
+- **WHEN** the provider returns a successful image with only one of the input and output token counts
+- **THEN** the service MUST account for the reported usage once and return HTTP 503 with `usage_settlement_failed` before starting another image
+- **AND** explicitly reported zero counts MUST count as present
+- **AND** requests for one image or without applicable limits SHALL retain their existing behavior
+
+#### Scenario: The provider reports usage on a failed or incomplete image
+
+- **WHEN** the provider reports image token counts on a failed or incomplete operation in a batch
+- **THEN** the service MUST preserve the reported usage once and return the provider error without starting another image
 
 #### Scenario: The caller cancels during cleanup or settlement
 
@@ -92,3 +110,32 @@ The Images adapter SHALL submit one internal `/v1/responses` request per image. 
 
 - **WHEN** an edit request includes `image` and optional `mask` multipart parts
 - **THEN** each binary part is encoded as a `data:` URL and inserted as `input_image` content in the internal Responses input
+
+### Requirement: Image routes participate in usage accounting and policy
+
+Images SHALL apply API-key model allowlists and limits to the public model and log it when the upstream response ID is known. Each reservation MUST settle once from `tool_usage.image_gen` or be released if usage is absent. The internal Responses stream MUST NOT settle it. Single-image and streaming calls SHALL retain completed results and track fallback release when finalization fails. Limited batches MUST confirm each charge before continuing.
+
+#### Scenario: API key allowed-model policy blocks gpt-image-2
+
+- **WHEN** an API key's `allowed_models` list does not include `gpt-image-2`
+- **THEN** requests to `/v1/images/generations` or `/v1/images/edits` with that model return 403 `model_not_allowed`
+
+#### Scenario: Request log surfaces the publicly requested image model
+
+- **WHEN** an Images request completes against the internal Responses host model
+- **THEN** its request log SHALL contain the public image model
+
+#### Scenario: Failed image-token settlement retains tracked release ownership
+
+- **GIVEN** a single-image or streaming request owns a reservation and captures image usage
+- **WHEN** tracked finalization fails or is cancelled before settling the reservation
+- **THEN** the completed JSON response or SSE completion SHALL remain available
+- **AND** a tracked release task SHALL retry transient release failures until success or graceful persistence drain timeout
+- **AND** successful release SHALL restore the reservation exactly once without charging from the host Responses usage
+
+#### Scenario: A batch operation receives no measured usage
+
+- **GIVEN** an image without applicable limits succeeds without `tool_usage.image_gen`
+- **WHEN** the reservation release succeeds on the initial attempt or its fallback
+- **THEN** the batch SHALL accept the release as confirmed settlement
+- **AND** an operation with applicable limits MUST still stop when usage is absent
