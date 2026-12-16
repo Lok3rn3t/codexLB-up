@@ -231,6 +231,11 @@ jobs:
           context: .
           file: Dockerfile
           pull: true
+          # Distribution fixes can arrive without a new base image digest.
+          no-cache-filters: |
+            rust-base
+            bun-base
+            python-base
           platforms: linux/amd64,linux/arm64
           outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
@@ -334,7 +339,7 @@ jobs:
         run: test -s trivy-results.sarif
 
       - name: Upload Trivy scan results to GitHub Security
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         if: ${{ success() && hashFiles('trivy-results.sarif') != '' }}
         with:
           sarif_file: trivy-results.sarif
