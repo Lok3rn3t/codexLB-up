@@ -1,5 +1,5 @@
 import { RotateCcw, ShieldCheck } from "lucide-react";
-import { lazy, Suspense, useCallback, useMemo } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { AlertMessage } from "@/components/alert-message";
@@ -20,7 +20,7 @@ import { ApisSkeleton } from "@/features/apis/components/apis-skeleton";
 import {
 	useApiKeys,
 	useApiKeyTrends,
-	useApiKeyUsage7Day,
+	useApiKeyUsage,
 } from "@/features/apis/hooks/use-apis";
 import { useAuthStore, usePermission } from "@/features/auth/hooks/use-auth";
 import { useDialogState } from "@/hooks/use-dialog-state";
@@ -64,6 +64,7 @@ export function ApisPage() {
 	const limitedKeys = apiKeys.filter((key) => key.limits.length > 0);
 	const canReset = canWrite && mayResetKeys;
 	const selectedKeyId = searchParams.get("selected");
+	const [observationDays, setObservationDays] = useState(7);
 
 	const handleSelectKey = useCallback(
 		(keyId: string) => {
@@ -89,8 +90,9 @@ export function ApisPage() {
 		[apiKeys, resolvedSelectedKeyId],
 	);
 
-	const trendsQuery = useApiKeyTrends(selectedApiKey?.id ?? null, { enabled: canReadKeys });
-	const usage7DayQuery = useApiKeyUsage7Day(selectedApiKey?.id ?? null, { enabled: canReadKeys });
+	const observation = { enabled: canReadKeys, days: observationDays };
+	const trendsQuery = useApiKeyTrends(selectedApiKey?.id ?? null, observation);
+	const usageQuery = useApiKeyUsage(selectedApiKey?.id ?? null, observation);
 
 	const mutationBusy =
 		createMutation.isPending ||
@@ -104,7 +106,7 @@ export function ApisPage() {
 		getErrorMessageOrNull(deleteMutation.error) ||
 		getErrorMessageOrNull(regenerateMutation.error);
 	const listError = getErrorMessageOrNull(apiKeysQuery.error);
-	const usage7DayError = getErrorMessageOrNull(usage7DayQuery.error);
+	const usageError = getErrorMessageOrNull(usageQuery.error);
 	const pageError = mutationError || (apiKeysQuery.data ? listError : null);
 
 	const handleCreate = async (payload: ApiKeyCreateRequest) => {
@@ -197,10 +199,12 @@ export function ApisPage() {
 
 						<ApiDetail
 							apiKey={selectedApiKey}
+							observationDays={observationDays}
+							onObservationDaysChange={setObservationDays}
 							trends={trendsQuery.data}
-							usage7Day={usage7DayQuery.data}
-							usage7DayLoading={usage7DayQuery.isPending}
-							usage7DayError={usage7DayError}
+							usage={usageQuery.data}
+							usageLoading={usageQuery.isPending}
+							usageError={usageError}
 							busy={mutationBusy}
 							readOnly={!canWrite}
 							onEdit={(apiKey) => editDialog.show(apiKey)}

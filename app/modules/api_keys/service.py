@@ -1339,19 +1339,20 @@ class ApiKeysService:
         )
         await self._last_used_coalescer.record(key_id, utcnow())
 
-    async def get_key_trends(self, key_id: str) -> ApiKeyTrendsData | None:
+    async def get_key_trends(self, key_id: str, *, days: int = _SPARKLINE_DAYS) -> ApiKeyTrendsData | None:
         row = await self._repository.get_by_id(key_id)
         if row is None:
             return None
         now = utcnow()
-        since = now - timedelta(days=_SPARKLINE_DAYS)
+        since = now - timedelta(days=days)
+        bucket_seconds = _DETAIL_BUCKET_SECONDS if days <= _SPARKLINE_DAYS else 86400
         buckets = await self._repository.trends_by_key(
             key_id,
             since,
             now,
-            _DETAIL_BUCKET_SECONDS,
+            bucket_seconds,
         )
-        return _build_api_key_trends(key_id, buckets, since, now, _DETAIL_BUCKET_SECONDS)
+        return _build_api_key_trends(key_id, buckets, since, now, bucket_seconds)
 
     async def get_key_usage_summary_for_self(self, key_id: str) -> ApiKeySelfUsageData | None:
         """Return usage summary + current limits for a single key (self-service lookup)."""
@@ -1398,14 +1399,14 @@ class ApiKeysService:
             limits=limits,
         )
 
-    async def get_key_usage_7d(self, key_id: str) -> ApiKeyUsage7DayData | None:
+    async def get_key_usage(self, key_id: str, *, days: int = 7) -> ApiKeyUsageData | None:
         row = await self._repository.get_by_id(key_id)
         if row is None:
             return None
         now = utcnow()
-        since = now - timedelta(days=7)
+        since = now - timedelta(days=days)
         data = await self._repository.usage_7d(key_id, since, now)
-        return ApiKeyUsage7DayData(
+        return ApiKeyUsageData(
             key_id=key_id,
             total_tokens=data.total_tokens,
             total_cost_usd=data.total_cost_usd,
@@ -1445,7 +1446,7 @@ class ApiKeyAccountCostData:
 
 
 @dataclass(frozen=True, slots=True)
-class ApiKeyUsage7DayData:
+class ApiKeyUsageData:
     key_id: str
     total_tokens: int = 0
     total_cost_usd: float = 0.0

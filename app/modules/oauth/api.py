@@ -23,6 +23,7 @@ from app.modules.oauth.schemas import (
     OauthStartResponse,
     OauthStatusResponse,
 )
+from app.modules.oauth.service import ReauthTargetNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,7 @@ async def start_oauth(
         return await context.service.start_oauth(request)
     except OAuthError as exc:
         return JSONResponse(
-            status_code=502,
+            status_code=404 if isinstance(exc, ReauthTargetNotFoundError) else 502,
             content=dashboard_error(exc.code, exc.message),
         )
     except NotImplementedError:

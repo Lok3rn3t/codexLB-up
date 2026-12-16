@@ -86,6 +86,13 @@ Pause stops new turns on existing connections as well as new connections. An acc
 
 An expired refresh token can leave usable access. The proxy skips proactive refresh in this case. If the provider rejects the access token as expired, revoked or invalidated, sign in again or import fresh credentials. A future expiry in the stored token cannot override a rejection.
 
+When you sign in again for an existing account, the proxy uses that
+account's active proxy binding for OAuth code exchange, device codes and
+device polling. If the bound pool is unavailable, restore it before retrying.
+If any binding is active, new accounts and unbound accounts require a
+working default pool. With no active bindings, the dashboard's
+outbound routing policy applies. See the [OAuth routing rules](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/outbound-http-clients).
+
 ### Prefer earlier reset
 
 When enabled and several accounts are otherwise eligible, selection is restricted to the accounts whose selected quota window (5h or weekly) resets soonest. Weekly resets are compared in whole-day buckets; when the selected window has no known reset time, the other window is used as a fallback. The preference applies to the `Capacity weighted`, `Usage weighted`, and `Fill first` strategies; the fixed-order and draw-based strategies (`Round robin`, `Relative availability`, `Sequential drain`, `Reset drain`, `Single account`) ignore it.
@@ -111,13 +118,23 @@ Limit warm-up sends **one small real request** (using the configured warm-up mod
 
 When the provider reports a moving reset for an idle account, the scheduler spreads attempts across a stable cycle. Accounts with only a weekly or monthly window do not occupy five-hour slots. A recorded attempt retains the provider’s actual reset time.
 
+### API warm-up
+
+For `POST /v1/warmup` and `POST /v1/warmup/{mode}`, a compact request that
+returns HTTP 404 triggers one ordinary Responses request on the same account
+and proxy route. The proxy rechecks the account reserve before the second
+request. If the reserve blocks the retry, the provider receives no second
+request. The fallback succeeds only when the provider sends
+`response.completed`. Check the per-account results in the response body
+even if the warm-up endpoint returns HTTP 200.
+
 ---
 
 [Account routing](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/account-routing) · [Account controls](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/frontend-architecture) · [Refresh schedule](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/usage-refresh-policy) · [Warm-up rules](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-warmup)
 
 ## HTTP to WebSocket promotion
 
-Owning spec: [Responses API compatibility](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/responses-api-compat).
+See the [Responses API specification](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat).
 
 With automatic upstream transport and the default `smart` HTTP policy, Responses
 and subscription-backed Chat Completions can reuse upstream WebSocket connections
@@ -126,13 +143,20 @@ results, or an assistant response followed by new user input. A first request
 containing only a user message remains HTTP. Native Codex HTTP callers follow
 this policy too; their User-Agent alone does not indicate a WebSocket failure.
 
-Real recent upstream WS failures temporarily keep requests on HTTP (the existing
-60-second cooldown). Explicit HTTP policy, image-capable requests and oversized
-payloads also bypass the bridge. Bypassing the bridge does not force upstream
-HTTP: an `input_image` request keeps upstream HTTP only when its payload exceeds
-the WebSocket frame budget or still carries an external image URL, and otherwise
-follows the ordinary transport precedence. Source-routed Chat requests keep
-their source.
+Recent upstream WebSocket failures keep requests on HTTP for 60 seconds.
+Explicit HTTP routing, image generation and oversized
+payloads bypass the bridge. Source-routed Chat requests keep their source.
+
+A Responses request with `input_image` parts can use the bridge when every
+image is an inline PNG or JPEG data URL of **at most 5,000,000 decoded bytes**
+and the whole request fits the WebSocket frame budget. This includes images
+in earlier turns and tool results. The proxy checks base64 and basic image
+markers. The provider validates the image contents.
+
+If any image fails these checks, the entire request bypasses the bridge.
+The upstream transport still follows its usual policy. An image URL that
+remains external or a payload over the frame budget requires upstream HTTP.
+Unsupported uploaded-image references are rejected before routing.
 
 Clients resending full history need not retain response headers to reuse a
 connection. Inferred locality uses complete initial user input and instructions,

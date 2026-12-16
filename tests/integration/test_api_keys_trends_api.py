@@ -43,10 +43,50 @@ def _hour_bucket(value: datetime) -> datetime:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("endpoint", ["trends", "usage-7d"])
+@pytest.mark.parametrize("endpoint", ["trends", "usage-7d", "usage"])
 async def test_api_key_detail_endpoints_return_404_for_missing_key(async_client, endpoint: str):
     response = await async_client.get(f"/api/api-keys/missing-key/{endpoint}")
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_api_key_detail_window_selects_older_usage(async_client, monkeypatch: pytest.MonkeyPatch):
+    key_id = await _create_api_key(async_client, name="observation-window")
+    now = datetime(2026, 12, 16, 12, 0)
+    monkeypatch.setattr("app.modules.api_keys.service.utcnow", lambda: now)
+    await _insert_request_logs(
+        RequestLog(
+            api_key_id=key_id,
+            request_id="recent-usage",
+            requested_at=now - timedelta(days=2),
+            model="gpt-5.1",
+            status="success",
+            input_tokens=2,
+            output_tokens=3,
+            cost_usd=0.01,
+        ),
+        RequestLog(
+            api_key_id=key_id,
+            request_id="older-usage",
+            requested_at=now - timedelta(days=20),
+            model="gpt-5.1",
+            status="success",
+            input_tokens=13,
+            output_tokens=17,
+            cost_usd=0.02,
+        ),
+    )
+    base = f"/api/api-keys/{key_id}"
+    legacy = await async_client.get(f"{base}/usage-7d")
+    seven = await async_client.get(f"{base}/usage?days=7")
+    longer = await async_client.get(f"{base}/usage?days=30")
+    trends = await async_client.get(f"{base}/trends?days=30")
+    assert legacy.status_code == seven.status_code == longer.status_code == trends.status_code == 200
+    assert legacy.json() == seven.json()
+    assert seven.json()["totalRequests"] == 1
+    assert longer.json()["totalRequests"] == 2
+    assert longer.json()["totalTokens"] == 35
+    assert sum(point["v"] for point in trends.json()["tokens"]) == 35
 
 
 @pytest.mark.asyncio

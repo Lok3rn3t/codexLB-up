@@ -138,6 +138,49 @@ async def test_oauth_route_fails_closed_when_bindings_exist_but_no_default_pool(
 
 
 @pytest.mark.asyncio
+async def test_targeted_oauth_preserves_binding_precedence_and_failure_policy(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(oauth_service_module, "get_background_session", session_factory)
+    encryptor = _encryptor()
+    async with session_factory() as session:
+        account = _account(encryptor, "bound")
+        account.delete_requested_at = datetime(2026, 1, 1)
+        account.status = AccountStatus.DEACTIVATED
+        await _pool_with_endpoints(session, encryptor, "bound_pool")
+        session.add_all(
+            [
+                account,
+                _account(encryptor, "unbound"),
+                AccountProxyBinding(account=account, pool_id="bound_pool"),
+            ]
+        )
+        await session.commit()
+
+    # Reauthentication may supersede deletion while the row still exists.
+    route = await oauth_service_module._oauth_route("bound")
+    assert route is not None and route.mode == "account_bound" and route.pool_id == "bound_pool"
+    with pytest.raises(OAuthError, match="default_pool_unconfigured"):
+        await oauth_service_module._oauth_route("unbound")
+
+    async with session_factory() as session:
+        await _pool_with_endpoints(session, encryptor, "default_pool")
+        pool = await session.get(ProxyPool, "bound_pool")
+        assert pool is not None
+        pool.is_active = False
+        session.add(
+            DashboardSettings(id=1, upstream_proxy_routing_enabled=False, upstream_proxy_default_pool_id="default_pool")
+        )
+        await session.commit()
+
+    with pytest.raises(OAuthError, match="pool_unavailable"):
+        await oauth_service_module._oauth_route("bound")
+    route = await oauth_service_module._oauth_route("unbound")
+    assert route is not None and route.mode == "default_pool" and route.pool_id == "default_pool"
+
+
+@pytest.mark.asyncio
 async def test_oauth_route_uses_default_pool_when_bindings_exist(
     session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,

@@ -11,7 +11,7 @@ import { ApisPage } from "./apis-page";
 const hookMocks = vi.hoisted(() => ({
 	useApiKeys: vi.fn(),
 	useApiKeyTrends: vi.fn(),
-	useApiKeyUsage7Day: vi.fn(),
+	useApiKeyUsage: vi.fn(),
 }));
 
 vi.mock("@/features/apis/hooks/use-apis", () => hookMocks);
@@ -75,7 +75,7 @@ function renderApisPage({
 		regenerateMutation,
 	});
 	hookMocks.useApiKeyTrends.mockReturnValue(trendsQuery);
-	hookMocks.useApiKeyUsage7Day.mockReturnValue(usage7DayQuery);
+	hookMocks.useApiKeyUsage.mockReturnValue(usage7DayQuery);
 
 	return renderWithProviders(<ApisPage />);
 }
@@ -92,6 +92,17 @@ afterEach(() => {
 });
 
 describe("ApisPage", () => {
+	it("updates both detail queries when the observation window changes", async () => {
+		const user = userEvent.setup();
+		renderApisPage();
+		const select = screen.getByRole("combobox", { name: "Usage period" });
+		expect(select).toHaveValue("7");
+
+		await user.selectOptions(select, "30");
+		expect(hookMocks.useApiKeyTrends).toHaveBeenLastCalledWith("key_1", { enabled: true, days: 30 });
+		expect(hookMocks.useApiKeyUsage).toHaveBeenLastCalledWith("key_1", { enabled: true, days: 30 });
+	});
+
 	it("keeps the create dialog open when creation fails", async () => {
 		const user = userEvent.setup();
 		const createMutation = createMutationMock();
@@ -163,8 +174,8 @@ describe("ApisPage", () => {
 		);
 		expect(hookMocks.useApiKeys).toHaveBeenCalledWith({ enabled: false });
 		// Even with a (stale) cached key list, per-key queries stay idle.
-		expect(hookMocks.useApiKeyTrends).toHaveBeenCalledWith("key_1", { enabled: false });
-		expect(hookMocks.useApiKeyUsage7Day).toHaveBeenCalledWith("key_1", { enabled: false });
+		expect(hookMocks.useApiKeyTrends).toHaveBeenCalledWith("key_1", { enabled: false, days: 7 });
+		expect(hookMocks.useApiKeyUsage).toHaveBeenCalledWith("key_1", { enabled: false, days: 7 });
 		// No key list, no create/edit/delete controls, no error card.
 		expect(screen.queryByText("Overview")).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Create API Key" })).not.toBeInTheDocument();
@@ -193,7 +204,7 @@ describe("ApisPage", () => {
 		renderApisPage();
 
 		expect(hookMocks.useApiKeys).toHaveBeenCalledWith({ enabled: true });
-		expect(hookMocks.useApiKeyTrends).toHaveBeenCalledWith("key_1", { enabled: true });
+		expect(hookMocks.useApiKeyTrends).toHaveBeenCalledWith("key_1", { enabled: true, days: 7 });
 		expect(screen.getByRole("button", { name: "Create API Key" })).toBeInTheDocument();
 	});
 

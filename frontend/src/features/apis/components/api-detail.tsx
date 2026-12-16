@@ -37,13 +37,15 @@ const ApiTrendChart = lazy(() =>
 
 export type ApiDetailProps = {
 	apiKey: ApiKey | null;
+	observationDays?: number;
+	onObservationDaysChange?: (days: number) => void;
 	trends?: {
 		cost: { t: string; v: number }[];
 		tokens: { t: string; v: number }[];
 	} | null;
-	usage7Day?: ApiKeyUsage7DayResponse | null;
-	usage7DayLoading?: boolean;
-	usage7DayError?: string | null;
+	usage?: ApiKeyUsage7DayResponse | null;
+	usageLoading?: boolean;
+	usageError?: string | null;
 	busy: boolean;
 	/** Read-only sessions see the key without edit, regenerate, enable/disable or delete. */
 	readOnly?: boolean;
@@ -66,10 +68,12 @@ function accumulateData(
 
 export function ApiDetail({
 	apiKey,
+	observationDays = 7,
+	onObservationDaysChange,
 	trends,
-	usage7Day,
-	usage7DayLoading = false,
-	usage7DayError = null,
+	usage,
+	usageLoading = false,
+	usageError = null,
 	busy,
 	readOnly = false,
 	onEdit,
@@ -91,24 +95,24 @@ export function ApiDetail({
 	}, [trends, showAccumulated]);
 
 	const usageSummary = useMemo(() => {
-		if (!usage7Day) return null;
+		if (!usage) return null;
 		return {
-			requestCount: usage7Day.totalRequests,
-			totalTokens: usage7Day.totalTokens,
-            tokenUsage: usage7Day.tokenUsage,
-			cachedInputTokens: usage7Day.cachedInputTokens,
-			totalCostUsd: usage7Day.totalCostUsd,
+			requestCount: usage.totalRequests,
+			totalTokens: usage.totalTokens,
+            tokenUsage: usage.tokenUsage,
+			cachedInputTokens: usage.cachedInputTokens,
+			totalCostUsd: usage.totalCostUsd,
 		};
-	}, [usage7Day]);
+	}, [usage]);
 
 	const usageMessage = useMemo(() => {
-		if (usage7Day) return null;
-		if (usage7DayLoading) return t("apis.detail.loadingUsage");
-		if (usage7DayError) return t("apis.detail.usageUnavailable");
+		if (usage) return null;
+		if (usageLoading) return t("apis.detail.loadingUsage", { count: observationDays });
+		if (usageError) return t("apis.detail.usageUnavailable");
 		return null;
-	}, [t, usage7Day, usage7DayError, usage7DayLoading]);
+	}, [t, usage, usageError, usageLoading, observationDays]);
 
-	const hasDonutData = usage7Day && usage7Day.accountCosts.length > 0;
+	const hasDonutData = usage && usage.accountCosts.length > 0;
 	const hasTrends = trends && (trends.cost.length > 0 || trends.tokens.length > 0);
 
 	if (!apiKey) {
@@ -161,6 +165,21 @@ export function ApiDetail({
 				)}
 			</div>
 
+			{onObservationDaysChange ? (
+				<label className="flex items-center gap-2 text-sm">
+					{t("apis.observation.label")}
+					<select
+						className="rounded-md border bg-background px-2 py-1"
+						value={observationDays}
+						onChange={(event) => onObservationDaysChange(Number(event.target.value))}
+					>
+						{[7, 30, 60, 90].map((days) => (
+							<option key={days} value={days}>{t("apis.observation.days", { count: days })}</option>
+						))}
+					</select>
+				</label>
+			) : null}
+
 			{hasDonutData || hasTrends ? (
 				<div
 					className="rounded-xl border bg-card p-4 lg:flex lg:items-start"
@@ -170,8 +189,9 @@ export function ApiDetail({
 						<div className={hasTrends ? "lg:w-[25%] lg:shrink-0 lg:pr-4" : "lg:w-full"}>
 							<Suspense fallback={<div className="h-[240px]" />}>
 								<AccountCostDonut
-									accountCosts={usage7Day.accountCosts}
-									totalCostUsd={usage7Day.totalCostUsd}
+									accountCosts={usage.accountCosts}
+									totalCostUsd={usage.totalCostUsd}
+									observationDays={observationDays}
 								/>
 							</Suspense>
 						</div>
@@ -188,7 +208,7 @@ export function ApiDetail({
 							<div className="mb-3 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 								<div>
 										<h3 className="text-sm font-semibold">{t("apis.detail.usageTrend")}</h3>
-										<p className="text-xs text-muted-foreground">{t("apis.detail.usageTrendDescription")}</p>
+										<p className="text-xs text-muted-foreground">{t("apis.detail.usageTrendDescription", { count: observationDays })}</p>
 								</div>
 								<div className="flex flex-wrap items-center justify-start gap-3 md:justify-end">
 									<div className="flex items-center gap-3 text-[10px] text-muted-foreground" data-testid="api-trend-legend">
@@ -222,8 +242,8 @@ export function ApiDetail({
 				</div>
 			) : null}
 
-			{usage7DayError ? (
-				<AlertMessage variant="error">{usage7DayError}</AlertMessage>
+			{usageError ? (
+				<AlertMessage variant="error">{usageError}</AlertMessage>
 			) : null}
 
 			<ApiKeyInfo

@@ -183,20 +183,11 @@ def validate_image_request_parameters(
             param="model",
         )
 
-    # ``n`` is unconditionally capped at 1: the upstream
-    # ``image_generation`` tool accepts only a single image per call and
-    # codex-lb does not yet implement client-side fan-out (multiple
-    # internal Responses calls whose ``image_generation_call`` results
-    # are concatenated into one public envelope). The cap will be
-    # relaxed in the same change that introduces fan-out, alongside a
-    # new configuration knob; we deliberately do not expose a
-    # ``images_max_n`` setting today since honoring it without fan-out
-    # would silently return fewer images than requested.
+    # The Images routes split non-streaming batches before translating each
+    # operation into a single upstream image_generation tool call.
     if n < 1 or n > 1:
         raise _images_invalid(
-            "n must be 1; multiple images per request are not supported by the "
-            "upstream image_generation tool yet. Issue the request multiple "
-            "times to get more images.",
+            "n must be 1 for an individual image operation.",
             param="n",
         )
 
