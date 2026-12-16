@@ -493,13 +493,17 @@ class _ApiKeyUsageMixin:
             cached_input_tokens=int(cached_input_tokens or 0) if has_usage else None,
             service_tier=None,
         )
-        return await self._settle_stream_api_key_usage(
+        settled = await self._settle_stream_api_key_usage(
             api_key,
             reservation,
             settlement,
             request_id=request_id,
             require_usage_commit=require_usage_commit,
         )
+        # A released hold alone cannot confirm usage for a limited batch.
+        if require_usage_commit and not has_usage and reservation is not None and reservation.has_applicable_limits:
+            return False
+        return settled
 
     async def _settle_stream_api_key_usage(
         self,
@@ -514,7 +518,6 @@ class _ApiKeyUsageMixin:
         """Settle stream reservation. Returns True if settled."""
         if api_key is None or api_key_reservation is None:
             return True
-        wait_for_settlement = wait_for_settlement or require_usage_commit
 
         reservation_id = api_key_reservation.reservation_id
         model_name = api_key_reservation.model or settlement.model or ""
@@ -608,8 +611,7 @@ class _ApiKeyUsageMixin:
                 return True
             except asyncio.CancelledError:
                 if wait_for_settlement:
-                    released = await _release_ordering_sensitive_fallback()
-                    return released and not require_usage_commit
+                    return await _release_ordering_sensitive_fallback()
                 raise
             except Exception:
                 logger.warning(
@@ -619,8 +621,7 @@ class _ApiKeyUsageMixin:
                     exc_info=True,
                 )
                 if wait_for_settlement:
-                    released = await _release_ordering_sensitive_fallback()
-                    return released and not require_usage_commit
+                    return await _release_ordering_sensitive_fallback()
                 return False
 
         # Detach unconditionally instead of shield-awaiting: for ordinary
@@ -643,6 +644,17 @@ class _ApiKeyUsageMixin:
             request_id=request_id,
             retry_settlement=_retry_charge_credit_usage if retry_credit_usage else None,
         )
+        if require_usage_commit:
+            # A live batch waits for the finite transaction, including its
+            # database retries. Disconnecting cancels only the waiter. The
+            # tracker remains responsible for the writer and any release.
+            try:
+                return await wait_on_shared_future(task, scheduler=scheduler)
+            except asyncio.CancelledError:
+                caller = asyncio.current_task()
+                if not task.cancelled() or (caller is not None and caller.cancelling()):
+                    raise
+                return False
         if wait_for_settlement:
             # Health writes still require confirmation. If charging takes
             # longer than this wait, its tracked retry keeps ownership.

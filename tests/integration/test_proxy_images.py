@@ -512,7 +512,9 @@ async def test_multi_image_requests_settle_each_dispatched_image(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["success", "slow_credits", "commit_failure", "disconnect", "cancel"])
+@pytest.mark.parametrize(
+    "outcome", ["success", "slow_credits", "commit_failure", "disconnect", "cancel", "cancel_cleanup", "cancel_writer"]
+)
 async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
     async_client, app_instance, monkeypatch, caplog, outcome
 ):
@@ -534,7 +536,15 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
     calls = 0
     settlement_started = asyncio.Event()
     allow_settlement = asyncio.Event()
+    closing = asyncio.Event()
+    allow_close = asyncio.Event()
+    close = proxy_api_module._aclose_stream
     finalize = ApiKeysService.finalize_usage_reservation
+
+    async def close_stream(iterator):
+        await close(iterator)
+        closing.set()
+        await allow_close.wait()
 
     async def finalize_usage(self, *args, **kwargs):
         if not settlement_started.is_set():
@@ -542,6 +552,8 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
             await allow_settlement.wait()
             if outcome == "commit_failure":
                 raise RuntimeError("fixture cannot commit usage")
+            if outcome == "cancel_writer":
+                raise asyncio.CancelledError
         return await finalize(self, *args, **kwargs)
 
     async def upstream(*_args, **_kwargs):
@@ -575,6 +587,8 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
     monkeypatch.setattr(proxy_module, "core_stream_responses", upstream)
     monkeypatch.setattr(proxy_module.ProxyService, "_ensure_fresh_with_budget", fresh)
     monkeypatch.setattr(Request, "is_disconnected", disconnected)
+    if outcome == "cancel_cleanup":
+        monkeypatch.setattr(proxy_api_module, "_aclose_stream", close_stream)
     task = asyncio.create_task(
         async_client.post(
             "/v1/images/generations",
@@ -583,24 +597,34 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
         )
     )
     try:
-        await asyncio.wait_for(settlement_started.wait(), timeout=5)
+        await asyncio.wait_for((closing if outcome == "cancel_cleanup" else settlement_started).wait(), timeout=5)
         done, _ = await asyncio.wait({task}, timeout=1.2 if outcome == "slow_credits" else 0.2)
         assert not done
         assert calls == 1
-        if outcome == "cancel":
+        if outcome in {"cancel", "cancel_cleanup"}:
             task.cancel()
+            if outcome == "cancel":
+                done, _ = await asyncio.wait({task}, timeout=2)
+                assert done and task.cancelled()
     finally:
+        allow_close.set()
         allow_settlement.set()
         # Always drain the request task so an assertion cannot leave an owned operation running.
         await asyncio.gather(task, return_exceptions=True)
 
-    if outcome == "cancel":
+    if outcome in {"cancel", "cancel_cleanup"}:
         assert task.cancelled()
     else:
         result = task.result()
-        expected_status = {"success": 200, "slow_credits": 200, "commit_failure": 503, "disconnect": 499}
+        expected_status = {
+            "success": 200,
+            "slow_credits": 200,
+            "commit_failure": 503,
+            "disconnect": 499,
+            "cancel_writer": 503,
+        }
         assert result.status_code == expected_status[outcome], result.text
-        if outcome == "commit_failure":
+        if outcome in {"commit_failure", "cancel_writer"}:
             assert result.json()["error"]["code"] == "usage_settlement_failed"
             assert (
                 "images_route_complete route=generations model=gpt-image-2 stream=false "
@@ -615,13 +639,69 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
             await session.scalars(select(ApiKeyUsageReservation).where(ApiKeyUsageReservation.api_key_id == key["id"]))
         ).all()
     token_limit = next(limit for limit in limits if limit.limit_type == "total_tokens")
-    expected_usage = {"success": 40, "slow_credits": 40, "commit_failure": 0, "disconnect": 20, "cancel": 20}
+    expected_usage = {
+        "success": 40,
+        "slow_credits": 40,
+        "commit_failure": 0,
+        "disconnect": 20,
+        "cancel": 20,
+        "cancel_cleanup": 20,
+        "cancel_writer": 0,
+    }
     assert token_limit.current_value == expected_usage[outcome]
     if outcome == "slow_credits":
         credit_limit = next(limit for limit in limits if limit.limit_type == "credits")
         assert credit_limit.current_value == 2 * (7 * 1000 + 13 * 5000)
     assert len(reservations) == calls
-    assert all(row.status in {"released", "finalized"} for row in reservations)
+    expected_state = "released" if outcome in {"commit_failure", "cancel_writer"} else "finalized"
+    assert all(row.status == expected_state for row in reservations)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("count", "limited", "provider_error", "status"),
+    [(1, True, False, 200), (2, False, False, 200), (2, True, False, 503), (2, True, True, 502)],
+)
+async def test_missing_image_usage_blocks_only_successful_limited_batches(
+    async_client, monkeypatch, count, limited, provider_error, status
+):
+    await _enable_api_key_auth(async_client)
+    limits = [{"limitType": "total_tokens", "limitWindow": "weekly", "maxValue": 1_000_000}] if limited else []
+    response = await async_client.post("/api/api-keys/", json={"name": "missing-usage", "limits": limits})
+    assert response.status_code == 200
+    key = response.json()
+    calls = 0
+
+    async def upstream(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        item = {"type": "image_generation_call", "status": "completed", "result": "image"}
+        if provider_error:
+            item.update(status="failed", error={"code": "image_generation_failed", "message": "Provider failed"})
+        yield _sse({"type": "response.completed", "response": {"status": "completed", "output": [item]}})
+
+    monkeypatch.setattr(proxy_module.ProxyService, "stream_responses", upstream)
+    result = await async_client.post(
+        "/v1/images/generations",
+        headers={"Authorization": f"Bearer {key['key']}"},
+        json={"model": "gpt-image-2", "prompt": "make versions", "n": count},
+    )
+    assert result.status_code == status, result.text
+    assert calls == (count if status == 200 else 1)
+    if provider_error:
+        assert result.json()["error"]["message"] == "Provider failed"
+    elif status == 503:
+        assert result.json()["error"]["code"] == "usage_settlement_failed"
+    async with SessionLocal() as session:
+        if limited:
+            stored_limits = await ApiKeysRepository(session).get_limits_by_key(key["id"])
+            assert stored_limits[0].current_value == 0
+        reservations = (
+            await session.scalars(select(ApiKeyUsageReservation).where(ApiKeyUsageReservation.api_key_id == key["id"]))
+        ).all()
+        if limited:
+            assert len(reservations) == calls
+        assert all(row.status == "released" for row in reservations)
 
 
 @pytest.mark.asyncio

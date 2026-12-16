@@ -29,6 +29,19 @@ The public generations and edits endpoints SHALL accept non-streaming batches of
 - **THEN** the service SHALL wait for confirmation before starting another operation
 - **AND** the batch SHALL stop with an error if usage cannot be confirmed
 
+#### Scenario: A limited key receives an image without usage
+
+- **WHEN** a provider returns a successful image without usage for a batch reservation with applicable limits
+- **THEN** the service MUST release the reservation and return HTTP 503 with `usage_settlement_failed` before the next image
+- **AND** an existing provider error MUST take precedence over a missing usage report
+- **AND** a single image or a key without an applicable limit retains the existing response behavior
+
+#### Scenario: The caller cancels during cleanup or settlement
+
+- **WHEN** the caller cancels while the upstream stream closes or the recorded charge is pending
+- **THEN** the service MUST propagate cancellation without starting another image
+- **AND** a tracked writer MUST finish the original settlement without a duplicate charge
+
 ## MODIFIED Requirements
 
 ### Requirement: OpenAI-compatible image generation endpoint
