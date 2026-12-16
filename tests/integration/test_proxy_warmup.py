@@ -138,6 +138,7 @@ def _install_successful_warmup_stub(monkeypatch: pytest.MonkeyPatch, captured_mo
         (502, 404, ("response.completed",), None, True),
         (404, None, ("response.created",), None, False),
         (404, None, ("response.failed",), None, False),
+        (404, None, ("response.incomplete",), None, False),
         (503, None, (), None, False),
     ],
 )

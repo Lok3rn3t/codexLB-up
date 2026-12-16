@@ -157,9 +157,7 @@ class CacheProbeSender:
                 allow_direct_egress=route is None,
                 codex_lb_account_id=account.id,
             )
-            # ``stream_responses`` is an async generator function; its
-            # annotation widens to ``AsyncIterator``, which does not
-            # advertise ``aclose``.
+            # Close the upstream stream even when the probe exits early.
             async with contextlib.aclosing(stream):
                 async for event_block in stream:
                     event = parse_sse_event(event_block)
