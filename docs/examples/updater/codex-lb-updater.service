@@ -1,0 +1,19 @@
+[Unit]
+Description=Manage updates for one codex-lb deployment
+After=network-online.target nginx.service codex-lb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+UMask=0077
+WorkingDirectory=/opt/codex-updater
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/opt/codex-updater/bin/python -I -B -m app.updater serve --config /etc/codex-lb-updater/operator.json
+Restart=on-failure
+RestartSec=15s
+KillMode=mixed
+TimeoutStopSec=1h
+
+[Install]
+WantedBy=multi-user.target

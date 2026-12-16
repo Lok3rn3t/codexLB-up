@@ -69,6 +69,10 @@ nav:
   - Routing: routing.md
   - Database: database.md
   - Deployment:
+      - Dashboard Updates: updates.md
+      - Updater Setup: update-setup.md
+      - Deployment Drivers: update-deployments.md
+      - Update Backups: update-backups.md
       - Docker: deployment/docker.md
       - Kubernetes: deployment/kubernetes.md
       - Remote Access: deployment/remote.md

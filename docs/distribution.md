@@ -68,6 +68,12 @@ The icon opens the release page. Installation stays under your control.
 The server caches a successful check for six hours and retries failures after
 15 minutes when queried. A failed lookup leaves the current version visible.
 
+The published 1.27.6 application still requires manual installation. To use
+[dashboard updates](https://lok3rn3t.github.io/codexLB-up/updates/), install
+a compatible release and the independent Linux updater first. Automatic
+installation is off by default. See the
+[deployment updates specification](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/deployment-updates/spec.md).
+
 ## Upgrading to 1.27.6
 
 **Schedule one maintenance window for all writers sharing the database.**
