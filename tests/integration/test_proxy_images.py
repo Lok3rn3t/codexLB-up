@@ -25,6 +25,7 @@ from starlette.responses import JSONResponse
 
 import app.modules.proxy.api as proxy_api_module
 import app.modules.proxy.service as proxy_module
+from app.core.clock import REAL_SCHEDULER
 from app.core.config.settings import Settings
 from app.core.exceptions import ProxyModelNotAllowed, ProxyRateLimitError
 from app.core.multipart import MultipartPolicy
@@ -32,6 +33,11 @@ from app.db.models import ApiKeyUsageReservation, DashboardSettings
 from app.db.session import SessionLocal
 from app.dependencies import get_proxy_service_for_app
 from app.modules.api_keys.repository import ApiKeysRepository
+from app.modules.api_keys.service import (
+    API_KEY_USAGE_RESERVATION_DEFAULT_INPUT_TOKENS,
+    API_KEY_USAGE_RESERVATION_DEFAULT_OUTPUT_TOKENS,
+    ApiKeysService,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -501,6 +507,106 @@ async def test_multi_image_requests_settle_each_dispatched_image(
         ).all()
     assert limits[0].current_value == (40 if outcome == "success" else 20)
     assert len(reservations) == 2
+    assert all(row.status in {"released", "finalized"} for row in reservations)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["success", "commit_failure", "disconnect", "cancel"])
+async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
+    async_client, app_instance, monkeypatch, outcome
+):
+    await _enable_api_key_auth(async_client)
+    await _import_account(async_client, "acc_images_ordering", "image-ordering@example.com")
+    budget = API_KEY_USAGE_RESERVATION_DEFAULT_INPUT_TOKENS + API_KEY_USAGE_RESERVATION_DEFAULT_OUTPUT_TOKENS + 20
+    response = await async_client.post(
+        "/api/api-keys/",
+        json={
+            "name": "ordering",
+            "limits": [{"limitType": "total_tokens", "limitWindow": "weekly", "maxValue": budget}],
+        },
+    )
+    assert response.status_code == 200
+    key = response.json()
+    calls = 0
+    settlement_started = asyncio.Event()
+    allow_settlement = asyncio.Event()
+    finalize = ApiKeysService.finalize_usage_reservation
+
+    async def finalize_usage(self, *args, **kwargs):
+        if not settlement_started.is_set():
+            settlement_started.set()
+            await allow_settlement.wait()
+            if outcome == "commit_failure":
+                raise RuntimeError("fixture cannot commit usage")
+        return await finalize(self, *args, **kwargs)
+
+    async def upstream(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        yield _sse(
+            {
+                "type": "response.output_item.done",
+                "output_index": 0,
+                "item": {"type": "image_generation_call", "status": "completed", "result": f"image-{calls}"},
+            }
+        )
+        yield _sse(
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": f"ordering-response-{calls}",
+                    "status": "completed",
+                    "tool_usage": {"image_gen": {"input_tokens": 7, "output_tokens": 13}},
+                },
+            }
+        )
+
+    async def fresh(self, account, **kwargs):
+        return account
+
+    async def disconnected(self):
+        return outcome == "disconnect" and calls == 1
+
+    monkeypatch.setattr(ApiKeysService, "finalize_usage_reservation", finalize_usage)
+    monkeypatch.setattr(proxy_module, "core_stream_responses", upstream)
+    monkeypatch.setattr(proxy_module.ProxyService, "_ensure_fresh_with_budget", fresh)
+    monkeypatch.setattr(Request, "is_disconnected", disconnected)
+    task = asyncio.create_task(
+        async_client.post(
+            "/v1/images/generations",
+            headers={"Authorization": f"Bearer {key['key']}"},
+            json={"model": "gpt-image-2", "prompt": "make two versions", "n": 2},
+        )
+    )
+    try:
+        await asyncio.wait_for(settlement_started.wait(), timeout=5)
+        done, _ = await asyncio.wait({task}, timeout=0.2)
+        assert not done
+        assert calls == 1
+        if outcome == "cancel":
+            task.cancel()
+    finally:
+        allow_settlement.set()
+        # Always drain the request task so an assertion cannot leave an owned operation running.
+        await asyncio.gather(task, return_exceptions=True)
+
+    if outcome == "cancel":
+        assert task.cancelled()
+    else:
+        result = task.result()
+        assert result.status_code == {"success": 200, "commit_failure": 503, "disconnect": 499}[outcome], result.text
+        if outcome == "commit_failure":
+            assert result.json()["error"]["code"] == "usage_settlement_failed"
+    assert calls == (2 if outcome == "success" else 1)
+
+    await get_proxy_service_for_app(app_instance).drain_persistence_tasks(timeout_seconds=5)
+    async with SessionLocal() as session:
+        limits = await ApiKeysRepository(session).get_limits_by_key(key["id"])
+        reservations = (
+            await session.scalars(select(ApiKeyUsageReservation).where(ApiKeyUsageReservation.api_key_id == key["id"]))
+        ).all()
+    assert limits[0].current_value == {"success": 40, "commit_failure": 0, "disconnect": 20, "cancel": 20}[outcome]
+    assert len(reservations) == calls
     assert all(row.status in {"released", "finalized"} for row in reservations)
 
 
@@ -1715,6 +1821,7 @@ async def test_prime_upstream_stream_cleanup_failure_preserves_original_cancella
                 request,
                 iterator,
                 {},
+                scheduler=REAL_SCHEDULER,
                 on_error=on_error,
             )
 

@@ -2,7 +2,7 @@
 
 ### Requirement: Bounded non-streaming Images batches
 
-The public generations and edits endpoints SHALL accept a non-streaming batch of up to 10 images. Each dispatched image SHALL have an independent accounted outcome. On success the response SHALL include the requested image results in request order. Streaming requests SHALL accept one image.
+The public generations and edits endpoints SHALL accept non-streaming batches of up to 10 images. Each image SHALL settle independently before the next dispatch. The service MUST stop dispatching if settlement is unconfirmed or the client disconnects. A successful response SHALL return the requested results in order. Streaming SHALL accept one image.
 
 #### Scenario: An Images client requests multiple output images
 
@@ -16,6 +16,18 @@ The public generations and edits endpoints SHALL accept a non-streaming batch of
 - **WHEN** a later operation fails
 - **THEN** the request SHALL return an error
 - **AND** the completed operation's usage SHALL remain charged
+
+#### Scenario: The client disconnects between operations
+
+- **GIVEN** a batch with a completed operation
+- **WHEN** the server detects that the client has disconnected
+- **THEN** the service SHALL retain completed usage and stop dispatching images
+
+#### Scenario: An operation is waiting for its usage update
+
+- **WHEN** an operation has returned usage and its quota update is pending
+- **THEN** the service SHALL wait for confirmation before starting another operation
+- **AND** the batch SHALL stop with an error if usage cannot be confirmed
 
 ## MODIFIED Requirements
 
@@ -56,7 +68,7 @@ The system SHALL expose `POST /v1/images/generations` and accept the OpenAI Imag
 
 ### Requirement: Image generation is implemented as a Responses tool adapter
 
-The system SHALL implement `/v1/images/generations` and `/v1/images/edits` by issuing one internal `/v1/responses` request per requested image whose `tools` array includes `{"type": "image_generation", ...}` and whose `input` is constructed to deterministically force a single `image_generation` tool call. The system MUST route that internal request through the existing proxy account-selection, sticky session, retry, and authentication pipeline. The system MUST NOT introduce a new `chatgpt-token → openai-api-key` token-exchange path solely to support these endpoints.
+The Images adapter SHALL submit one internal `/v1/responses` request per image. It MUST force one `image_generation` tool call and use the existing proxy routing, retry, and authentication pipeline. The adapter MUST NOT exchange ChatGPT credentials for an OpenAI API key.
 
 #### Scenario: Internal Responses call uses existing routing
 
