@@ -71,7 +71,9 @@ The service tier returned by the provider can differ from the one requested.
 | `ultra` | `xhigh` with proactive delegation instructions | Codex can delegate work when appropriate |
 | `persistent` | `disabled` with long-running instructions | Codex manages time and continuation |
 
-Selecting a mode in Codex enables its client behavior. A proxy override alone cannot launch
+In [Codex](https://developers.openai.com/codex/models/), the client
+[resolves the effort](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L8-L38)
+and [controls delegation](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/core/src/session/multi_agents.rs#L122-L123). A proxy override alone cannot launch
 subagents or keep a disconnected client running. A task can finish early, use more tokens or stop
 at an account limit. The bundled Astra budget is 24 hours with a 12-hour refresh interval.
 Live model availability, client capabilities and instructions still apply.
@@ -310,31 +312,42 @@ This example uses the [OpenCode 2.5.1](https://github.com/anomalyco/opencode/rel
 adapter. The `codexLB` entries in `/models` use the limits shown below.
 Remove models your key cannot access. The output limit is a client setting.
 
-Use the [variant selector](https://opencode.ai/docs/models/#variants) to change
-the reasoning effort for the selected model. For a single command, append
-`#` and the effort to its OpenCode name.
+Each base model offers five [reasoning efforts](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+in the [variant selector](https://opencode.ai/docs/models/#variants).
+Choose `low`, `medium`, `high`, `xhigh` or `max`. Each variant keeps
+`reasoningSummary` set to `detailed`.
 
-| Model | Fixed reasoning efforts | Additional codexLB mode aliases |
-| --- | --- | --- |
-| GPT-6.3 Astra | `low`, `medium`, `high`, `xhigh`, `max` | `ultra`, `persistent` |
-| GPT-6.2 Astra and Sol, GPT-6.1 Sol and Terra, GPT-6 Astra and Sol | `low`, `medium`, `high`, `xhigh`, `max` | `ultra` |
-| GPT-6 Luna | `low`, `medium`, `high`, `xhigh`, `max` | None |
+Three **GPT-6.3 Astra** entries share the same model ID. The
+[shortcuts](https://opencode.ai/docs/models/#aliases) send `gpt-6.3-astra`
+to `/v1/responses` and leave the service tier unchanged.
 
-Each variant sets a single `reasoningEffort` and keeps `reasoningSummary` at
-`detailed`. The separate Max and Persistent entries are shortcuts for Astra 6.3.
+| Model in OpenCode | Sent as `reasoning.effort` |
+| --- | --- |
+| GPT-6.3 Astra · codexLB | `xhigh` by default |
+| GPT-6.3 Astra Max · codexLB | `max` |
+| GPT-6.3 Astra Persistent · codexLB | `disabled` |
 
-!!! note "What Ultra does"
-    [Codex](https://developers.openai.com/codex/models/) offers Ultra in its
-    reasoning picker. On GPT-6.3 Astra, Codex [resolves Ultra to xhigh](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L8-L38)
-    and [enables proactive delegation](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/core/src/session/multi_agents.rs#L122-L123).
-    OpenCode sends the selected alias to codexLB-up. The proxy translates
-    the effort for the upstream model. OpenCode still controls its own tools,
-    subagents and task lifetime. Direct OpenAI API users should follow the
-    [model's supported effort list](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
+The Persistent profile uses the value that [Codex sends for Persistent](#ultra-and-persistent-on-gpt-63-astra).
+OpenCode sends a single request setting. It does not start Codex's continuation
+loop or set a deadline. A restricted API key must [allow Persistent](api-keys.md#reasoning-effort-policies).
+
+Select a model in `/models` or append `#` and the effort to its OpenCode name.
+These commands show the default, a one-time override and both shortcuts.
 
 ```sh
-opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
+opencode run --model codexlb/gpt-6.3-astra "Reply with OK"
+opencode run --model "codexlb/gpt-6.3-astra#high" "Reply with OK"
+opencode run --model codexlb/gpt-6.3-astra-max "Reply with OK"
+opencode run --model codexlb/gpt-6.3-astra-persistent "Reply with OK"
 ```
+
+If a remote proxy works directly but OpenCode reports `ECONNREFUSED`, check
+the paths in `opencode debug config` and the active address in
+`opencode api GET /api/provider`. A project file or `OPENCODE_CONFIG` can
+override the global address. Correct the override and run `opencode reload`.
+After changing environment variables, wait for active sessions to finish and run
+`opencode service restart` from a shell with the correct environment. Keep the
+command output private.
 
 ```json
 {
@@ -359,9 +372,7 @@ opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } },
-            { "id": "persistent", "settings": { "reasoningEffort": "persistent", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6.3-astra-max": {
@@ -375,7 +386,7 @@ opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
           "modelID": "gpt-6.3-astra",
           "name": "GPT-6.3 Astra Persistent · codexLB",
           "capabilities": { "reasoning": { "supported": true } },
-          "settings": { "reasoningEffort": "persistent", "reasoningSummary": "detailed" },
+          "settings": { "reasoningEffort": "disabled", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-astra": {
@@ -388,8 +399,7 @@ opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6.2-sol": {
@@ -402,8 +412,7 @@ opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6.1-sol": {
@@ -416,8 +425,7 @@ opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6.1-terra": {
@@ -430,8 +438,7 @@ opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6-sol": {
@@ -444,8 +451,7 @@ opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         },
         "gpt-6-luna": {
@@ -471,8 +477,7 @@ opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } },
-            { "id": "ultra", "settings": { "reasoningEffort": "ultra", "reasoningSummary": "detailed" } }
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
         }
       }
@@ -481,22 +486,6 @@ opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
   "model": "codexlb/gpt-6.3-astra"
 }
 ```
-
-Start OpenCode and select a model in `/models`, or test a single selection.
-
-```sh
-opencode run --model codexlb/gpt-6.3-astra "Reply with OK"
-opencode run --model codexlb/gpt-6.3-astra-max "Reply with OK"
-opencode run --model codexlb/gpt-6.3-astra-persistent "Reply with OK"
-```
-
-**Max** and **Persistent** are local [aliases](https://opencode.ai/docs/models/#aliases).
-All three Astra 6.3 entries send `gpt-6.3-astra` to `/v1/responses`.
-The default asks for `xhigh`. Max requests `max` without changing the service
-tier. Persistent requests `persistent`, which codexLB-up 1.27.4 and later
-translate to the Codex wire value `disabled`. A key policy may restrict or
-override that choice. The alias alone cannot add Codex's long-running task
-loop to OpenCode. For task continuation, see [Persistent in Codex](#ultra-and-persistent-on-gpt-63-astra).
 
 ## OpenClaw
 

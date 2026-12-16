@@ -78,24 +78,20 @@ the documentation site. Both READMEs MUST link to the canonical English site.
 
 The documentation site SHALL include a settings reference page
 (`docs/reference/settings.md`) generated from `Settings.model_fields` by
-`scripts/generate_settings_reference.py`. The page SHALL list, for every
-setting, its environment variable name — the `CODEX_LB_`-prefixed name, or,
-for a setting declared with explicit validation aliases, the primary alias
-followed by the remaining aliases — its type, and its default
-(environment-derived defaults rendered symbolically), grouped by functional
-area; it SHALL document the bare `PORT` special case, the
-`CODEX_LB_ENV_FILE` bootstrap variable, and the `CODEX_LB_WORKERS_PER_INSTANCE`
-startup guard (which is not a setting), SHALL list the process-level
-environment variables codex-lb honors without making them settings
-(third-party or POSIX conventions read by the launcher, libraries, or frozen
-migrations), and SHALL list the removed (`_REMOVED_SETTINGS`) env names
-sourced from the code. The generated page SHALL be
-checked into the repository so the strict docs build stays hermetic, SHALL
-carry a header identifying it as generated, and SHALL link the owning
-OpenSpec capability. CI unit tests MUST fail when the checked-in page differs
-from regenerated output, when the settings surface exceeds its ratchet
-(lower-only without a simplicity-budget decision), or when an uncommented
-`.env.example` assignment differs from the code default.
+`scripts/generate_settings_reference.py`. The repository SHALL include the
+generated page so strict builds work offline. CI unit tests MUST enforce
+regeneration, the settings count limit and the defaults in `.env.example`.
+
+#### Scenario: Settings reference contents
+- **WHEN** the reference is generated
+- **THEN** each setting appears by functional area with its `CODEX_LB_` name or ordered validation aliases, type and default
+- **AND** environment-derived defaults appear symbolically
+- **AND** the page explains bare `PORT`, bootstrap variable `CODEX_LB_ENV_FILE` and startup guard `CODEX_LB_WORKERS_PER_INSTANCE`
+- **AND** the startup guard and third-party or POSIX variables read by the launcher, libraries or frozen migrations remain outside the settings count
+
+#### Scenario: Example defaults match the code
+- **WHEN** an uncommented `.env.example` assignment differs from its code default
+- **THEN** the unit tests fail
 
 #### Scenario: Settings change without regeneration fails CI
 - **GIVEN** a change to `Settings` fields in `app/core/config/settings.py`
@@ -111,6 +107,7 @@ from regenerated output, when the settings surface exceeds its ratchet
 #### Scenario: Settings surface growth trips the ratchet
 - **WHEN** the number of `Settings` fields exceeds the ratchet value
 - **THEN** the ratchet unit test fails, forcing a simplicity-budget discussion before the surface grows
+- **AND** the settings count limit can only decrease without a simplicity-budget decision
 
 #### Scenario: Aliased setting renders every env name
 - **WHEN** a setting is declared with validation aliases (for example `forwarded_allow_ips`)
@@ -132,14 +129,14 @@ from regenerated output, when the settings surface exceeds its ratchet
 
 Client examples SHALL reference published model IDs. The OpenCode example
 MUST isolate the proxy from the built-in OpenAI provider, use an environment
-variable for the key, and send Responses requests. The Persistent picker entry
-MUST transmit the supported Astra model ID and distinguish a proxy mode
-selection from client orchestration.
+variable for the key, and send Responses requests. Base model defaults and
+variants SHALL use fixed efforts. The example MUST NOT send literal
+`ultra` or `persistent` values as reasoning efforts.
 
 #### Scenario: Choosing a model-specific effort
 
 - **WHEN** a user selects a reasoning variant on a base model
-- **THEN** available choices match its bundled effort list
+- **THEN** available choices are the supported subset of `low`, `medium`, `high`, `xhigh` and `max`
 - **AND** the selected variant keeps the detailed reasoning summary
 
 #### Scenario: Selecting the Max alias
@@ -149,6 +146,6 @@ selection from client orchestration.
 
 #### Scenario: Selecting the Persistent alias
 
-- **WHEN** the user selects the codexLB Persistent entry in OpenCode
-- **THEN** the request targets `gpt-6.3-astra` with `reasoning.effort` set to `persistent`
-- **AND** the guide explains the limits of the mode
+- **WHEN** a user selects the dedicated GPT-6.3 Astra Persistent profile
+- **THEN** the request targets `gpt-6.3-astra` with `reasoning.effort` set to `disabled` and no service tier override
+- **AND** the guide explains that OpenCode does not provide the Codex continuation loop through this setting
