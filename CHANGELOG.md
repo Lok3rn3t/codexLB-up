@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.27.8](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.7...v1.27.8) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **updates:** The optional 1.27.7 deployment API, service entry point and updater extra are retired. Disable any separately installed service when idle and upgrade manually.
+
+### Bug Fixes
+
+* **updates:** retire the deployment operator and keep release notifications ([#69](https://github.com/Lok3rn3t/codexLB-up/issues/69)) ([66a2ad9](https://github.com/Lok3rn3t/codexLB-up/commit/66a2ad986644d2de930ef9e6bee104f4bc9216c7))
+
 ## [1.27.7](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.6...v1.27.7) (2026-12-16)
 
 
