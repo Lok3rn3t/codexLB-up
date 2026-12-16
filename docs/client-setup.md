@@ -314,16 +314,23 @@ Use the [variant selector](https://opencode.ai/docs/models/#variants) to change
 the reasoning effort for the selected model. For a single command, append
 `#` and the effort to its OpenCode name.
 
-| Model | Available variants |
-| --- | --- |
-| GPT-6.3 Astra | `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent` |
-| GPT-6.2 Astra and Sol, GPT-6.1 Sol and Terra, GPT-6 Astra and Sol | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` |
-| GPT-6 Luna | `low`, `medium`, `high`, `xhigh`, `max` |
+| Model | Fixed reasoning efforts | Additional codexLB mode aliases |
+| --- | --- | --- |
+| GPT-6.3 Astra | `low`, `medium`, `high`, `xhigh`, `max` | `ultra`, `persistent` |
+| GPT-6.2 Astra and Sol, GPT-6.1 Sol and Terra, GPT-6 Astra and Sol | `low`, `medium`, `high`, `xhigh`, `max` | `ultra` |
+| GPT-6 Luna | `low`, `medium`, `high`, `xhigh`, `max` | None |
 
 Each variant sets a single `reasoningEffort` and keeps `reasoningSummary` at
 `detailed`. The separate Max and Persistent entries are shortcuts for Astra 6.3.
-The values `ultra` and `persistent` select proxy modes. OpenCode controls its
-own tools, delegation and task lifetime.
+
+!!! note "What Ultra does"
+    [Codex](https://developers.openai.com/codex/models/) offers Ultra in its
+    reasoning picker. On GPT-6.3 Astra, Codex [resolves Ultra to xhigh](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L8-L38)
+    and [enables proactive delegation](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/core/src/session/multi_agents.rs#L122-L123).
+    OpenCode sends the selected alias to codexLB-up. The proxy translates
+    the effort for the upstream model. OpenCode still controls its own tools,
+    subagents and task lifetime. Direct OpenAI API users should follow the
+    [model's supported effort list](https://developers.openai.com/api/docs/models/gpt-6.3-astra).
 
 ```sh
 opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
