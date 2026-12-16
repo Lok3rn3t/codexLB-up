@@ -92,3 +92,9 @@ The expanded settings group observes its own DOM until the requested target is a
 The upstream filter appears for operators with `ops:write` when external sources are present or selected. A URL such as `/dashboard?upstream=src_a&upstream=src_b&tierStatus=different` restores both sources and the tier comparison. Changing the selection resets the offset. Other roles discard source parameters and never display cached source labels.
 
 The account column shows the source for external rows. The detail view includes the exact ID. Duplicate names include their IDs and a removed source keeps a stable label. A source excluded by other filters remains removable as a stale selection. For example, a source used only for successful calls disappears from the available choices under an error filter.
+
+## Account routing details
+
+The account panel separates the provider status from the current replica’s observations. For example, an Active account can show 15% weekly quota remaining and 0% above a 15% reserve. A cooldown blocks selection. A burst limit, overload or repeated errors can lower preference for new requests. Model support, key scope and ownership depend on the request.
+
+The editor patches only changed fields. An explicit null clears a date. Both sort directions put missing dates last, and the scrollable list retains the system scrollbar. The account date is a manual reminder with no automatic renewal or routing effect. See [#2829](https://github.com/Soju06/codex-lb/pull/2829), [#1708](https://github.com/Soju06/codex-lb/issues/1708) and [#2811](https://github.com/Soju06/codex-lb/pull/2811).

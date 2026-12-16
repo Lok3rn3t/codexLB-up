@@ -13,6 +13,43 @@ function renderWithClient(ui: ReactElement) {
 }
 
 describe("AccountDetail", () => {
+  it("drops a reserve edit if the selected account changes", async () => {
+    const user = userEvent.setup();
+    const onPreferencesSave = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const detail = (id: string) => (
+      <QueryClientProvider client={client}>
+        <AccountDetail
+          account={createAccountSummary({ accountId: id })}
+          busy={false}
+          onPause={vi.fn()}
+          onResume={vi.fn()}
+          onProbe={vi.fn()}
+          onResetUsage={vi.fn()}
+          onSetAlias={vi.fn()}
+          onDelete={vi.fn()}
+          onReauth={vi.fn()}
+          onExportAuth={vi.fn()}
+          onResetCredit={vi.fn()}
+          onLimitWarmupChange={vi.fn()}
+          onRoutingPolicyChange={vi.fn()}
+          onSecurityWorkAuthorizedChange={vi.fn()}
+          onPreferencesSave={onPreferencesSave}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(detail("first"));
+    await user.click(screen.getByRole("button", { name: /Edit subscription/ }));
+    const input = screen.getByRole("spinbutton", { name: "Weekly reserve" });
+    await user.clear(input);
+    await user.type(input, "15");
+    rerender(detail("second"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Edit subscription/ }));
+    expect(screen.getByRole("spinbutton", { name: "Weekly reserve" })).toHaveValue(0);
+    expect(onPreferencesSave).not.toHaveBeenCalled();
+  });
+
   it("lets operators change account routing policy", async () => {
     const user = userEvent.setup();
     const onRoutingPolicyChange = vi.fn();

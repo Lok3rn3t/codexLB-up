@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -95,6 +96,9 @@ class Account(Base):
     )
     email: Mapped[str] = mapped_column(String, nullable=False)
     alias: Mapped[str | None] = mapped_column(String, nullable=True)
+    subscription_expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reserve_primary_percent: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    reserve_secondary_percent: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     workspace_id: Mapped[str | None] = mapped_column(String, nullable=True)
     workspace_label: Mapped[str | None] = mapped_column(String, nullable=True)
     seat_type: Mapped[str | None] = mapped_column(String, nullable=True)

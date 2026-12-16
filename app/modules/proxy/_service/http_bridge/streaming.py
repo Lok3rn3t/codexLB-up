@@ -275,7 +275,7 @@ from app.modules.proxy.replay_safety import (
     responses_input_suffix_retains_prior_output,
     responses_payload_is_account_neutral_fresh_replay,
 )
-from app.modules.proxy.selection_errors import USAGE_LIMIT_REACHED
+from app.modules.proxy.selection_errors import TERMINAL_QUOTA_CODES
 
 logger = logging.getLogger("app.modules.proxy.service")
 T = TypeVar("T")
@@ -619,7 +619,7 @@ def _http_bridge_account_capacity_wait_seconds(exc: ProxyResponseError) -> float
     code, message = _proxy_error_code_message(exc)
     if code == "capacity_exhausted_active_sessions":
         return None
-    if code == USAGE_LIMIT_REACHED:
+    if code in TERMINAL_QUOTA_CODES:
         # Pool-wide usage exhaustion is terminal: never re-derive a recovery
         # wait from the selector's capped retry hint that accompanies it.
         return None

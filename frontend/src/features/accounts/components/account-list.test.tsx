@@ -566,6 +566,9 @@ describe("AccountList", () => {
     const scrollRegion = screen.getByTestId("account-list-scroll-region");
 
     expect(scrollRegion).toHaveClass("overflow-y-auto");
+    expect(scrollRegion).toHaveClass("[scrollbar-gutter:stable]");
+    expect(scrollRegion).not.toHaveClass("[scrollbar-width:none]");
+    expect(scrollRegion).not.toHaveClass("[&::-webkit-scrollbar]:hidden");
     expect(scrollRegion.parentElement).toHaveClass("max-h-[calc(100dvh-15rem)]");
     expect(scrollRegion).not.toHaveClass("max-h-[calc(100dvh-23rem)]");
     expect(scrollRegion).not.toHaveClass("lg:max-h-none");

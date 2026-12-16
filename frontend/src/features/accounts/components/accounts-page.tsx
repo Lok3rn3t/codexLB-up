@@ -239,11 +239,12 @@ export function AccountsPage() {
               })
             }
             onSecurityWorkAuthorizedChange={(accountId, enabled) =>
-              void updateMutation.mutateAsync({
+              updateMutation.mutate({
                 accountId,
                 securityWorkAuthorized: enabled,
               })
             }
+            onPreferencesSave={(accountId, changes) => updateMutation.mutateAsync({ accountId, ...changes })}
             upstreamProxyAdmin={canReadUpstreamProxy ? (upstreamProxyQuery.data ?? null) : null}
             onProxyBindingSave={(accountId, payload) =>
               accountBindingMutation.mutateAsync({ accountId, payload })

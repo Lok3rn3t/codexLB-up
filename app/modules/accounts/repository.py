@@ -4,8 +4,8 @@ import json
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any
+from datetime import date, datetime
+from typing import Any, TypedDict
 
 from sqlalchemy import case, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -189,6 +189,13 @@ class AccountIdentityConflictError(Exception):
             f"Cannot overwrite account for email '{email}' because multiple matching accounts exist. "
             "Remove duplicates or enable import without overwrite."
         )
+
+
+class AccountChanges(TypedDict, total=False):
+    security_work_authorized: bool
+    subscription_expires_on: date | None
+    reserve_primary_percent: int
+    reserve_secondary_percent: int
 
 
 class AccountIdentityRelockError(RuntimeError):
@@ -782,7 +789,7 @@ class AccountsRepository:
             await self._session.commit()
             return updated_id is not None
 
-    async def update_security_work_authorized(self, account_id: str, enabled: bool) -> bool:
+    async def update_preferences(self, account_id: str, changes: AccountChanges) -> bool:
         async with sqlite_writer_section():
             result = await self._session.execute(
                 update(Account)
@@ -791,7 +798,7 @@ class AccountsRepository:
                 # perspective: ID-based mutations must report not-found, as the
                 # synchronous delete did once the row was removed.
                 .where(Account.delete_requested_at.is_(None))
-                .values(security_work_authorized=enabled)
+                .values(**changes)
                 .returning(Account.id)
             )
             await self._session.commit()

@@ -67,7 +67,21 @@ export const AccountAdditionalQuotaSchema = z.object({
   secondaryWindow: AccountAdditionalWindowSchema.nullable().optional(),
 });
 
+const accountPreferences = {
+  subscriptionExpiresOn: z.iso.date().nullable().optional(),
+  reservePrimaryPercent: z.number().int().min(0).max(100).optional(),
+  reserveSecondaryPercent: z.number().int().min(0).max(100).optional(),
+};
+
 export const AccountSummarySchema = z.object({
+  ...accountPreferences,
+  configuredStatus: z.string().nullable().optional(),
+  routingBlock: z.enum(["paused", "deactivated", "reauth_required", "quota_exceeded", "rate_limited", "cooldown", "reserve"]).nullable().optional(),
+  routingBlockedUntil: z.iso.datetime({ offset: true }).nullable().optional(),
+  routingDeprioritizedUntil: z.iso.datetime({ offset: true }).nullable().optional(),
+  routingDeprioritizedReason: z.enum(["burst", "overload", "errors"]).nullable().optional(),
+  reserveBlock: z.enum(["primary_reached", "secondary_reached", "primary_unavailable", "secondary_unavailable"]).nullable().optional(),
+  reserveUnavailableWindows: z.array(z.enum(["primary", "secondary"])).optional(),
   accountId: z.string(),
   chatgptAccountId: z.string().nullable().optional(),
   email: z.string(),
@@ -288,8 +302,11 @@ export const AccountRoutingPolicyUpdateResponseSchema = z.object({
 });
 
 export const AccountUpdateRequestSchema = z.object({
+  ...accountPreferences,
   securityWorkAuthorized: z.boolean().optional(),
 });
+
+export type AccountUpdateRequest = z.infer<typeof AccountUpdateRequestSchema>;
 
 export const OauthStartRequestSchema = z.object({
   forceMethod: z.string().optional(),

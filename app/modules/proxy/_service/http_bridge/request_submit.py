@@ -250,6 +250,7 @@ from app.modules.proxy.load_balancer import (
     effective_account_concurrency_caps,
     effective_routing_tunables,
 )
+from app.modules.proxy.reserve_guard import dispatch_reserve_failure, reserve_refusal
 from app.modules.proxy.tool_call_dedupe import (
     dedupe_replayed_side_effect_input_items,
 )
@@ -473,6 +474,7 @@ async def _send_http_bridge_request_text_with_archive_id(
     # the exact frame that will cross the websocket so the metadata cannot
     # push an otherwise-valid response.create over the upstream limit.
     _enforce_http_bridge_response_create_text_size(request_state, text_data)
+    failure = await dispatch_reserve_failure(session.account, clock=clock)
     if not _http_bridge_helpers._http_bridge_session_access_allowed(session):
         raise ProxyResponseError(
             503,
@@ -486,6 +488,8 @@ async def _send_http_bridge_request_text_with_archive_id(
             ),
             local_pre_dispatch_refusal=True,
         )
+    if failure is not None:
+        raise reserve_refusal(failure)
     if on_send_started is not None:
         on_send_started()
     token = set_request_id(request_state.archive_request_id)

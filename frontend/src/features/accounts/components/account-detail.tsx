@@ -9,11 +9,13 @@ import { cn } from "@/lib/utils";
 import { usePrivacyStore } from "@/hooks/use-privacy";
 import { AccountActions, type AccountActionsProps } from "@/features/accounts/components/account-actions";
 import { AccountProxyBinding } from "@/features/accounts/components/account-proxy-binding";
+import { AccountRoutingPanel } from "@/features/accounts/components/account-routing-panel";
 import { AccountTokenInfo } from "@/features/accounts/components/account-token-info";
 import { AccountUsagePanel } from "@/features/accounts/components/account-usage-panel";
 import type {
   AccountRoutingPolicy,
   AccountSummary,
+  AccountUpdateRequest,
   AccountUsageResetCredits,
 } from "@/features/accounts/schemas";
 import { useAccountTrends } from "@/features/accounts/hooks/use-accounts";
@@ -47,6 +49,7 @@ export type AccountDetailProps = {
     routingPolicy: AccountRoutingPolicy,
   ) => void;
   onSecurityWorkAuthorizedChange: (accountId: string, enabled: boolean) => void;
+  onPreferencesSave?: (accountId: string, changes: AccountUpdateRequest) => Promise<unknown>;
   upstreamProxyAdmin?: UpstreamProxyAdmin | null;
   onProxyBindingSave?: (accountId: string, payload: AccountProxyBindingRequest) => Promise<unknown>;
   onProxyEndpointTest?: (endpointId: string) => Promise<UpstreamProxyEndpointTestResponse>;
@@ -74,6 +77,7 @@ export function AccountDetail({
   onLimitWarmupChange,
   onRoutingPolicyChange,
   onSecurityWorkAuthorizedChange,
+  onPreferencesSave,
   upstreamProxyAdmin = null,
   onProxyBindingSave,
   onProxyEndpointTest,
@@ -154,6 +158,12 @@ export function AccountDetail({
         </p>
       </div>
 
+      <AccountRoutingPanel
+        key={account.accountId}
+        account={account}
+        busy={busy}
+        onSave={readOnly ? undefined : onPreferencesSave}
+      />
       {onProxyBindingSave ? (
         <AccountProxyBinding
           account={account}

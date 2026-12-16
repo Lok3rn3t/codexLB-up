@@ -4,8 +4,10 @@ from typing import Protocol
 
 from app.core.errors import OpenAIErrorEnvelope, openai_error
 from app.core.resilience.overload import is_local_overload_error_code
+from app.modules.usage.reserves import RESERVE_REACHED, RESERVE_UNAVAILABLE
 
 USAGE_LIMIT_REACHED = "usage_limit_reached"
+TERMINAL_QUOTA_CODES = frozenset({USAGE_LIMIT_REACHED, RESERVE_REACHED, RESERVE_UNAVAILABLE})
 
 
 class SelectionFailure(Protocol):
@@ -36,6 +38,6 @@ def selection_failure_response(selection: SelectionFailure) -> tuple[int, OpenAI
                 resets_at=selection.resets_at,
             ),
         )
-    if is_local_overload_error_code(code):
+    if code == RESERVE_REACHED or is_local_overload_error_code(code):
         return 429, openai_error(code, message, error_type="rate_limit_error")
     return 503, openai_error(code, message)

@@ -19,7 +19,7 @@ async def test_refresh_only_clears_the_unavailable_mark_it_observed(monkeypatch,
     session = Mock(spec=AsyncSession)
     session.in_transaction.return_value = False
     result = Mock()
-    result.all.return_value = [(account_id, AccountStatus.ACTIVE)]
+    result.all.return_value = [(account_id, AccountStatus.ACTIVE, False)]
     session.execute = AsyncMock(return_value=result)
     cache = RoutingAvailabilityCache(lambda: session)
     monkeypatch.setattr("app.modules.proxy.account_cache.get_cache_invalidation_poller", lambda: None)
@@ -43,6 +43,33 @@ async def test_refresh_only_clears_the_unavailable_mark_it_observed(monkeypatch,
 
 
 @pytest.mark.asyncio
+async def test_reserve_edit_survives_an_older_refresh_until_a_new_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.modules.proxy.account_cache.get_cache_invalidation_poller", lambda: None)
+    session = Mock(spec=AsyncSession)
+    session.in_transaction.return_value = False
+    result = Mock()
+    result.all.return_value = [("a", AccountStatus.ACTIVE, False), ("b", AccountStatus.ACTIVE, False)]
+    cache = RoutingAvailabilityCache(lambda: session)
+
+    async def concurrent_edit(_statement):
+        cache.mark_reserve_changed("a")
+        return result
+
+    session.execute = AsyncMock(side_effect=concurrent_edit)
+    await cache.refresh_from_db()
+    assert cache.requires_reserve_check("a") and not cache.requires_reserve_check("b")
+    assert not cache.is_unavailable("a")
+    session.execute = AsyncMock(return_value=result)
+    result.all.return_value = [("a", AccountStatus.ACTIVE, True)]
+    await cache.refresh_from_db()
+    assert cache.requires_reserve_check("a")
+    cache.mark_reserve_changed("a")
+    result.all.return_value = [("a", AccountStatus.ACTIVE, False)]
+    await cache.refresh_from_db()
+    assert not cache.requires_reserve_check("a")
+
+
+@pytest.mark.asyncio
 async def test_observe_missing_status_releases_refresh_lock_when_shielded_close_stalls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -51,7 +78,7 @@ async def test_observe_missing_status_releases_refresh_lock_when_shielded_close_
     close_started = asyncio.Event()
     release_close = asyncio.Event()
     close_completed = asyncio.Event()
-    refresh_rows: list[tuple[str, AccountStatus]] = []
+    refresh_rows: list[tuple[str, AccountStatus, bool]] = []
     stall_close = False
 
     class _Session:
@@ -108,7 +135,7 @@ async def test_observe_missing_status_releases_refresh_lock_when_shielded_close_
     assert len(cache._cleanup_tasks) == 1
 
     # Routing refresh is unblocked immediately even while deferred teardown runs.
-    refresh_rows.append((account_id, AccountStatus.ACTIVE))
+    refresh_rows.append((account_id, AccountStatus.ACTIVE, False))
     await asyncio.wait_for(cache.refresh_from_db(), timeout=1.0)
     assert not cache.is_unavailable(account_id)
 
@@ -207,7 +234,7 @@ async def test_refresh_preserves_local_clear_made_after_refresh_started(monkeypa
 
         async def execute(self, _statement: object) -> object:
             result = Mock()
-            result.all.return_value = [(account_id, AccountStatus.PAUSED)]
+            result.all.return_value = [(account_id, AccountStatus.PAUSED, False)]
             return result
 
         async def close(self) -> None:
@@ -238,7 +265,7 @@ async def test_refresh_does_not_preserve_clear_made_before_refresh_started(monke
     session = Mock(spec=AsyncSession)
     session.in_transaction.return_value = False
     result = Mock()
-    result.all.return_value = [(account_id, AccountStatus.PAUSED)]
+    result.all.return_value = [(account_id, AccountStatus.PAUSED, False)]
     session.execute = AsyncMock(return_value=result)
 
     cache = RoutingAvailabilityCache(lambda: session)
@@ -265,7 +292,7 @@ async def test_refresh_orders_interleaving_mark_and_clear_during_refresh(
     session = Mock(spec=AsyncSession)
     session.in_transaction.return_value = False
     result = Mock()
-    result.all.return_value = [(account_id, AccountStatus.PAUSED)]
+    result.all.return_value = [(account_id, AccountStatus.PAUSED, False)]
 
     async def finish_read(_statement):
         if sequence == "clear_then_mark":

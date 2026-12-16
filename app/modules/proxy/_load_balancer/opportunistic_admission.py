@@ -283,6 +283,7 @@ async def run_opportunistic_admission(
         service_tier=request.service_tier,
         account_ids=request.account_ids,
     )
+    selection_inputs = selection_inputs.without_reserved_accounts()
     if selection_inputs.error_code is not None and not selection_inputs.accounts:
         return OpportunisticAdmissionOutcome(
             account=None,

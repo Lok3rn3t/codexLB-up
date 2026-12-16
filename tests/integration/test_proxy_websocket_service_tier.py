@@ -421,6 +421,40 @@ def test_websocket_service_tier_switch_preserves_pending_response(
         assert first.closed and connections.opened[-1].account_id != first.account_id
 
 
+def test_reserve_changes_take_effect_on_open_websocket(client: TestClient, connections: _Connections) -> None:
+    with client.websocket_connect(_WS_URL) as ws:
+        ws.send_json(_CREATE)
+        assert ws.receive_json()["type"] == "response.created"
+        assert ws.receive_json()["type"] == "response.completed"
+        [owner] = connections.opened
+        path = f"http://localhost/api/accounts/{owner.account_id}"
+        assert client.patch(path, json={"reserveSecondaryPercent": 15}).status_code == 200
+        anchored = {**_CREATE, "input": "follow up", "previous_response_id": owner.response_id}
+        ws.send_json(anchored)
+        event = ws.receive_json()
+        assert event["type"] == "response.failed"
+        assert event["response"]["error"]["code"] == "account_usage_limit_unavailable"
+        assert len(owner.frames) == 1 and connections.opened == [owner]
+        assert client.patch(path, json={"reserveSecondaryPercent": 0}).status_code == 200
+        ws.send_json(anchored)
+        assert ws.receive_json()["type"] == "response.created"
+        assert ws.receive_json()["type"] == "response.completed"
+        assert len(owner.frames) == 2 and connections.opened == [owner]
+
+
+def test_reserve_blocks_anchored_http_bridge_before_sending(client: TestClient, connections: _Connections) -> None:
+    body = {"model": _MODEL, "input": "start", "stream": True, "prompt_cache_key": "weekly"}
+    url = "http://localhost/v1/responses"
+    response = client.post(url, json=body)
+    assert response.status_code == 200 and "response.completed" in response.text
+    [owner] = connections.opened
+    path = f"http://localhost/api/accounts/{owner.account_id}"
+    assert client.patch(path, json={"reserveSecondaryPercent": 15}).status_code == 200
+    response = client.post(url, json={**body, "input": "continue", "previous_response_id": owner.response_id})
+    assert "account_usage_limit_unavailable" in response.text
+    assert len(owner.frames) == 1 and connections.opened == [owner]
+
+
 def test_websocket_service_tier_without_eligible_account(client: TestClient, connections: _Connections) -> None:
     assert client.portal is not None
     client.portal.call(_publish_catalog, _ACCOUNTS)

@@ -191,3 +191,11 @@ See [spec.md](spec.md) and the [change context](../../changes/archive/2026-12-10
 A lease for the default 8,192 input and 2,048 output tokens adds one point at weight 1.0. Explicit usage budgets scale linearly. Each side has its own bound. Dividing a token count by the plan's credit balance used to erase all weekly routing weight on an otherwise idle Plus account. Pressure now stops at 99.9% without reducing a higher reading or mutating usage history.
 
 Reset drain compares whole hours until reset so a window ending in an hour takes precedence over one ending tonight. The independent earlier-reset preference on other strategies keeps its existing buckets.
+
+## Personal quota reserves
+
+Set a reserve in Accounts to keep a share of the provider quota for work outside the proxy. The five-hour and weekly policies are independent. A weekly reserve of 15% admits 84.99% measured usage and rejects 85%. The standard windows still apply when the model has a separate allowance. A weekly window in the primary slot counts only as weekly. A newer long-only report invalidates a superseded short window.
+
+The selector keeps the ownership candidates intact for ambiguity checks. A soft affinity can yield to another eligible account. A pinned continuation cannot change owners just because a reserve excludes its owner. Queued creates and reused connections recheck the committed policy before sending. A local refusal leaves provider health unchanged. Replica-local cooldowns and backoff can differ across dashboard instances.
+
+The control relies on observations, so it cannot guarantee an exact unspent balance during concurrent requests or delayed reporting. A reading older than the usage freshness horizon, currently 180 seconds, or a window past its reset cannot authorize new work. Wait for an updated reading or disable the affected reserve. The design draws on [#1528](https://github.com/Soju06/codex-lb/pull/1528) and [#2736](https://github.com/Soju06/codex-lb/pull/2736).
