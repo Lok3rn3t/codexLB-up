@@ -1,7 +1,12 @@
 # syntax=docker/dockerfile:1.29.0
-FROM ghcr.io/astral-sh/uv:0.13.15 AS uv-bin
+FROM ghcr.io/astral-sh/uv:0.13.16 AS uv-bin
 
-FROM rust:1.100.1-slim-trixie AS native-egress-build
+FROM rust:1.100.1-slim-trixie AS rust-base
+RUN apt-get update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM rust-base AS native-egress-build
 
 WORKDIR /src
 
@@ -12,7 +17,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked --package codex-lb-egress-worker --bin codex-lb-native-egress \
     && cp target/release/codex-lb-native-egress /tmp/codex-lb-native-egress
 
-FROM oven/bun:1.4.5-alpine AS frontend-build
+FROM oven/bun:1.4.5-alpine AS bun-base
+RUN apk --no-cache upgrade
+
+FROM bun-base AS frontend-build
 
 WORKDIR /app/frontend
 
@@ -23,7 +31,14 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 COPY frontend ./
 RUN bun run build
 
-FROM python:3.14.11-slim-trixie AS python-build
+FROM python:3.14.11-slim-trixie AS python-base
+RUN apt-get update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        openssl-provider-legacy \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM python-base AS python-build
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -41,19 +56,13 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --extra metrics --extra tracing
 
-FROM python:3.14.11-slim-trixie AS runtime
+FROM python-base AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app
-
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        openssl-provider-legacy \
-    && rm -rf /var/lib/apt/lists/*
 
 RUN python -m pip uninstall -y pip setuptools wheel || true \
     && rm -f /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.[0-9]* \

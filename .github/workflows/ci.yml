@@ -712,6 +712,11 @@ jobs:
           context: .
           file: Dockerfile
           pull: true
+          # Distribution fixes can arrive without a new base image digest.
+          no-cache-filters: |
+            rust-base
+            bun-base
+            python-base
           push: false
           load: true
           tags: codex-lb:ci
@@ -733,7 +738,7 @@ jobs:
           ignore-unfixed: true
 
       - name: Upload Trivy scan results to GitHub Security
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         if: ${{ !cancelled() && hashFiles('trivy-results.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         with:
           sarif_file: trivy-results.sarif
@@ -752,7 +757,7 @@ jobs:
 
       - name: Smoke-test the distroless runtime
         run: |
-          docker buildx build --pull --load --file Dockerfile.distroless --tag codex-lb:ci-distroless .
+          docker buildx build --pull --no-cache-filter rust-base,bun-base,python-base --load --file Dockerfile.distroless --tag codex-lb:ci-distroless .
           docker run --rm --entrypoint python codex-lb:ci-distroless -c \
             'import os, sqlite3, ssl, zstandard; from app.main import create_app; assert os.getuid() != 0; assert create_app()'
 
