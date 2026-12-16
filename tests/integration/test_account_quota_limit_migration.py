@@ -22,7 +22,8 @@ def test_account_quota_limit_migration_preserves_historical_rows(tmp_path: Path)
                 text(
                     "INSERT INTO accounts (id, email, plan_type, access_token_encrypted, refresh_token_encrypted, "
                     "id_token_encrypted, last_refresh, status, codex_installation_id) "
-                    "VALUES ('historical', 'historical@example.com', 'plus', '', '', '', CURRENT_TIMESTAMP, 'active', 'a')"
+                    "VALUES ('historical', 'historical@example.com', 'plus', '', '', '', "
+                    "CURRENT_TIMESTAMP, 'active', 'a')"
                 )
             )
             before = dict(conn.execute(text("SELECT * FROM accounts")).mappings().one())
