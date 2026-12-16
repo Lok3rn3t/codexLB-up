@@ -69,11 +69,33 @@ export function useApiKeys() {
     },
   });
 
+  const resetUsageMutation = useMutation({
+    mutationFn: async (keyIds: string[]) => {
+      const failures = new Map<string, string>();
+      for (const keyId of keyIds) {
+        try {
+          await updateApiKey(keyId, { resetUsage: true });
+        } catch (error) {
+          failures.set(keyId, error instanceof Error ? error.message : String(error));
+        }
+      }
+      return failures;
+    },
+    onSuccess: (failures, keyIds) => {
+      const count = keyIds.length - failures.size;
+      if (count > 0) {
+        toast.success(t("apiKeys.resetUsage.success", { count }));
+      }
+      void queryClient.invalidateQueries({ queryKey: ["api-keys"] });
+    },
+  });
+
   return {
     apiKeysQuery,
     createMutation,
     updateMutation,
     deleteMutation,
     regenerateMutation,
+    resetUsageMutation,
   };
 }

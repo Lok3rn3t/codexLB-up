@@ -1,11 +1,12 @@
 import { summarizeTokenUsage } from "@/utils/token-usage";
 import type { TokenUsageCoverage } from "@/schemas/token-usage";
-import { Ellipsis, KeyRound, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Ellipsis, KeyRound, Pencil, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -103,9 +104,14 @@ export type ApiKeyTableProps = {
   onEdit: (apiKey: ApiKey) => void;
   onDelete: (apiKey: ApiKey) => void;
   onRegenerate: (apiKey: ApiKey) => void;
+  selectedIds?: ReadonlySet<string>;
+  onToggleSelection?: (id: string) => void;
+  onResetUsage?: (apiKey: ApiKey) => void;
 };
 
-export function ApiKeyTable({ keys, busy, onEdit, onDelete, onRegenerate }: ApiKeyTableProps) {
+export function ApiKeyTable({
+  keys, busy, onEdit, onDelete, onRegenerate, selectedIds, onToggleSelection, onResetUsage,
+}: ApiKeyTableProps) {
   const { t } = useTranslation();
   const dateDisplayFormat = useDateDisplayFormatStore((state) => state.dateDisplayFormat);
   if (keys.length === 0) {
@@ -117,6 +123,7 @@ export function ApiKeyTable({ keys, busy, onEdit, onDelete, onRegenerate }: ApiK
     <Table className="table-fixed">
       <TableHeader>
         <TableRow>
+          {onToggleSelection ? <TableHead className="w-10 min-w-10" /> : null}
           <TableHead className="w-[20%] min-w-[12rem] pl-4 text-[11px] uppercase tracking-wider text-muted-foreground/80">{t("apiKeys.table.name")}</TableHead>
           <TableHead className="w-[10%] min-w-[8rem] text-[11px] uppercase tracking-wider text-muted-foreground/80">{t("apiKeys.table.prefix")}</TableHead>
           <TableHead className="w-[9%] min-w-[6.5rem] text-[11px] uppercase tracking-wider text-muted-foreground/80">{t("apiKeys.table.models")}</TableHead>
@@ -134,7 +141,17 @@ export function ApiKeyTable({ keys, busy, onEdit, onDelete, onRegenerate }: ApiK
           const trafficClass = apiKey.trafficClass === "opportunistic" ? t("common.traffic.opportunistic") : t("common.traffic.foreground");
 
           return (
-            <TableRow key={apiKey.id}>
+            <TableRow key={apiKey.id} data-state={selectedIds?.has(apiKey.id) ? "selected" : undefined}>
+              {onToggleSelection ? (
+                <TableCell className="pl-4">
+                  <Checkbox
+                    checked={selectedIds?.has(apiKey.id) ?? false}
+                    disabled={busy || apiKey.limits.length === 0}
+                    aria-label={t("apiKeys.resetUsage.selectKey", { name: apiKey.name })}
+                    onCheckedChange={() => onToggleSelection(apiKey.id)}
+                  />
+                </TableCell>
+              ) : null}
               <TableCell className="pl-4 font-medium truncate">{apiKey.name}</TableCell>
               <TableCell className="truncate font-mono text-xs">{apiKey.keyPrefix}</TableCell>
               <TableCell className="truncate">{models}</TableCell>
@@ -164,6 +181,15 @@ export function ApiKeyTable({ keys, busy, onEdit, onDelete, onRegenerate }: ApiK
                       <RefreshCw className="size-4" />
                       {t("common.actions.regenerate")}
                     </DropdownMenuItem>
+                    {onResetUsage ? (
+                      <DropdownMenuItem
+                        disabled={apiKey.limits.length === 0}
+                        onClick={() => onResetUsage(apiKey)}
+                      >
+                        <RotateCcw className="size-4" />
+                        {t("apiKeys.resetUsage.action")}
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem variant="destructive" onClick={() => onDelete(apiKey)}>
                       <Trash2 className="size-4" />
