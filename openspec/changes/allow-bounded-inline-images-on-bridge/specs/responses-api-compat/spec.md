@@ -7,7 +7,7 @@ The service MUST apply normal HTTP responses bridge routing to a Responses reque
 #### Scenario: An inline screenshot can use the enabled bridge
 
 - **GIVEN** bridge routing is enabled for a Responses request
-- **WHEN** all input image parts are supported inline images within the byte budgets
+- **WHEN** all inline images have valid base64, the matching PNG or JPEG signature, and fit both byte budgets
 - **THEN** the ordinary bridge selection policy SHALL apply
 
 #### Scenario: Nested input_image bypasses bridge

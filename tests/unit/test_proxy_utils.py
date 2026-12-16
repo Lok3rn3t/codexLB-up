@@ -4815,7 +4815,18 @@ async def test_core_inline_input_image_urls_converts_top_level_input_image(monke
 
 
 @pytest.mark.asyncio
-async def test_stream_http_bridge_or_retry_bypasses_bridge_for_input_image(monkeypatch):
+@pytest.mark.parametrize(
+    ("image_url", "expected_path"),
+    [
+        ("data:image/png;base64,iVBORw0KGgo=", "bridge"),
+        ("data:image/jpeg;base64,/9j/2Q==", "bridge"),
+        ("data:image/png;base64,%%%", "retry"),
+        ("data:image/png;base64,aGVsbG8=", "retry"),
+        ("data:image/png;base64,/9j/2Q==", "retry"),
+        ("data:image/webp;base64,UklGRg==", "retry"),
+    ],
+)
+async def test_stream_http_bridge_or_retry_checks_input_image(monkeypatch, image_url, expected_path):
     request_logs = _RequestLogsRecorder()
     service = proxy_service.ProxyService(_repo_factory(request_logs))
     settings = _make_proxy_settings()
@@ -4846,7 +4857,7 @@ async def test_stream_http_bridge_or_retry_bypasses_bridge_for_input_image(monke
                         {"type": "input_text", "text": "describe"},
                         {
                             "type": "input_image",
-                            "image_url": "data:image/png;base64,iVBORw0KGgo=",
+                            "image_url": image_url,
                         },
                     ],
                 }
@@ -4902,8 +4913,11 @@ async def test_stream_http_bridge_or_retry_bypasses_bridge_for_input_image(monke
         )
     ]
 
-    assert output == ["data: retry\n\n"]
-    assert calls == [("retry", payload, None, 180.0, None)]
+    assert output == [f"data: {expected_path}\n\n"]
+    expected_call = (
+        ("bridge", None, None, None, None) if expected_path == "bridge" else ("retry", payload, None, 180.0, None)
+    )
+    assert calls == [expected_call]
 
     text_payload = ResponsesRequest.model_validate(
         {

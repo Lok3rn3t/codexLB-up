@@ -1126,7 +1126,10 @@ def _http_bridge_precreated_retry_failure_error(
 
 
 _INLINE_IMAGE_MAX_BYTES: Final = 5_000_000
-_INLINE_IMAGE_DATA_TYPES: Final = frozenset({"data:image/png;base64", "data:image/jpeg;base64"})
+_INLINE_IMAGE_SIGNATURES: Final = {
+    "data:image/png;base64": b"\x89PNG\r\n\x1a\n",
+    "data:image/jpeg;base64": b"\xff\xd8\xff",
+}
 
 
 def _bridge_input_images_are_bounded(value: JsonValue) -> bool:
@@ -1139,13 +1142,15 @@ def _bridge_input_images_are_bounded(value: JsonValue) -> bool:
         if not isinstance(image_url, str):
             return False
         prefix, separator, encoded = image_url.partition(",")
+        signature = _INLINE_IMAGE_SIGNATURES.get(prefix.lower())
         max_encoded = ((_INLINE_IMAGE_MAX_BYTES + 2) // 3) * 4
-        if not separator or prefix.lower() not in _INLINE_IMAGE_DATA_TYPES or len(encoded) > max_encoded:
+        if not separator or signature is None or len(encoded) > max_encoded:
             return False
         try:
-            if not 0 < len(base64.b64decode(encoded, validate=True)) <= _INLINE_IMAGE_MAX_BYTES:
-                return False
+            image = base64.b64decode(encoded, validate=True)
         except ValueError:
+            return False
+        if len(image) > _INLINE_IMAGE_MAX_BYTES or not image.startswith(signature):
             return False
     return all(_bridge_input_images_are_bounded(child) for child in value.values())
 

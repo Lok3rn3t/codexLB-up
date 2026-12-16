@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from unittest.mock import Mock
 
 import pytest
@@ -25,6 +26,7 @@ from tests.integration.test_http_responses_bridge import (
 )
 
 pytestmark = pytest.mark.integration
+_INLINE_PNG_URL = "data:image/png;base64,iVBORw0KGgo="
 
 
 async def _key(async_client, name, *, policy=None):
@@ -136,7 +138,7 @@ async def test_promoted_image_bypass_is_counted_without_pinning_http(async_clien
 @pytest.mark.parametrize("position", [0, -1])
 async def test_bounded_inline_image_reaches_bridge(async_client, promotion_transport, position):
     upstreams, raw_calls, _ = promotion_transport
-    image = "data:image/png;base64,aGVsbG8="
+    image = _INLINE_PNG_URL
     history = _image_history(image, position=position)
     response = await async_client.post("/v1/responses", json={"model": "gpt-5.4", "input": history})
     assert response.status_code == 200, response.text
@@ -149,8 +151,8 @@ async def test_bounded_inline_image_reaches_bridge(async_client, promotion_trans
 @pytest.mark.asyncio
 async def test_inline_image_over_budget_bypasses_bridge(async_client, promotion_transport, monkeypatch):
     upstreams, raw_calls, _ = promotion_transport
-    monkeypatch.setattr(helpers, "_INLINE_IMAGE_MAX_BYTES", 4)
-    history = _image_history("data:image/jpeg;base64,aGVsbG8=")
+    monkeypatch.setattr(helpers, "_INLINE_IMAGE_MAX_BYTES", 7)
+    history = _image_history(_INLINE_PNG_URL)
     response = await async_client.post("/v1/responses", json={"model": "gpt-5.4", "input": history})
     assert response.status_code == 200, response.text
     assert not upstreams
@@ -170,7 +172,8 @@ async def test_oversized_image_request_still_pins_http(async_client, promotion_t
     # configuration the residual pin exists for, since that short-circuit is what
     # would turn an oversized image payload into a local 400 payload_too_large.
     dashboard.upstream_stream_transport = "websocket"
-    history = _image_history("data:image/png;base64," + "A" * (1024 * 1024 + 1))
+    encoded = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * (1024 * 1024)).decode("ascii")
+    history = _image_history("data:image/png;base64," + encoded)
     response = await async_client.post("/v1/responses", json={"model": "gpt-5.4", "input": history})
     assert response.status_code == 200, response.text
     assert not upstreams
@@ -250,12 +253,12 @@ async def test_inline_image_inside_a_tool_output_reaches_bridge(async_client, pr
     history[-1] = {
         "type": "function_call_output",
         "call_id": "call_shot",
-        "output": [{"type": "input_image", "image_url": "data:image/png;base64,aGVsbG8="}],
+        "output": [{"type": "input_image", "image_url": _INLINE_PNG_URL}],
     }
     response = await async_client.post("/v1/responses", json={"model": "gpt-5.4", "input": history})
     assert response.status_code == 200, response.text
     assert len(upstreams) == 1
-    assert "data:image/png;base64,aGVsbG8=" in upstreams[0].sent_text[0]
+    assert _INLINE_PNG_URL in upstreams[0].sent_text[0]
     assert raw_calls == []
 
 
