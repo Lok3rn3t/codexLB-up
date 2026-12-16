@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, Request, Response
+from fastapi import APIRouter, Body, Depends, Query, Request, Response
 
 from app.core.audit.service import AuditActor, AuditService, AuditTarget
 from app.core.auth.dashboard_access import DashboardPrincipal, Permission
@@ -307,11 +307,12 @@ async def regenerate_api_key(
 @router.get("/{key_id}/trends", response_model=ApiKeyTrendsResponse)
 async def get_api_key_trends(
     key_id: str,
+    days: int = Query(default=7, ge=1, le=90),
     context: ApiKeysContext = Depends(get_api_keys_context),
 ) -> ApiKeyTrendsResponse:
     from app.modules.api_keys.schemas import ApiKeyTrendPoint
 
-    result = await context.service.get_key_trends(key_id)
+    result = await context.service.get_key_trends(key_id, days=days)
     if result is None:
         raise DashboardNotFoundError(f"API key not found: {key_id}")
     return ApiKeyTrendsResponse(
@@ -326,7 +327,16 @@ async def get_api_key_usage_7d(
     key_id: str,
     context: ApiKeysContext = Depends(get_api_keys_context),
 ) -> ApiKeyUsage7DayResponse:
-    result = await context.service.get_key_usage_7d(key_id)
+    return await get_api_key_usage(key_id, days=7, context=context)
+
+
+@router.get("/{key_id}/usage", response_model=ApiKeyUsage7DayResponse)
+async def get_api_key_usage(
+    key_id: str,
+    days: int = Query(default=7, ge=1, le=90),
+    context: ApiKeysContext = Depends(get_api_keys_context),
+) -> ApiKeyUsage7DayResponse:
+    result = await context.service.get_key_usage(key_id, days=days)
     if result is None:
         raise DashboardNotFoundError(f"API key not found: {key_id}")
     return ApiKeyUsage7DayResponse(
