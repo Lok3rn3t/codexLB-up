@@ -41,10 +41,57 @@ from app.modules.proxy.downstream_delivery import (
     DeliveryTracedStreamingResponse,
 )
 from app.modules.request_logs.repository import RequestLogsRepository
-from app.modules.usage.repository import AdditionalUsageRepository
+from app.modules.usage.repository import AdditionalUsageRepository, UsageRepository
 from tests.simulation.virtual_time import VirtualClock
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window", ["primary", "secondary"])
+async def test_account_quota_limit_is_persisted_and_used_by_responses(async_client, monkeypatch, window):
+    auth = _make_auth_json("quota-account", "quota@example.com")
+    imported = await async_client.post(
+        "/api/accounts/import", files={"auth_json": ("auth.json", json.dumps(auth), "application/json")}
+    )
+    assert imported.status_code == 200
+    account_id = imported.json()["accountId"]
+    path = f"/api/accounts/{account_id}/quota-limit"
+    assert (await async_client.get(path)).json() == {"accountId": account_id, "limitPercent": None}
+
+    async with SessionLocal() as session:
+        await UsageRepository(session).add_entry(
+            account_id,
+            55,
+            window=window,
+            window_minutes=300 if window == "primary" else 10080,
+            reset_at=int(time.time()) + 3600,
+        )
+
+    dispatched = []
+
+    async def fake_stream(payload, headers, access_token, account_id, **kwargs):
+        dispatched.append(account_id)
+        yield (
+            'data: {"type":"response.completed","response":{"id":"resp_quota_limit",'
+            '"object":"response","status":"completed","output":[]}}\n\n'
+        )
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", fake_stream)
+    request = {"model": "gpt-5.6-sol", "input": "quota test", "stream": False}
+    assert (await async_client.post("/v1/responses", json=request)).status_code == 200
+    assert dispatched == ["quota-account"]
+    assert (await async_client.put(path, json={"limitPercent": 55})).json()["limitPercent"] == 55
+    assert (await async_client.get(path)).json()["limitPercent"] == 55
+    blocked = await async_client.post("/v1/responses", json=request)
+    assert blocked.status_code == 503
+    assert dispatched == ["quota-account"]
+
+    assert (await async_client.put(path, json={"limitPercent": 101})).status_code == 422
+    assert (await async_client.get(path)).json()["limitPercent"] == 55
+    assert (await async_client.put(path, json={"limitPercent": None})).json()["limitPercent"] is None
+    assert (await async_client.post("/v1/responses", json=request)).status_code == 200
+    assert dispatched == ["quota-account", "quota-account"]
 
 
 @pytest.mark.asyncio

@@ -198,6 +198,15 @@ class AccountRoutingPolicyUpdateResponse(DashboardModel):
     routing_policy: str
 
 
+class AccountQuotaLimitUpdateRequest(DashboardModel):
+    limit_percent: float | None = Field(ge=0, le=100, strict=True)
+
+
+class AccountQuotaLimitResponse(DashboardModel):
+    account_id: str
+    limit_percent: float | None
+
+
 class AccountDeleteResponse(DashboardModel):
     status: str
 

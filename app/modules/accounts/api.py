@@ -39,6 +39,8 @@ from app.modules.accounts.schemas import (
     AccountPauseResponse,
     AccountProbeRequest,
     AccountProbeResponse,
+    AccountQuotaLimitResponse,
+    AccountQuotaLimitUpdateRequest,
     AccountReactivateResponse,
     AccountRoutingPolicyUpdateRequest,
     AccountRoutingPolicyUpdateResponse,
@@ -434,6 +436,38 @@ async def update_account_routing_policy(
     if not success:
         raise DashboardNotFoundError("Account not found", code="account_not_found")
     return AccountRoutingPolicyUpdateResponse(account_id=account_id, routing_policy=payload.routing_policy)
+
+
+@router.get("/{account_id}/quota-limit", response_model=AccountQuotaLimitResponse)
+async def get_account_quota_limit(
+    account_id: str,
+    _read_access=Depends(require_dashboard_permission(Permission.ACCOUNTS_READ)),
+    context: AccountsContext = Depends(get_accounts_context),
+) -> AccountQuotaLimitResponse:
+    quota_limit = await context.service.get_quota_limit(account_id)
+    if quota_limit is None:
+        raise DashboardNotFoundError("Account not found", code="account_not_found")
+    return quota_limit
+
+
+@router.put("/{account_id}/quota-limit", response_model=AccountQuotaLimitResponse)
+async def update_account_quota_limit(
+    request: Request,
+    account_id: str,
+    payload: AccountQuotaLimitUpdateRequest,
+    principal: DashboardPrincipal = Depends(require_dashboard_permission(Permission.ACCOUNTS_WRITE)),
+    context: AccountsContext = Depends(get_accounts_context),
+) -> AccountQuotaLimitResponse:
+    if not await context.service.set_quota_limit(account_id, payload.limit_percent):
+        raise DashboardNotFoundError("Account not found", code="account_not_found")
+    AuditService.log_async(
+        "account_quota_limit_updated",
+        actor_ip=request.client.host if request.client else None,
+        actor=AuditActor.from_principal(principal),
+        target=AuditTarget("account", account_id),
+        details={"limit_percent": payload.limit_percent},
+    )
+    return AccountQuotaLimitResponse(account_id=account_id, limit_percent=payload.limit_percent)
 
 
 @router.delete("/{account_id}", response_model=AccountDeleteResponse)

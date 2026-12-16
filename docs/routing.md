@@ -61,6 +61,8 @@ Account pages display each window as **percent remaining**; the sticky reallocat
 
 A lease for 10,240 tokens adds one percentage point at the default weight. For example, with 20% weekly usage, one such stream and the default 2.5-point in-flight penalty, selection uses 23.5%. The account page still shows 80% remaining. Pressure alone cannot exhaust a window.
 
+To reserve quota on an account, send `PUT /api/accounts/{account_id}/quota-limit` with `{"limitPercent": 75}`. Standard-quota selection skips the account when effective usage reaches 75% in either window. Use `GET` on the same path to read the setting, `null` to clear it, or `0` to exclude it from standard-quota selection even before the first usage sample. Requests routed through a separate additional quota can use that pool under its existing rules. [Account routing specification](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/account-routing)
+
 Idle HTTP bridges check the current dashboard stream cap when the next turn needs a slot, including sessions without an API key. Lowering a cap leaves active streams running.
 
 [Routing rules](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/account-routing) · [Admission rules](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-admission-control)
