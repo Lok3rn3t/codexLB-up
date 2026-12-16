@@ -524,6 +524,7 @@ class _ApiKeyUsageMixin:
         output_tokens = settlement.output_tokens
         cached_input_tokens = settlement.cached_input_tokens
         service_tier = settlement.service_tier
+        has_measured_usage = input_tokens is not None and output_tokens is not None
         # Images batches wait for the outcome of the normal finalize
         # transaction, including its finite database retries. The live stream
         # retry loop can outlive its short wait and charge after a 503.
@@ -582,7 +583,7 @@ class _ApiKeyUsageMixin:
                     # a failed release; retry only when the fallback itself is
                     # unconfirmed.
                     continue
-            return fallback_task.result()
+            return fallback_task.result() and not (require_usage_commit and has_measured_usage)
 
         async def _settle_once() -> bool:
             if retry_credit_usage:
@@ -608,8 +609,7 @@ class _ApiKeyUsageMixin:
                 return True
             except asyncio.CancelledError:
                 if wait_for_settlement:
-                    released = await _release_ordering_sensitive_fallback()
-                    return released and not require_usage_commit
+                    return await _release_ordering_sensitive_fallback()
                 raise
             except Exception:
                 logger.warning(
@@ -619,8 +619,7 @@ class _ApiKeyUsageMixin:
                     exc_info=True,
                 )
                 if wait_for_settlement:
-                    released = await _release_ordering_sensitive_fallback()
-                    return released and not require_usage_commit
+                    return await _release_ordering_sensitive_fallback()
                 return False
 
         # Detach unconditionally instead of shield-awaiting: for ordinary

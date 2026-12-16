@@ -3356,6 +3356,25 @@ def _image_usage_settlement_error(
     return _logged_error_json_response(request, 503, error, headers=headers)
 
 
+async def _image_batch_can_dispatch(
+    request: Request,
+    context: ProxyContext,
+    reservation: ApiKeyUsageReservationData | None,
+) -> bool:
+    connected = False
+    try:
+        connected = not await request.is_disconnected()
+        return connected
+    finally:
+        if not connected and reservation is not None:
+            await _release_reservation_best_effort(
+                reservation,
+                action="images batch disconnect before dispatch",
+                scheduler=_responses_cleanup_scheduler(context.service),
+                request_id=get_request_id() or reservation.reservation_id,
+            )
+
+
 def _sum_complete_image_counts(values: Sequence[int | None]) -> int | None:
     if any(value is None for value in values):
         return None
@@ -3545,6 +3564,9 @@ async def _proxy_images_generation_request(
             openai_validation_error(exc),
             headers=rate_limit_headers,
         )
+
+    if require_usage_commit and not await _image_batch_can_dispatch(request, context, reservation):
+        return Response(status_code=499)
 
     # We always need an upstream stream because tool_usage.image_gen only
     # appears on response.completed. For non-streaming clients we drain the
@@ -3892,6 +3914,8 @@ async def _proxy_images_edit_request(
     # See ``_proxy_images_generation_request`` for why we pass
     # ``api_key_reservation=None`` and finalize via
     # ``_finalize_image_reservation`` instead.
+    if require_usage_commit and not await _image_batch_can_dispatch(request, context, reservation):
+        return Response(status_code=499)
     upstream = context.service.stream_responses(
         responses_payload,
         request.headers,

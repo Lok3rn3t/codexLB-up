@@ -512,7 +512,10 @@ async def test_multi_image_requests_settle_each_dispatched_image(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["success", "slow_credits", "commit_failure", "disconnect", "cancel"])
+@pytest.mark.parametrize(
+    "outcome",
+    ["success", "slow_credits", "commit_failure", "release_fallback", "disconnect", "admission_disconnect", "cancel"],
+)
 async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
     async_client, app_instance, monkeypatch, caplog, outcome
 ):
@@ -532,9 +535,12 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
     assert response.status_code == 200
     key = response.json()
     calls = 0
+    admission_disconnected = False
     settlement_started = asyncio.Event()
     allow_settlement = asyncio.Event()
     finalize = ApiKeysService.finalize_usage_reservation
+    release = ApiKeysService.release_usage_reservation
+    enforce = proxy_api_module._enforce_request_limits
 
     async def finalize_usage(self, *args, **kwargs):
         if not settlement_started.is_set():
@@ -543,6 +549,20 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
             if outcome == "commit_failure":
                 raise RuntimeError("fixture cannot commit usage")
         return await finalize(self, *args, **kwargs)
+
+    async def release_usage(self, reservation_id):
+        if outcome == "release_fallback" and not settlement_started.is_set():
+            settlement_started.set()
+            await allow_settlement.wait()
+            raise RuntimeError("fixture cannot release usage on the first attempt")
+        await release(self, reservation_id)
+
+    async def enforce_limits(*args, **kwargs):
+        nonlocal admission_disconnected
+        reservation = await enforce(*args, **kwargs)
+        if outcome == "admission_disconnect" and calls == 1:
+            admission_disconnected = True
+        return reservation
 
     async def upstream(*_args, **_kwargs):
         nonlocal calls
@@ -554,24 +574,20 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
                 "item": {"type": "image_generation_call", "status": "completed", "result": f"image-{calls}"},
             }
         )
-        yield _sse(
-            {
-                "type": "response.completed",
-                "response": {
-                    "id": f"ordering-response-{calls}",
-                    "status": "completed",
-                    "tool_usage": {"image_gen": {"input_tokens": 7, "output_tokens": 13}},
-                },
-            }
-        )
+        response_data: dict[str, object] = {"id": f"ordering-response-{calls}", "status": "completed"}
+        if outcome != "release_fallback" or calls > 1:
+            response_data["tool_usage"] = {"image_gen": {"input_tokens": 7, "output_tokens": 13}}
+        yield _sse({"type": "response.completed", "response": response_data})
 
     async def fresh(self, account, **kwargs):
         return account
 
     async def disconnected(self):
-        return outcome == "disconnect" and calls == 1
+        return admission_disconnected or (outcome == "disconnect" and calls == 1)
 
     monkeypatch.setattr(ApiKeysService, "finalize_usage_reservation", finalize_usage)
+    monkeypatch.setattr(ApiKeysService, "release_usage_reservation", release_usage)
+    monkeypatch.setattr(proxy_api_module, "_enforce_request_limits", enforce_limits)
     monkeypatch.setattr(proxy_module, "core_stream_responses", upstream)
     monkeypatch.setattr(proxy_module.ProxyService, "_ensure_fresh_with_budget", fresh)
     monkeypatch.setattr(Request, "is_disconnected", disconnected)
@@ -598,7 +614,14 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
         assert task.cancelled()
     else:
         result = task.result()
-        expected_status = {"success": 200, "slow_credits": 200, "commit_failure": 503, "disconnect": 499}
+        expected_status = {
+            "success": 200,
+            "slow_credits": 200,
+            "commit_failure": 503,
+            "release_fallback": 200,
+            "disconnect": 499,
+            "admission_disconnect": 499,
+        }
         assert result.status_code == expected_status[outcome], result.text
         if outcome == "commit_failure":
             assert result.json()["error"]["code"] == "usage_settlement_failed"
@@ -606,7 +629,7 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
                 "images_route_complete route=generations model=gpt-image-2 stream=false "
                 "status=503 outcome=usage_settlement_failed"
             ) in caplog.text
-    assert calls == (2 if outcome in {"success", "slow_credits"} else 1)
+    assert calls == (2 if outcome in {"success", "slow_credits", "release_fallback"} else 1)
 
     await get_proxy_service_for_app(app_instance).drain_persistence_tasks(timeout_seconds=5)
     async with SessionLocal() as session:
@@ -615,12 +638,20 @@ async def test_multi_image_request_stops_or_waits_at_the_settlement_boundary(
             await session.scalars(select(ApiKeyUsageReservation).where(ApiKeyUsageReservation.api_key_id == key["id"]))
         ).all()
     token_limit = next(limit for limit in limits if limit.limit_type == "total_tokens")
-    expected_usage = {"success": 40, "slow_credits": 40, "commit_failure": 0, "disconnect": 20, "cancel": 20}
+    expected_usage = {
+        "success": 40,
+        "slow_credits": 40,
+        "commit_failure": 0,
+        "release_fallback": 20,
+        "disconnect": 20,
+        "admission_disconnect": 20,
+        "cancel": 20,
+    }
     assert token_limit.current_value == expected_usage[outcome]
     if outcome == "slow_credits":
         credit_limit = next(limit for limit in limits if limit.limit_type == "credits")
         assert credit_limit.current_value == 2 * (7 * 1000 + 13 * 5000)
-    assert len(reservations) == calls
+    assert len(reservations) == calls + (outcome == "admission_disconnect")
     assert all(row.status in {"released", "finalized"} for row in reservations)
 
 

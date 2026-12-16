@@ -29,6 +29,12 @@ The public generations and edits endpoints SHALL accept non-streaming batches of
 - **THEN** the service SHALL wait for confirmation before starting another operation
 - **AND** the batch SHALL stop with an error if usage cannot be confirmed
 
+#### Scenario: The client disconnects during admission
+
+- **GIVEN** the client disconnects while the service reserves quota for the next image
+- **WHEN** per-image admission completes
+- **THEN** the service SHALL release the unused reservation and skip upstream dispatch
+
 ## MODIFIED Requirements
 
 ### Requirement: OpenAI-compatible image generation endpoint
@@ -79,3 +85,31 @@ The Images adapter SHALL submit one internal `/v1/responses` request per image. 
 
 - **WHEN** an edit request includes `image` and optional `mask` multipart parts
 - **THEN** each binary part is encoded as a `data:` URL and inserted as `input_image` content in the internal Responses input
+
+### Requirement: Image routes participate in usage accounting and policy
+
+Images SHALL apply API-key model allowlists and limits to the public model and log it when the upstream response ID is known. Each reservation MUST settle once from `tool_usage.image_gen` or be released if usage is absent. The internal Responses stream MUST NOT settle it. Single-image and streaming calls SHALL retain completed results and track fallback release when finalization fails. Batches MUST confirm each charge or release.
+
+#### Scenario: API key allowed-model policy blocks gpt-image-2
+
+- **WHEN** an API key's `allowed_models` list does not include `gpt-image-2`
+- **THEN** requests to `/v1/images/generations` or `/v1/images/edits` with that model return 403 `model_not_allowed`
+
+#### Scenario: Request log surfaces the publicly requested image model
+
+- **WHEN** an Images request completes against the internal Responses host model
+- **THEN** its request log SHALL contain the public image model
+
+#### Scenario: Failed image-token settlement retains tracked release ownership
+
+- **GIVEN** a single-image or streaming request owns a reservation and captures image usage
+- **WHEN** tracked finalization fails or is cancelled before settling the reservation
+- **THEN** the completed JSON response or SSE completion SHALL remain available
+- **AND** a tracked release task SHALL retry transient release failures until success or graceful persistence drain timeout
+- **AND** successful release SHALL restore the reservation exactly once without charging from the host Responses usage
+
+#### Scenario: A batch operation receives no measured usage
+
+- **GIVEN** an image succeeds without `tool_usage.image_gen`
+- **WHEN** the reservation release succeeds on the initial attempt or its fallback
+- **THEN** the batch SHALL accept the release as confirmed settlement
