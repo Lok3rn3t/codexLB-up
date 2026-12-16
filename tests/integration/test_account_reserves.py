@@ -184,6 +184,27 @@ async def test_reserve_respects_soft_affinity_and_hard_owner_without_mutating_st
     assert recovered.account is not None and recovered.account.id == first.id
 
 
+# Adapted from @kostazol's backoff regression in #52 (70be3b46).
+@pytest.mark.parametrize(("usage", "code"), [(None, RESERVE_UNAVAILABLE), (0, RESERVE_REACHED)])
+async def test_hard_owner_backoff_fallback_respects_full_reserve(async_client, app_instance, usage, code):
+    owner = await _account("owner")
+    if usage is not None:
+        await _weekly(owner.id, usage)
+    balancer = get_proxy_service_for_app(app_instance)._load_balancer
+    await balancer.record_error_backoff(owner)
+
+    async def select_owner():
+        return await balancer.select_account(required_account_id=owner.id, required_continuity_owner=True)
+
+    assert (await balancer.select_account()).account is None
+    admitted = await select_owner()
+    assert admitted.account is not None and admitted.account.id == owner.id
+    response = await async_client.patch(f"/api/accounts/{owner.id}", json={"reserveSecondaryPercent": 100})
+    assert response.status_code == 200
+    blocked = await select_owner()
+    assert blocked.account is None and blocked.error_code == code
+
+
 @pytest.mark.parametrize("endpoint", ["/v1/responses", "/v1/responses/compact", "/backend-api/codex/alpha/search"])
 @pytest.mark.parametrize(("age", "status", "code"), [(0, 429, RESERVE_REACHED), (500, 503, RESERVE_UNAVAILABLE)])
 async def test_reserve_refuses_before_upstream_and_preserves_status(async_client, endpoint, age, status, code):
