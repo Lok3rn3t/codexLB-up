@@ -4,6 +4,7 @@ import {
 	Pencil,
 	Play,
 	RefreshCw,
+	RotateCcw,
 	Trash2,
 } from "lucide-react";
 import { lazy, Suspense, useMemo, useState } from "react";
@@ -49,6 +50,7 @@ export type ApiDetailProps = {
 	onEdit: (apiKey: ApiKey) => void;
 	onDelete: (apiKey: ApiKey) => void;
 	onRegenerate: (apiKey: ApiKey) => void;
+	onReset?: (apiKey: ApiKey) => void;
 	onToggleActive: (apiKey: ApiKey) => void;
 };
 
@@ -73,6 +75,7 @@ export function ApiDetail({
 	onEdit,
 	onDelete,
 	onRegenerate,
+	onReset,
 	onToggleActive,
 }: ApiDetailProps) {
 	const { t } = useTranslation();
@@ -232,6 +235,19 @@ export function ApiDetail({
 
 			{readOnly ? null : (
 			<div className="flex flex-wrap gap-2 border-t pt-4">
+				{onReset && apiKey.limits.length > 0 ? (
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						className="h-8 gap-1.5 text-xs"
+						onClick={() => onReset(apiKey)}
+						disabled={busy}
+					>
+						<RotateCcw className="size-3.5" aria-hidden="true" />
+						{t("apiKeys.reset.action")}
+					</Button>
+				) : null}
 				{apiKey.isActive ? (
 					<Button
 						type="button"

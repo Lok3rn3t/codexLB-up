@@ -2034,3 +2034,12 @@ The usage response MUST normalize expired upstream windows with one observation 
 #### Scenario: The last observed reset has passed
 - **WHEN** every reported upstream window reset is in the past
 - **THEN** the usage endpoint does not report the stale consumption with an expired deadline
+
+### Requirement: Operators can confirm API key counter resets
+
+The dashboard SHALL let a writer confirm one or several keys with limits by name and count. It MUST submit only resetUsage=true for those keys, keep credentials, configuration and history intact, refresh counters, and report per-key failures without hiding successes. Read-only users MUST NOT receive reset controls.
+
+#### Scenario: A selected key cannot be reset
+
+- **WHEN** an operator confirms two keys and one request fails
+- **THEN** the successful counter reset remains visible and the failed key is identified for retry

@@ -1,6 +1,6 @@
 import { summarizeTokenUsage } from "@/utils/token-usage";
 import type { TokenUsageCoverage } from "@/schemas/token-usage";
-import { Ellipsis, KeyRound, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Ellipsis, KeyRound, Pencil, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { EmptyState } from "@/components/empty-state";
@@ -103,9 +103,10 @@ export type ApiKeyTableProps = {
   onEdit: (apiKey: ApiKey) => void;
   onDelete: (apiKey: ApiKey) => void;
   onRegenerate: (apiKey: ApiKey) => void;
+  onReset?: (apiKey: ApiKey) => void;
 };
 
-export function ApiKeyTable({ keys, busy, onEdit, onDelete, onRegenerate }: ApiKeyTableProps) {
+export function ApiKeyTable({ keys, busy, onEdit, onDelete, onRegenerate, onReset }: ApiKeyTableProps) {
   const { t } = useTranslation();
   const dateDisplayFormat = useDateDisplayFormatStore((state) => state.dateDisplayFormat);
   if (keys.length === 0) {
@@ -160,6 +161,12 @@ export function ApiKeyTable({ keys, busy, onEdit, onDelete, onRegenerate }: ApiK
                       <Pencil className="size-4" />
                       {t("common.actions.edit")}
                     </DropdownMenuItem>
+                    {onReset && apiKey.limits.length > 0 ? (
+                      <DropdownMenuItem onClick={() => onReset(apiKey)}>
+                        <RotateCcw className="size-4" />
+                        {t("apiKeys.reset.action")}
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuItem onClick={() => onRegenerate(apiKey)}>
                       <RefreshCw className="size-4" />
                       {t("common.actions.regenerate")}

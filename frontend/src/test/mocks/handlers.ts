@@ -2922,6 +2922,13 @@ export const handlers = [
       }));
     }
 
+    if (payload.resetUsage && !payload.limits) {
+      overrides.limits = existing.limits.map((limit) => ({
+        ...limit,
+        currentValue: 0,
+        currentCredits: limit.currentCredits == null ? undefined : "0",
+      }));
+    }
     const updated = createApiKey({
       ...existing,
       ...overrides,
