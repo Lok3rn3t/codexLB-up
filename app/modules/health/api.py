@@ -10,6 +10,7 @@ from sqlalchemy import select as sa_select
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import __version__
 from app.core.config.settings import get_settings
 from app.core.shutdown import DRAIN_DEADLINE_HEADER
 from app.core.socket_peer import raw_socket_peer_host
@@ -163,6 +164,7 @@ async def internal_drain_status(request: Request) -> HealthCheckResponse:
     import app.core.shutdown as shutdown_state
 
     checks = {
+        "version": __version__,
         "draining": str(shutdown_state.is_draining()).lower(),
         "bridge_drain_active": str(shutdown_state.is_bridge_drain_active()).lower(),
         "in_flight": str(shutdown_state.get_in_flight()),

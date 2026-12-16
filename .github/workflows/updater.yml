@@ -1,0 +1,91 @@
+name: Updater Linux
+
+# Run the host-level probes only on a push to this repository or a manual run.
+# A contributor's fork runs its own copy on its own GitHub-hosted machines.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths:
+      - ".github/workflows/updater.yml"
+      - "app/updater/**"
+      - "app/modules/health/api.py"
+      - "app/modules/runtime/updates.py"
+      - "docs/examples/updater/**"
+      - "openspec/specs/deployment-updates/**"
+      - "tests/fixtures/updater/**"
+      - "tests/unit/test_updater_*.py"
+      - "tests/integration/test_runtime_updates.py"
+      - "tests/integration/test_updater_*.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Updater (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [posix, docker, systemd]
+    steps:
+      - name: Require a disposable GitHub-hosted runner
+        env:
+          HOST_TYPE: ${{ runner.environment }}
+        run: test "$HOST_TYPE" = "github-hosted"
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.13.16"
+          python-version: "3.13"
+          enable-cache: false
+
+      - name: Install locked test dependencies
+        run: uv sync --dev --extra updater --frozen
+
+      - name: Verify POSIX permissions, backups, recovery and dashboard API
+        if: matrix.target == 'posix'
+        run: |
+          .venv/bin/python -m pytest -v --junitxml="$RUNNER_TEMP/results.xml" \
+            tests/unit/test_updater_*.py tests/integration/test_runtime_updates.py tests/integration/test_updater_protocol.py
+
+      - name: Exercise Docker, Compose, local Portainer projects and the Nginx gate
+        if: matrix.target == 'docker'
+        env:
+          CODEX_LB_TEST_DISPOSABLE_DOCKER: "1"
+        run: |
+          docker --host unix:///var/run/docker.sock version
+          docker compose version
+          .venv/bin/python -m pytest -v --junitxml="$RUNNER_TEMP/results.xml" \
+            tests/integration/test_updater_containers.py
+
+      - name: Exercise pip and uv with an ephemeral systemd service
+        if: matrix.target == 'systemd'
+        env:
+          CODEX_LB_TEST_DISPOSABLE_SYSTEMD: "1"
+        run: |
+          test -d /run/systemd/system
+          .venv/bin/python -m pytest -v --junitxml="$RUNNER_TEMP/results.xml" \
+            tests/integration/test_updater_systemd.py
+
+      - name: Require the selected tests to run without skips
+        run: |
+          .venv/bin/python - "$RUNNER_TEMP/results.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          report = ET.parse(sys.argv[1])
+          if not report.findall(".//testcase") or report.findall(".//skipped"):
+              raise SystemExit("Updater tests were missing or skipped")
+          PY

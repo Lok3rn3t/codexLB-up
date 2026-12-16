@@ -580,6 +580,7 @@ async def test_internal_drain_start_rejects_private_network_clients():
 
 @pytest.mark.asyncio
 async def test_internal_drain_status_reports_shutdown_state():
+    from app import __version__
     from app.modules.health.api import internal_drain_status
 
     request = _drain_request("127.0.0.1")
@@ -593,6 +594,7 @@ async def test_internal_drain_status_reports_shutdown_state():
 
     assert response.status == "ok"
     assert response.checks == {
+        "version": __version__,
         "draining": "true",
         "bridge_drain_active": "true",
         "in_flight": "2",
