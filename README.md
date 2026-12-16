@@ -39,8 +39,9 @@ Maintained fork of [Soju06/codex-lb](https://github.com/Soju06/codex-lb). See th
 
 ## Quick Start
 
-**Upgrading an existing installation?** Follow the [1.27.5 maintenance steps](docs/distribution.md#upgrading-to-1275)
-before starting a new image. All writers must stop for the credit migration.
+**Upgrading an existing installation?** Follow the [1.27.6 maintenance steps](docs/distribution.md#upgrading-to-1276)
+before starting a new image. Back up the database and encryption key. Stop all
+writers before crossing the 1.27.5 credit migration.
 
 ```bash
 # Docker (recommended)
@@ -53,7 +54,7 @@ docker run -d --name codex-lb \
   ghcr.io/lok3rn3t/codexlb-up:latest
 
 # or uvx
-uvx --from "https://github.com/Lok3rn3t/codexLB-up/releases/download/v1.27.5/codexlb_up-1.27.5-py3-none-any.whl" codex-lb
+uvx --from "https://github.com/Lok3rn3t/codexLB-up/releases/download/v1.27.6/codexlb_up-1.27.6-py3-none-any.whl" codex-lb
 
 # or nix
 nix run github:Lok3rn3t/codexLB-up
@@ -67,11 +68,11 @@ see [Getting started](https://soju06.github.io/codex-lb/getting-started/).
 ### Migrating from the original codex-lb
 
 For `codex-lb==1.25.0b9` (`ghcr.io/soju06/codex-lb:1.25.0-beta.9`),
-replace the application image with `ghcr.io/lok3rn3t/codexlb-up:1.27.5`.
+replace the application image with `ghcr.io/lok3rn3t/codexlb-up:1.27.6`.
 Drain requests and pending credit reservations. Stop all writers, then back up
 the database, encryption key and data directory. Keep the existing mounts,
 environment, ports and networks. Normal startup applies the schema updates.
-Follow the [maintenance steps](docs/distribution.md#upgrading-to-1275) and
+Follow the [maintenance steps](docs/distribution.md#upgrading-to-1276) and
 [Docker migration and rollback instructions](docs/distribution.md#upgrading-from-the-original-beta9)
 before changing the image. Older versions use incompatible credit units.
 
