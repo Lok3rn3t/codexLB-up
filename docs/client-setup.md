@@ -307,9 +307,12 @@ entry below into `~/.config/opencode/opencode.json`. Set `CODEX_LB_API_KEY` in t
 environment that starts OpenCode. Replace the loopback address if the proxy
 runs elsewhere. Keep your existing OpenAI login and other provider settings.
 
-This example uses the [OpenCode 2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1)
-[provider format](https://opencode.ai/docs/providers/) and the Responses
-adapter. The `codexLB` entries in `/models` use the limits shown below.
+In [OpenCode 2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1),
+the custom [provider](https://opencode.ai/docs/providers/) needs a `package`
+to choose a protocol. Keep `@opencode/ai/providers/openai/responses` to use
+the [built-in Responses adapter](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/ai/src/providers/openai/responses.ts).
+It sends `input`, `tools` and `reasoning` to `/v1/responses` on your configured
+server and reads the streamed reply. No separate install is required.
 Remove models your key cannot access. The output limit is a client setting.
 
 Each base model offers five [reasoning efforts](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
@@ -317,14 +320,13 @@ in the [variant selector](https://opencode.ai/docs/models/#variants).
 Choose `low`, `medium`, `high`, `xhigh` or `max`. Each variant keeps
 `reasoningSummary` set to `detailed`.
 
-Three **GPT-6.3 Astra** entries share the same model ID. The
-[shortcuts](https://opencode.ai/docs/models/#aliases) send `gpt-6.3-astra`
-to `/v1/responses` and leave the service tier unchanged.
+Use the **Max** variant on **GPT-6.3 Astra** or choose the separate
+[Persistent profile](https://opencode.ai/docs/models/#aliases). Both model
+entries send `gpt-6.3-astra` and leave the service tier unchanged.
 
 | Model in OpenCode | Sent as `reasoning.effort` |
 | --- | --- |
-| GPT-6.3 Astra · codexLB | `xhigh` by default |
-| GPT-6.3 Astra Max · codexLB | `max` |
+| GPT-6.3 Astra · codexLB | `xhigh` by default, `max` when selected |
 | GPT-6.3 Astra Persistent · codexLB | `disabled` |
 
 The Persistent profile uses the value that [Codex sends for Persistent](#ultra-and-persistent-on-gpt-63-astra).
@@ -332,12 +334,11 @@ OpenCode sends a single request setting. It does not start Codex's continuation
 loop or set a deadline. A restricted API key must [allow Persistent](api-keys.md#reasoning-effort-policies).
 
 Select a model in `/models` or append `#` and the effort to its OpenCode name.
-These commands show the default, a one-time override and both shortcuts.
+These commands show the default, the Max variant and the Persistent profile.
 
 ```sh
 opencode run --model codexlb/gpt-6.3-astra "Reply with OK"
-opencode run --model "codexlb/gpt-6.3-astra#high" "Reply with OK"
-opencode run --model codexlb/gpt-6.3-astra-max "Reply with OK"
+opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
 opencode run --model codexlb/gpt-6.3-astra-persistent "Reply with OK"
 ```
 
@@ -374,13 +375,6 @@ command output private.
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
             { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
           ]
-        },
-        "gpt-6.3-astra-max": {
-          "modelID": "gpt-6.3-astra",
-          "name": "GPT-6.3 Astra Max · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
-          "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.3-astra-persistent": {
           "modelID": "gpt-6.3-astra",
