@@ -53,6 +53,12 @@ validation:
   unrecognized_links: warn
   anchors: warn
 
+# Keep links from the 1.27.7 release working without advertising old setup steps.
+not_in_nav: |
+  /update-setup.md
+  /update-deployments.md
+  /update-backups.md
+
 nav:
   - Home: index.md
   - Fork Distribution: distribution.md
@@ -69,10 +75,7 @@ nav:
   - Routing: routing.md
   - Database: database.md
   - Deployment:
-      - Dashboard Updates: updates.md
-      - Updater Setup: update-setup.md
-      - Deployment Drivers: update-deployments.md
-      - Update Backups: update-backups.md
+      - Manual Upgrades: updates.md
       - Docker: deployment/docker.md
       - Kubernetes: deployment/kubernetes.md
       - Remote Access: deployment/remote.md

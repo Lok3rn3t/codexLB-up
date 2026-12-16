@@ -41,8 +41,8 @@ Maintained fork of [Soju06/codex-lb](https://github.com/Soju06/codex-lb). See th
 
 **Upgrading an existing installation?** Follow the [1.27.7 maintenance steps](docs/distribution.md#upgrading-to-1277).
 Back up your database and encryption key. Stop all writers before crossing the
-1.27.5 credit migration. Install 1.27.7 manually. For future upgrades, set up
-[Settings → Updates](docs/updates.md) with a separate Linux updater.
+1.27.5 credit migration. Install releases manually. If you configured the
+[optional 1.27.7 service](docs/updates.md#retire-the-1277-service), retire it before upgrading.
 
 ```bash
 # Docker (recommended)

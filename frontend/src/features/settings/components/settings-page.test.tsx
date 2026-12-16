@@ -263,11 +263,20 @@ describe("SettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "Show advanced settings" }));
   }
 
+  it("ignores the retired updates deep link even for administrators", () => {
+    renderSettings("/settings#updates");
+
+    expect(screen.getByRole("button", { name: "Show advanced settings" })).toBeInTheDocument();
+    expect(screen.queryByText("Updates")).not.toBeInTheDocument();
+    expect(screen.queryByText("Install updates automatically")).not.toBeInTheDocument();
+    expect(screen.queryByText("Check for updates")).not.toBeInTheDocument();
+  });
+
   it("keeps advanced sections collapsed and unmounted by default", () => {
     renderSettings();
 
     expect(screen.getByRole("button", { name: "Show advanced settings" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show updates" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show updates" })).not.toBeInTheDocument();
     expect(screen.queryByText("Routing Settings")).not.toBeInTheDocument();
     expect(screen.queryByText("Upstream Proxy Settings")).not.toBeInTheDocument();
     expect(screen.queryByText("Model Sources Settings")).not.toBeInTheDocument();

@@ -4,12 +4,66 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
+import re
 
 import aiohttp
 from pydantic import BaseModel
 
-from app.updater.protocol import bounded_json, json_object
-from app.updater.releases import canonical_version
+# Docker and Helm deployments using the 1.27.7 service run this command
+# inside the replacement image before they reopen traffic.
+_NUMBER = r"(0|[1-9][0-9]*)"
+_VERSION = re.compile(rf"v?{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:(?:-beta\.|b)([1-9][0-9]*))?")
+
+
+def _version(value: str) -> str:
+    if len(value) > 64 or not (match := _VERSION.fullmatch(value)):
+        raise ValueError("Invalid running version")
+    core = ".".join(match.group(1, 2, 3))
+    result = f"{core}-beta.{match[4]}" if match[4] else core
+    if len(result) > 64:
+        raise ValueError("Invalid running version")
+    return result
+
+
+def _json_object(raw: bytes | bytearray) -> dict[str, object]:
+    """Reject ambiguous health checks, including repeated version fields."""
+
+    def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result = dict(pairs)
+        if len(pairs) != len(result):
+            raise ValueError("Duplicate JSON field")
+        return result
+
+    def invalid(_: str) -> None:
+        raise ValueError("Invalid JSON constant")
+
+    try:
+        result = json.loads(raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid)
+    except RecursionError:
+        raise ValueError("Excessive JSON nesting") from None
+    if not isinstance(result, dict):
+        raise ValueError("Expected a JSON object")
+    return result
+
+
+async def _bounded_json(response: aiohttp.ClientResponse, limit: int) -> bytearray:
+    """Check the declared and actual response size, including streamed replies."""
+    if (
+        response.status != 200
+        or len(response.headers.getall("Content-Type", [])) != 1
+        or response.content_type != "application/json"
+        or "Content-Encoding" in response.headers
+        or response.content_length is not None
+        and response.content_length > limit
+    ):
+        raise ValueError("Invalid health response")
+    data = bytearray()
+    async for chunk in response.content.iter_chunked(65536):
+        if len(data) + len(chunk) > limit:
+            raise ValueError("Oversized health response")
+        data.extend(chunk)
+    return data
 
 
 class _Health(BaseModel):
@@ -19,7 +73,7 @@ class _Health(BaseModel):
 
 async def _call(session: aiohttp.ClientSession, suffix: str, *, post: bool = False) -> dict[str, str]:
     async with session.request("POST" if post else "GET", suffix, allow_redirects=False) as response:
-        payload = _Health.model_validate(json_object(await bounded_json(response, 65536)), strict=True)
+        payload = _Health.model_validate(_json_object(await _bounded_json(response, 65536)), strict=True)
         if payload.status != "ok":
             raise RuntimeError("Health probe failed")
         return payload.checks
@@ -35,7 +89,7 @@ async def _verify(session: aiohttp.ClientSession, action: str) -> str:
             raise RuntimeError("Cannot resume instance")
     while True:
         checks = await _call(session, "/internal/drain/status")
-        version = canonical_version(checks.get("version", ""))
+        version = _version(checks.get("version", ""))
         expected = "true" if action == "drain" else "false"
         if (
             checks.get("draining") != expected

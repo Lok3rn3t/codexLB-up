@@ -50,3 +50,22 @@ async def test_runtime_version_endpoint_requires_dashboard_auth_for_remote_clien
 
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "bootstrap_required"
+
+
+@pytest.mark.asyncio
+async def test_retired_deployment_routes_are_unavailable(async_client: AsyncClient) -> None:
+    routes = (
+        ("GET", ""),
+        ("POST", "/check"),
+        ("PUT", "/policy"),
+        ("POST", "/install"),
+        ("POST", "/rollback"),
+        ("POST", "/cleanup"),
+    )
+    for method, suffix in routes:
+        for ending in ("", "/"):
+            url = f"/api/runtime/updates{suffix}{ending}"
+            response = await async_client.request(method, url, follow_redirects=False)
+            # The dashboard SPA has a GET-only catch-all for unknown URLs.
+            assert response.status_code in {404, 405}, (method, url, response.status_code)
+            assert "location" not in response.headers

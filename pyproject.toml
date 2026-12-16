@@ -70,7 +70,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-updater = ["PyYAML>=6.0.5"]
 metrics = ["prometheus-client>=0.20"]
 tracing = [
     "opentelemetry-api>=1.25",

@@ -693,9 +693,6 @@ tracing = [
     { name = "opentelemetry-instrumentation-sqlalchemy" },
     { name = "opentelemetry-sdk" },
 ]
-updater = [
-    { name = "pyyaml" },
-]
 
 [package.dev-dependencies]
 dev = [
@@ -748,7 +745,6 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "python-multipart", specifier = ">=0.0.27" },
     { name = "python-socks", extras = ["asyncio"], specifier = ">=2.7.2" },
-    { name = "pyyaml", marker = "extra == 'updater'", specifier = ">=6.0.5" },
     { name = "segno", specifier = ">=1.6.6" },
     { name = "sqlalchemy", specifier = ">=2.0.57,<2.1" },
     { name = "urllib3", specifier = ">=2.8.0" },
@@ -756,7 +752,7 @@ requires-dist = [
     { name = "websockets", specifier = ">=16.0" },
     { name = "zstandard", specifier = ">=0.25.0" },
 ]
-provides-extras = ["updater", "metrics", "tracing"]
+provides-extras = ["metrics", "tracing"]
 
 [package.metadata.requires-dev]
 dev = [
