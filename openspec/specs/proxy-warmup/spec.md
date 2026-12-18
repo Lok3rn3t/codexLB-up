@@ -2,7 +2,9 @@
 
 ## Purpose
 Governs `POST /v1/warmup`, which lets API-key clients warm the accounts in their pool before real traffic so first-request latency and upstream cold starts do not reach users. It defines target-pool derivation from key scope, deterministic `normal`/`strict`/`force` mode semantics, the minimal upstream request, and the rule that warmup traffic is visible in request logs but excluded from aggregate and API-key usage accounting.
+
 ## Requirements
+
 ### Requirement: Warmup endpoint is exposed on the v1 proxy surface
 The system SHALL expose `POST /v1/warmup` on the same authenticated proxy surface as other `/v1/*` routes. The endpoint SHALL accept a JSON body with `mode` and SHALL return HTTP 200 with a structured JSON summary of submitted, skipped, and failed account warmups for every valid execution. Per-account `ProxyAuthError` and `ProxyRateLimitError` failures SHALL be represented in the `failed` summary regardless of the number of target accounts.
 
@@ -117,3 +119,35 @@ Warmup request rows SHALL be excluded from aggregate dashboard request/error/cos
 - **WHEN** a warmup request omits the required-capability carrier
 - **THEN** the existing authentication, mode, account-scope, and fan-out behavior remains in effect
 
+### Requirement: Synthetic traffic respects personal reserves
+
+Synthetic traffic SHALL honor enabled per-account reserves, including scheduled starts. Operators MUST be able to resume routing by clearing a reserve without rotating credentials.
+
+#### Scenario: A protected account would otherwise warm up
+
+- **WHEN** the account is at the configured quota floor
+- **THEN** the proxy does not spend that account's reserved capacity on a new warm-up
+
+### Requirement: Warmup fallback for missing compact capability
+
+When an upstream compact warmup returns HTTP 404, the proxy SHALL recheck local dispatch policy and, if allowed, attempt plain Responses warmup once on the same account and route. The proxy SHALL treat the fallback as successful only after an explicit completed event and SHALL record only observed usage.
+
+#### Scenario: An upstream accepts plain Responses after rejecting compact warmup
+
+- **GIVEN** a compact warmup returns HTTP 404
+- **WHEN** a plain Responses request on the same account yields a completed terminal
+- **THEN** the warmup SHALL report success and preserve any observed usage
+
+#### Scenario: The plain Responses stream ends without completion
+
+- **GIVEN** the proxy started a plain Responses warmup after a compact 404
+- **WHEN** the upstream stream ends without a completed terminal
+- **THEN** the warmup SHALL report failure
+- **AND** the proxy SHALL release the unfinished stream
+
+#### Scenario: A personal reserve changes before the fallback
+
+- **GIVEN** an account could send a compact probe and the provider returned HTTP 404
+- **WHEN** a newly configured reserve blocks the next dispatch
+- **THEN** the proxy MUST suppress the plain Responses request and report the local reason
+- **AND** the refusal MUST NOT count as a provider failure

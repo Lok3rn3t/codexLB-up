@@ -1291,3 +1291,28 @@ The proxy MUST reject new work for a paused or deactivated owner and for a store
 - **GIVEN** an explicitly rejected access token with an expiry one hour away
 - **WHEN** a new request selects an account or reuses a bridge
 - **THEN** that account is unavailable until its access is restored
+
+### Requirement: Personal quota reserves apply to each protected account
+
+Operators SHALL be able to protect a percentage of each account's five-hour and weekly quota independently. Routing MUST exclude an account at or below either configured reserve, including sticky and fallback paths. An enabled reserve MUST block new work when its window lacks usable recent data. A hard owner MUST NOT silently change and already dispatched work MUST finish. The control MUST NOT mutate provider status. Zero SHALL disable a window.
+
+#### Scenario: An account has a weekly reserve of fifteen percent
+
+- **WHEN** the weekly usage reaches 85 percent
+- **THEN** new work skips the account until fresh usage is below that threshold or the operator changes the reserve
+
+### Requirement: Dashboard diagnostics honor quota reserves
+
+An operator-confirmed diagnostic MUST respect personal reserves. Cache isolation plans and runs SHALL exclude accounts at a reserve threshold or without fresh readings for a protected window. Each diagnostic MUST check eligibility again before sending model traffic. A local refusal MUST leave provider health unchanged.
+
+#### Scenario: The selected diagnostic account has a reserve
+
+- **WHEN** the account reaches its configured reserve or lacks usable data for a protected window
+- **THEN** the dashboard account test reports a local conflict without sending a model request
+- **AND** clearing that reserve restores the existing test path if other policy checks pass
+
+#### Scenario: A cache probe account becomes protected
+
+- **WHEN** a reserve starts blocking an account after the cache test selects it
+- **THEN** the affected call reports a local error without sending a model request
+- **AND** the next plan excludes the account until it becomes eligible again

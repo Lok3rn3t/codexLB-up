@@ -1,4 +1,4 @@
-import { Flame, Shield, ShieldCheck } from "lucide-react";
+import { CalendarDays, Flame, Shield, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
@@ -134,6 +134,23 @@ export function AccountListItem({
         ) : null}
         <StatusBadge status={status} title={statusEligibilityHint} />
       </div>
+      {account.subscriptionExpiresOn || account.routingBlock === "reserve" || account.routingBlock === "cooldown" ? (
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+          {account.subscriptionExpiresOn ? (
+            <span className="inline-flex items-center gap-1 text-muted-foreground">
+              <CalendarDays className="size-3" aria-hidden="true" />
+              <time dateTime={account.subscriptionExpiresOn}>
+                {t("accounts.routing.ends", { date: account.subscriptionExpiresOn })}
+              </time>
+            </span>
+          ) : null}
+          {account.routingBlock === "reserve" || account.routingBlock === "cooldown" ? (
+            <span className="font-medium text-amber-700 dark:text-amber-300">
+              {t(account.routingBlock === "reserve" ? "accounts.routing.reserveLabel" : "accounts.routing.cooldownLabel")}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <div
         className={cn(
           "mt-2 grid gap-2",

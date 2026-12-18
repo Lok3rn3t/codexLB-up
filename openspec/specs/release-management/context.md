@@ -130,3 +130,25 @@ See the [release decision, compatibility checks and migration review](releases/1
 ## Stable 1.27.5 publication
 
 See the [release decision and migration timings](releases/1.27.5.md) and the [dependency review](releases/1.27.5-dependencies.md).
+
+## Refreshing distribution packages
+
+An unchanged base image can have newer packages in the distribution repositories. The CI and release builds refresh the Rust, Bun and Python base stages on each build. See the [cache behavior](../../changes/archive/2026-12-16-refresh-container-package-layers/context.md) and [dependency review](../../changes/archive/2026-12-16-refresh-container-package-layers/dependency-review.md) for the local Buildx command and verification limits.
+
+## Stable 1.27.6 publication
+
+See the [release decision, account migration rehearsal, contributor credits and build checks](releases/1.27.6.md).
+
+## Stable 1.27.7 publication
+
+See the [release decision, updater setup and upgrade rehearsal](releases/1.27.7.md).
+The Helm example in the release notes selects the existing external database
+mode and links to the bundled installation guide. A bare chart install uses
+a placeholder password and lacks a first-install migration path.
+
+## Stable 1.27.8 publication
+
+See the [release decision and manual upgrade checks](releases/1.27.8.md).
+The optional deployment operator is retired. The footer continues to link
+to the latest stable release. Separately installed services require
+[explicit retirement](../deployment-updates/context.md).

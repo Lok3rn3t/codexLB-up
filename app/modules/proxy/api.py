@@ -15,6 +15,7 @@ from collections.abc import (
     Generator,
     Iterable,
     Mapping,
+    Sequence,
 )
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
@@ -152,6 +153,7 @@ from app.core.openai.images import (
     V1ImageResponse,
     V1ImagesEditsForm,
     V1ImagesGenerationsRequest,
+    V1ImageUsage,
 )
 from app.core.openai.model_registry import (
     UpstreamModel,
@@ -305,6 +307,7 @@ from app.modules.proxy.images_observability import (
     IMAGE_ROUTE_MODEL_STATE,
     IMAGE_ROUTE_STARTED_AT_STATE,
     IMAGE_ROUTE_STREAM_STATE,
+    ImageRoute,
     record_images_route_observability,
 )
 from app.modules.proxy.request_policy import (
@@ -1113,6 +1116,9 @@ async def codex_safety_arc(
 
 
 @router.post("/alpha/search")
+@router.post("/alpha/search/", include_in_schema=False)
+@v1_router.post("/alpha/search")
+@v1_router.post("/alpha/search/", include_in_schema=False)
 async def codex_alpha_search(
     request: Request,
     context: ProxyContext = Depends(get_proxy_context),
@@ -3240,6 +3246,7 @@ async def _prime_upstream_stream(
     upstream: AsyncIterator[str],
     rate_limit_headers: Mapping[str, str],
     *,
+    scheduler: Scheduler = REAL_SCHEDULER,
     on_error: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[AsyncIterator[str] | None, Response | None]:
     """Pull the first chunk from ``upstream`` so any error raised before the
@@ -3259,7 +3266,7 @@ async def _prime_upstream_stream(
         first_chunk = None
     except asyncio.CancelledError:
         try:
-            await _await_cleanup_deferring_cancellation(_aclose_stream(iterator))
+            await _shared_await_cleanup_deferring_cancellation(_aclose_stream(iterator), scheduler=scheduler)
         except BaseException as exc:
             logger.warning(
                 "Failed to close Images upstream stream after first-frame termination",
@@ -3267,7 +3274,7 @@ async def _prime_upstream_stream(
             )
         if on_error is not None:
             try:
-                await _await_cleanup_deferring_cancellation(on_error())
+                await _shared_await_cleanup_deferring_cancellation(on_error(), scheduler=scheduler)
             except BaseException as exc:
                 logger.warning(
                     "Failed to run Images first-frame termination cleanup",
@@ -3285,12 +3292,148 @@ async def _prime_upstream_stream(
         )
 
     async def _replay() -> AsyncIterator[str]:
-        if first_chunk is not None:
-            yield first_chunk
-        async for chunk in iterator:
-            yield chunk
+        try:
+            if first_chunk is not None:
+                yield first_chunk
+            async for chunk in iterator:
+                yield chunk
+        finally:
+            cancelled = await _shared_await_cleanup_deferring_cancellation(
+                _aclose_stream(iterator), scheduler=scheduler
+            )
+            if cancelled is not None:
+                raise cancelled
 
     return _replay(), None
+
+
+_MAX_IMAGES_PER_BATCH = 10
+
+
+async def _settle_collected_image_usage(
+    context: ProxyContext,
+    api_key: ApiKeyData | None,
+    reservation: ApiKeyUsageReservationData | None,
+    public_model: str,
+    captured: Mapping[str, object],
+    *,
+    require_usage_commit: bool = False,
+) -> bool:
+    input_tokens = captured.get("image_input_tokens")
+    output_tokens = captured.get("image_output_tokens")
+    cached_input_tokens = captured.get("image_cached_input_tokens")
+    return await _finalize_image_reservation(
+        context.service,
+        api_key,
+        reservation,
+        model=public_model,
+        input_tokens=input_tokens if isinstance(input_tokens, int) else None,
+        output_tokens=output_tokens if isinstance(output_tokens, int) else None,
+        cached_input_tokens=cached_input_tokens if isinstance(cached_input_tokens, int) else None,
+        require_usage_commit=require_usage_commit,
+    )
+
+
+def _image_usage_settlement_error(
+    request: Request,
+    headers: dict[str, str],
+    *,
+    route: ImageRoute,
+    model: str,
+    started_at: float,
+) -> Response:
+    ingress_started_at = getattr(request.state, IMAGE_ROUTE_STARTED_AT_STATE, None)
+    record_images_route_observability(
+        route=route,
+        model=model,
+        stream=False,
+        status=503,
+        outcome="usage_settlement_failed",
+        started_at=ingress_started_at if isinstance(ingress_started_at, float) else started_at,
+    )
+    error = openai_error("usage_settlement_failed", "The image usage could not be settled.", error_type="server_error")
+    return _logged_error_json_response(request, 503, error, headers=headers)
+
+
+async def _image_batch_can_dispatch(
+    request: Request,
+    context: ProxyContext,
+    reservation: ApiKeyUsageReservationData | None,
+) -> bool:
+    connected = False
+    try:
+        connected = not await request.is_disconnected()
+        return connected
+    finally:
+        if not connected and reservation is not None:
+            await _release_reservation_best_effort(
+                reservation,
+                action="images batch disconnect before dispatch",
+                scheduler=_responses_cleanup_scheduler(context.service),
+                request_id=get_request_id() or reservation.reservation_id,
+            )
+
+
+def _sum_complete_image_counts(values: Sequence[int | None]) -> int | None:
+    if any(value is None for value in values):
+        return None
+    return sum(value for value in values if value is not None)
+
+
+def _sum_image_usage_details(details: Sequence[dict[str, JsonValue] | None]) -> dict[str, JsonValue] | None:
+    if not details or any(item is None for item in details):
+        return None
+    reported = [item for item in details if item is not None]
+    totals: dict[str, JsonValue] = {}
+    for key in reported[0]:
+        values = [item.get(key) for item in reported]
+        if all(type(value) is int for value in values):
+            totals[key] = sum(cast(int, value) for value in values)
+    return totals or None
+
+
+async def _batch_image_responses(
+    request: Request,
+    *,
+    count: int,
+    streaming: bool,
+    run_one: Callable[[], Awaitable[Response]],
+) -> Response:
+    if not 2 <= count <= _MAX_IMAGES_PER_BATCH or streaming:
+        message = (
+            "n must be 1 for streaming image requests."
+            if streaming
+            else f"n must be between 1 and {_MAX_IMAGES_PER_BATCH}."
+        )
+        return _logged_error_json_response(
+            request, 400, images_service_module.make_invalid_request_error(message, param="n")
+        )
+
+    completed: list[V1ImageResponse] = []
+    headers: dict[str, str] = {}
+    for _ in range(count):
+        if await request.is_disconnected():
+            return Response(status_code=499)
+        response = await run_one()
+        if response.status_code != 200:
+            return response
+        completed.append(V1ImageResponse.model_validate_json(bytes(response.body)))
+        headers = {key: value for key, value in response.headers.items() if key != "content-length"}
+
+    reported = [result.usage for result in completed if result.usage is not None]
+    usage = None
+    if len(reported) == count:
+        totals = V1ImageUsage(
+            input_tokens=_sum_complete_image_counts([item.input_tokens for item in reported]),
+            output_tokens=_sum_complete_image_counts([item.output_tokens for item in reported]),
+            total_tokens=_sum_complete_image_counts([item.total_tokens for item in reported]),
+            input_tokens_details=_sum_image_usage_details([item.input_tokens_details for item in reported]),
+            output_tokens_details=_sum_image_usage_details([item.output_tokens_details for item in reported]),
+        )
+        if totals.model_dump(exclude_none=True):
+            usage = totals
+    result = V1ImageResponse(created=completed[0].created, data=[item.data[0] for item in completed], usage=usage)
+    return JSONResponse(result.model_dump(mode="json", exclude_none=True), headers=headers)
 
 
 async def _proxy_images_generation_request(
@@ -3299,7 +3442,21 @@ async def _proxy_images_generation_request(
     payload: V1ImagesGenerationsRequest,
     context: ProxyContext,
     api_key: ApiKeyData | None,
+    require_usage_commit: bool = False,
 ) -> Response:
+    if payload.n != 1:
+        return await _batch_image_responses(
+            request,
+            count=payload.n,
+            streaming=bool(payload.stream),
+            run_one=lambda: _proxy_images_generation_request(
+                request=request,
+                payload=payload.model_copy(update={"n": 1}),
+                context=context,
+                api_key=api_key,
+                require_usage_commit=True,
+            ),
+        )
     started_at = time.perf_counter()
     route: Literal["generations"] = "generations"
     stream_requested = bool(payload.stream)
@@ -3407,9 +3564,11 @@ async def _proxy_images_generation_request(
             headers=rate_limit_headers,
         )
 
-    # We always need an upstream stream because tool_usage.image_gen only
-    # appears on response.completed. For non-streaming clients we drain the
-    # stream and translate to a JSON envelope.
+    if require_usage_commit and not await _image_batch_can_dispatch(request, context, reservation):
+        return Response(status_code=499)
+
+    # Drain the upstream stream to capture tool_usage.image_gen from the
+    # terminal response even when the caller expects a JSON envelope.
     # Pass ``api_key_reservation=None`` so the standard stream settlement
     # in ``_settle_stream_api_key_usage`` does NOT release/finalize the
     # reservation from ``response.usage`` (which is typically empty for
@@ -3446,6 +3605,7 @@ async def _proxy_images_generation_request(
         request,
         upstream,
         rate_limit_headers,
+        scheduler=scheduler_for(context.service),
         on_error=lambda: _release_reservation(reservation),
     )
     if prime_error is not None:
@@ -3517,10 +3677,24 @@ async def _proxy_images_generation_request(
         )
 
     try:
-        response_payload, error_envelope = await images_service_module.collect_responses_stream_for_images(
-            primed_upstream,
-            captured=captured,
+        try:
+            response_payload, error_envelope = await images_service_module.collect_responses_stream_for_images(
+                primed_upstream,
+                captured=captured,
+                capture_error_usage=require_usage_commit,
+            )
+        finally:
+            cancelled = await _shared_await_cleanup_deferring_cancellation(
+                _aclose_stream(primed_upstream), scheduler=scheduler_for(context.service)
+            )
+            if cancelled is not None:
+                raise cancelled
+    except asyncio.CancelledError:
+        await _shared_await_cleanup_deferring_cancellation(
+            _settle_collected_image_usage(context, api_key, reservation, public_model, captured),
+            scheduler=scheduler_for(context.service),
         )
+        raise
     except ProxyResponseError as exc:
         await _release_reservation(reservation)
         record_images_route_observability(
@@ -3538,21 +3712,12 @@ async def _proxy_images_generation_request(
             headers=rate_limit_headers,
         )
 
+    settlement_confirmed = await _settle_collected_image_usage(
+        context, api_key, reservation, public_model, captured, require_usage_commit=require_usage_commit
+    )
     response_id = captured.get("response_id")
     if response_id and isinstance(response_id, str):
         await context.service.rewrite_request_log_model(response_id, public_model)
-    _input = captured.get("image_input_tokens")
-    _output = captured.get("image_output_tokens")
-    _cached = captured.get("image_cached_input_tokens")
-    await _finalize_image_reservation(
-        context.service,
-        api_key,
-        reservation,
-        model=public_model,
-        input_tokens=_input if isinstance(_input, int) else None,
-        output_tokens=_output if isinstance(_output, int) else None,
-        cached_input_tokens=_cached if isinstance(_cached, int) else None,
-    )
 
     if error_envelope is not None:
         error_status = _status_for_image_error_envelope(error_envelope)
@@ -3588,6 +3753,10 @@ async def _proxy_images_generation_request(
             images_result,
             headers=rate_limit_headers,
         )
+    if not settlement_confirmed:
+        return _image_usage_settlement_error(
+            request, rate_limit_headers, route=route, model=public_model, started_at=started_at
+        )
     record_images_route_observability(
         route=route,
         model=public_model,
@@ -3611,7 +3780,24 @@ async def _proxy_images_edit_request(
     context: ProxyContext,
     api_key: ApiKeyData | None,
     started_at: float,
+    require_usage_commit: bool = False,
 ) -> Response:
+    if payload.n != 1:
+        return await _batch_image_responses(
+            request,
+            count=payload.n,
+            streaming=bool(payload.stream),
+            run_one=lambda: _proxy_images_edit_request(
+                request=request,
+                payload=payload.model_copy(update={"n": 1}),
+                images=images,
+                mask=mask,
+                context=context,
+                api_key=api_key,
+                started_at=started_at,
+                require_usage_commit=True,
+            ),
+        )
     route: Literal["edits"] = "edits"
     stream_requested = bool(payload.stream)
     # Apply the API key's enforced model BEFORE validating the
@@ -3727,6 +3913,8 @@ async def _proxy_images_edit_request(
     # See ``_proxy_images_generation_request`` for why we pass
     # ``api_key_reservation=None`` and finalize via
     # ``_finalize_image_reservation`` instead.
+    if require_usage_commit and not await _image_batch_can_dispatch(request, context, reservation):
+        return Response(status_code=499)
     upstream = context.service.stream_responses(
         responses_payload,
         request.headers,
@@ -3744,6 +3932,7 @@ async def _proxy_images_edit_request(
         request,
         upstream,
         rate_limit_headers,
+        scheduler=scheduler_for(context.service),
         on_error=lambda: _release_reservation(reservation),
     )
     if prime_error is not None:
@@ -3815,10 +4004,24 @@ async def _proxy_images_edit_request(
         )
 
     try:
-        response_payload, error_envelope = await images_service_module.collect_responses_stream_for_images(
-            primed_upstream,
-            captured=captured,
+        try:
+            response_payload, error_envelope = await images_service_module.collect_responses_stream_for_images(
+                primed_upstream,
+                captured=captured,
+                capture_error_usage=require_usage_commit,
+            )
+        finally:
+            cancelled = await _shared_await_cleanup_deferring_cancellation(
+                _aclose_stream(primed_upstream), scheduler=scheduler_for(context.service)
+            )
+            if cancelled is not None:
+                raise cancelled
+    except asyncio.CancelledError:
+        await _shared_await_cleanup_deferring_cancellation(
+            _settle_collected_image_usage(context, api_key, reservation, public_model, captured),
+            scheduler=scheduler_for(context.service),
         )
+        raise
     except ProxyResponseError as exc:
         await _release_reservation(reservation)
         record_images_route_observability(
@@ -3836,21 +4039,12 @@ async def _proxy_images_edit_request(
             headers=rate_limit_headers,
         )
 
+    settlement_confirmed = await _settle_collected_image_usage(
+        context, api_key, reservation, public_model, captured, require_usage_commit=require_usage_commit
+    )
     response_id = captured.get("response_id")
     if response_id and isinstance(response_id, str):
         await context.service.rewrite_request_log_model(response_id, public_model)
-    _input = captured.get("image_input_tokens")
-    _output = captured.get("image_output_tokens")
-    _cached = captured.get("image_cached_input_tokens")
-    await _finalize_image_reservation(
-        context.service,
-        api_key,
-        reservation,
-        model=public_model,
-        input_tokens=_input if isinstance(_input, int) else None,
-        output_tokens=_output if isinstance(_output, int) else None,
-        cached_input_tokens=_cached if isinstance(_cached, int) else None,
-    )
 
     if error_envelope is not None:
         error_status = _status_for_image_error_envelope(error_envelope)
@@ -3885,6 +4079,10 @@ async def _proxy_images_edit_request(
             image_status,
             images_result,
             headers=rate_limit_headers,
+        )
+    if not settlement_confirmed:
+        return _image_usage_settlement_error(
+            request, rate_limit_headers, route=route, model=public_model, started_at=started_at
         )
     record_images_route_observability(
         route=route,
@@ -8813,11 +9011,12 @@ async def _finalize_image_reservation(
     input_tokens: int | None,
     output_tokens: int | None,
     cached_input_tokens: int | None = None,
-) -> None:
+    require_usage_commit: bool = False,
+) -> bool:
     """Transfer image-token settlement to tracked persistence ownership."""
     if reservation is None:
-        return
-    await service.settle_image_api_key_usage(
+        return True
+    return await service.settle_image_api_key_usage(
         api_key,
         reservation,
         model=model,
@@ -8825,6 +9024,7 @@ async def _finalize_image_reservation(
         output_tokens=output_tokens,
         cached_input_tokens=cached_input_tokens,
         request_id=get_request_id() or reservation.reservation_id,
+        require_usage_commit=require_usage_commit,
     )
 
 

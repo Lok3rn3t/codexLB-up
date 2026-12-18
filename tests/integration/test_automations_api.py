@@ -3,10 +3,11 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.core.clients.proxy import ProxyResponseError
 from app.core.config.dashboard_overrides import dashboard_overrides_bound
@@ -16,18 +17,21 @@ from app.core.errors import openai_error
 from app.core.openai.model_registry import ReasoningLevel, UpstreamModel, get_model_registry
 from app.core.types import JsonValue
 from app.core.utils.time import naive_utc_to_epoch, utcnow
-from app.db.models import Account, AccountStatus, AutomationJob, AutomationRun, DashboardSettings
+from app.db.models import Account, AccountStatus, AutomationJob, AutomationRun, DashboardSettings, RequestLog
 from app.db.session import SessionLocal
 from app.modules.accounts.repository import AccountsRepository
-from app.modules.automations.repository import AutomationsRepository
+from app.modules.automations.repository import AutomationRunRecord, AutomationsRepository
 from app.modules.automations.service import (
     AutomationsService,
     _manual_slot_key,
     _scheduled_cycle_key,
     _scheduled_slot_key,
 )
+from app.modules.proxy.account_cache import get_routing_availability_cache
 from app.modules.request_logs.repository import RequestLogsRepository
 from app.modules.settings.repository import SettingsRepository
+from app.modules.usage.repository import UsageRepository
+from app.modules.usage.reserves import RESERVE_REACHED, RESERVE_UNAVAILABLE
 
 pytestmark = pytest.mark.integration
 
@@ -4800,12 +4804,13 @@ async def test_automations_scheduler_finds_old_cycle_with_only_stale_running_row
 
 
 @pytest.mark.asyncio
-async def test_automations_scheduled_cycle_execution_uses_upstream_route(async_client, monkeypatch):
+@pytest.mark.parametrize("direct", [False, True])
+async def test_automations_scheduled_cycle_execution_uses_upstream_route(async_client, monkeypatch, direct):
     accounts = await _create_accounts("auto-scheduled-route-a")
     now = utcnow().replace(second=0, microsecond=0)
     compact_calls: list[dict[str, object]] = []
     resolved_accounts: list[str] = []
-    route = SimpleNamespace(mode="account", pool_id="pool", endpoint_id="endpoint")
+    route = None if direct else SimpleNamespace(mode="account_bound", pool_id="pool", endpoint_id="endpoint")
 
     async def _fake_compact(*_args, **kwargs):
         compact_calls.append(kwargs)
@@ -4854,8 +4859,181 @@ async def test_automations_scheduled_cycle_execution_uses_upstream_route(async_c
     assert executed == 1
     assert len(compact_calls) == 1
     assert resolved_accounts == [accounts[0].id]
+    assert compact_calls[0]["account_id"] == accounts[0].chatgpt_account_id
+    assert compact_calls[0]["codex_lb_account_id"] == accounts[0].id
     assert compact_calls[0]["route"] is route
-    assert compact_calls[0]["allow_direct_egress"] is False
+    assert compact_calls[0]["allow_direct_egress"] is direct
+
+
+async def _run_reserve_cycle(accounts: list[Account], *, scheduled: bool = False) -> list[AutomationRunRecord]:
+    now = utcnow().replace(second=0, microsecond=0)
+    async with SessionLocal() as session:
+        repository = AutomationsRepository(session)
+        service = AutomationsService(repository, AccountsRepository(session), RequestLogsRepository(session))
+        job = await repository.create_job(
+            name="Reserve check",
+            enabled=scheduled,
+            include_paused_accounts=False,
+            schedule_type="daily",
+            schedule_time=now.strftime("%H:%M"),
+            schedule_timezone="UTC",
+            schedule_days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+            schedule_threshold_minutes=0,
+            model="gpt-5.3-codex",
+            reasoning_effort=None,
+            prompt="ping",
+            account_ids=[account.id for account in accounts],
+        )
+        if scheduled:
+            await _set_job_updated_at(job.id, now)
+            await service.run_due_jobs(now_utc=now + timedelta(seconds=5))
+        else:
+            await service.run_now(job.id, now_utc=now)
+        return await repository.list_runs(job.id, limit=len(accounts))
+
+
+async def _record_weekly_usage(account: Account, *, stale: bool = False) -> None:
+    now = utcnow()
+    async with SessionLocal() as session:
+        await UsageRepository(session).add_entry(
+            account_id=account.id,
+            window="secondary",
+            window_minutes=10080,
+            used_percent=85,
+            recorded_at=now - timedelta(days=1) if stale else now,
+            reset_at=naive_utc_to_epoch(now) + 86400,
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scheduled", "stale", "code"), [(False, False, RESERVE_REACHED), (True, True, RESERVE_UNAVAILABLE)]
+)
+async def test_automation_reserve_edit_before_dispatch_blocks_only_its_slot(
+    async_client, monkeypatch, scheduled, stale, code
+):
+    protected, available = await _create_accounts("auto-reserve-a", "auto-reserve-b")
+    await _record_weekly_usage(protected, stale=stale)
+
+    async def edit_during_route_selection(account, *, encryptor):
+        if account.id == protected.id:
+            response = await async_client.patch(f"/api/accounts/{account.id}", json={"reserveSecondaryPercent": 15})
+            assert response.status_code == 200
+        return None
+
+    send = AsyncMock(return_value=SimpleNamespace())
+    penalize = AsyncMock()
+    monkeypatch.setattr(
+        "app.modules.automations.service._resolve_upstream_route_for_account", edit_during_route_selection
+    )
+    monkeypatch.setattr("app.modules.automations.service.core_compact_responses", send)
+    monkeypatch.setattr(AutomationsService, "_mark_permanent_account_failure", penalize)
+    runs = await _run_reserve_cycle([protected, available], scheduled=scheduled)
+
+    assert [call.kwargs["codex_lb_account_id"] for call in send.await_args_list] == [available.id]
+    assert {run.account_id: (run.status, run.attempt_count, run.error_code) for run in runs} == {
+        protected.id: ("failed", 0, code),
+        available.id: ("success", 1, None),
+    }
+    penalize.assert_not_awaited()
+    assert not get_routing_availability_cache().locally_blocked(protected.id)
+    async with SessionLocal() as session:
+        current = await session.get(Account, protected.id)
+        assert current is not None and current.status == AccountStatus.ACTIVE
+        assert await session.scalar(select(RequestLog.id).where(RequestLog.account_id == protected.id)) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_fallback", [False, True])
+async def test_automation_reserve_skips_protected_fallback_without_changing_attempts(
+    async_client, monkeypatch, has_fallback
+):
+    first, protected = await _create_accounts("auto-failover-a", "auto-failover-b")
+    accounts = [first, protected]
+    if has_fallback:
+        accounts.extend(await _create_accounts("auto-failover-c"))
+    await _record_weekly_usage(protected)
+    response = await async_client.patch(f"/api/accounts/{protected.id}", json={"reserveSecondaryPercent": 15})
+    assert response.status_code == 200
+    calls: list[str] = []
+
+    async def send(*args, codex_lb_account_id, **kwargs):
+        calls.append(codex_lb_account_id)
+        if codex_lb_account_id == first.id:
+            raise ProxyResponseError(429, openai_error("usage_limit_reached", "Provider limit reached"))
+        return SimpleNamespace()
+
+    monkeypatch.setattr("app.modules.automations.service.core_compact_responses", send)
+    runs = await _run_reserve_cycle(accounts, scheduled=True)
+
+    assert protected.id not in calls
+    assert calls.count(first.id) == 1
+    assert (protected.id, 0, RESERVE_REACHED) in [(run.account_id, run.attempt_count, run.error_code) for run in runs]
+    if has_fallback:
+        assert calls.count(accounts[2].id) == 2
+        assert (accounts[2].id, 2, "partial") in [(run.account_id, run.attempt_count, run.status) for run in runs]
+    else:
+        failed = next(run for run in runs if run.account_id == first.id)
+        assert (failed.attempt_count, failed.error_code, failed.error_message) == (
+            1,
+            "usage_limit_reached",
+            "Provider limit reached",
+        )
+
+
+@pytest.mark.asyncio
+async def test_automation_reserve_cleared_before_dispatch_uses_current_policy(async_client, monkeypatch):
+    (account,) = await _create_accounts("auto-clear-reserve")
+    path = f"/api/accounts/{account.id}"
+    assert (await async_client.patch(path, json={"reserveSecondaryPercent": 15})).status_code == 200
+
+    async def clear_during_route_selection(selected, *, encryptor):
+        assert selected.reserve_secondary_percent == 15
+        assert (await async_client.patch(path, json={"reserveSecondaryPercent": 0})).status_code == 200
+        return None
+
+    send = AsyncMock(return_value=SimpleNamespace())
+    monkeypatch.setattr(
+        "app.modules.automations.service._resolve_upstream_route_for_account", clear_during_route_selection
+    )
+    monkeypatch.setattr("app.modules.automations.service.core_compact_responses", send)
+    (run,) = await _run_reserve_cycle([account])
+
+    send.assert_awaited_once()
+    assert send.await_args_list[0].kwargs["codex_lb_account_id"] == account.id
+    assert (run.status, run.attempt_count) == ("success", 1)
+
+
+@pytest.mark.asyncio
+async def test_automation_reserve_check_cancellation_does_not_dispatch_or_penalize(async_client, monkeypatch):
+    (account,) = await _create_accounts("auto-cancel-reserve")
+    response = await async_client.patch(f"/api/accounts/{account.id}", json={"reservePrimaryPercent": 15})
+    assert response.status_code == 200
+    checking = asyncio.Event()
+
+    async def wait_for_usage(*args, **kwargs):
+        checking.set()
+        await asyncio.Event().wait()
+
+    send = AsyncMock(return_value=SimpleNamespace())
+    penalize = AsyncMock()
+    monkeypatch.setattr(UsageRepository, "latest_by_account", wait_for_usage)
+    monkeypatch.setattr("app.modules.automations.service.core_compact_responses", send)
+    monkeypatch.setattr(AutomationsService, "_mark_permanent_account_failure", penalize)
+    task = asyncio.create_task(_run_reserve_cycle([account]))
+    try:
+        await asyncio.wait_for(checking.wait(), timeout=5)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    send.assert_not_awaited()
+    penalize.assert_not_awaited()
+    async with SessionLocal() as session:
+        run = (await session.scalars(select(AutomationRun))).one()
+        assert run.status == "running" and run.error_code is None and run.attempt_count == 0
+        assert await session.scalar(select(RequestLog.id).where(RequestLog.account_id == account.id)) is None
 
 
 @pytest.mark.asyncio

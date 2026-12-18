@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from app.core.balancer.logic import error_backoff_deadline
+
 AccountLeaseKind = Literal["response_create", "stream"]
 
 MAX_SELECTION_ATTEMPTS = 4
@@ -67,6 +69,34 @@ class RuntimeState:
     # so the map only grows with models the account is discounted on).
     ttft_weight: float = 1.0
     tps_weights: dict[str, float] | None = None
+
+
+BackoffReason = Literal["burst", "overload", "errors"]
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingDeadlines:
+    cooldown_until: float | None
+    backoff_until: float | None
+    backoff_reason: BackoffReason | None
+
+    @classmethod
+    def active(cls, state: RuntimeState, now: float) -> RoutingDeadlines | None:
+        cooldown = state.cooldown_until or 0.0
+        # The selector clears its consecutive errors when a cooldown expires.
+        errors = 0.0 if cooldown and cooldown <= now else error_backoff_deadline(state.error_count, state.last_error_at)
+        deadlines: dict[BackoffReason, float] = {
+            "burst": state.burst_backoff_until or 0.0,
+            "overload": state.overload_backoff_until or 0.0,
+            "errors": errors,
+        }
+        reason = max(deadlines, key=deadlines.__getitem__)
+        backoff = deadlines[reason]
+        if max(cooldown, backoff) <= now:
+            return None
+        return cls(
+            cooldown if cooldown > now else None, backoff if backoff > now else None, reason if backoff > now else None
+        )
 
 
 @dataclass(frozen=True, slots=True)

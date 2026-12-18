@@ -6,6 +6,8 @@ import { parseDate } from "@/utils/formatters";
 export type AccountSortMode =
   | "reset_soonest"
   | "reset_latest"
+  | "expiry_asc"
+  | "expiry_desc"
   | "name_asc"
   | "name_desc"
   | "most_reset_credits"
@@ -21,6 +23,8 @@ export type AccountSortMode =
 export const ACCOUNT_SORT_OPTIONS: readonly { value: AccountSortMode; label: string }[] = [
   { value: "reset_soonest", label: "Reset time (soonest)" },
   { value: "reset_latest", label: "Reset time (latest)" },
+  { value: "expiry_asc", label: "Earliest expiry" },
+  { value: "expiry_desc", label: "Latest expiry" },
   { value: "most_reset_credits", label: "Most reset credits" },
   { value: "name_asc", label: "Name (A-Z)" },
   { value: "name_desc", label: "Name (Z-A)" },
@@ -135,6 +139,11 @@ export function sortAccountsForDisplay(
           sortMode.endsWith("_desc") ? "desc" : "asc",
         );
         if (comparison !== 0) return comparison;
+      } else if (sortMode === "expiry_asc" || sortMode === "expiry_desc") {
+        const a = left.subscriptionExpiresOn;
+        const b = right.subscriptionExpiresOn;
+        if (a && b && a !== b) return sortMode === "expiry_asc" ? a.localeCompare(b) : b.localeCompare(a);
+        if (Boolean(a) !== Boolean(b)) return a ? -1 : 1;
       } else if (sortMode === "most_reset_credits") {
         const creditComparison = compareByResetCredits(left, right);
         if (creditComparison !== 0) {

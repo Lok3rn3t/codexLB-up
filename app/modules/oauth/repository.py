@@ -23,12 +23,25 @@ DEVICE_FLOW_SLOT_KEY = "dashboard"
 
 
 def epoch_to_naive_utc(value: float | None) -> datetime | None:
-    """Convert an epoch-seconds float (as used by the in-memory store) to the
-    naive-UTC datetime the rest of the schema stores."""
+    """Convert an in-memory epoch deadline to the service's naive UTC representation."""
 
     if value is None:
         return None
     return datetime.fromtimestamp(value, tz=timezone.utc).replace(tzinfo=None)
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    """Bind an explicit UTC instant to each timezone-aware OAuth column.
+
+    asyncpg interprets naive timestamps in the client's local time zone.
+    SQLite drops the offset, so convert aware values to UTC before binding.
+    """
+
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 @dataclass(slots=True)
@@ -104,9 +117,9 @@ class OAuthFlowRepository:
             device_auth_id=record.device_auth_id,
             user_code=record.user_code,
             interval_seconds=record.interval_seconds,
-            expires_at=record.expires_at,
-            created_at=utcnow(),
-            finished_at=record.finished_at,
+            expires_at=_as_utc(record.expires_at),
+            created_at=datetime.now(timezone.utc),
+            finished_at=_as_utc(record.finished_at),
         )
         self._session.add(row)
         await self._session.commit()
@@ -143,7 +156,7 @@ class OAuthFlowRepository:
         # (e.g. a losing/duplicate device poller receiving an OAuth error for the
         # now-consumed device code). ``pending -> terminal`` and
         # ``error -> success`` remain allowed.
-        finished_at = utcnow() if status in _TERMINAL_OAUTH_STATUSES else None
+        finished_at = datetime.now(timezone.utc) if status in _TERMINAL_OAUTH_STATUSES else None
         statement = update(OAuthFlowState).where(OAuthFlowState.flow_id == flow_id)
         if status != "success":
             statement = statement.where(OAuthFlowState.status != "success")
@@ -155,13 +168,17 @@ class OAuthFlowRepository:
         return int(result.rowcount or 0) > 0
 
     async def purge_expired(self, *, terminal_keep: int) -> None:
-        now = utcnow()
+        now = datetime.now(timezone.utc)
+        # Let the database compare timestamps. SQLite can return naive values
+        # for rows already in the session, which cannot be compared to an aware cutoff in Python.
         await self._session.execute(
-            delete(OAuthFlowState).where(
+            delete(OAuthFlowState)
+            .where(
                 OAuthFlowState.status == "pending",
                 OAuthFlowState.expires_at.is_not(None),
                 OAuthFlowState.expires_at <= now,
             )
+            .execution_options(synchronize_session="fetch")
         )
         result = await self._session.execute(
             select(OAuthFlowState.flow_id)
@@ -188,7 +205,7 @@ class OAuthFlowRepository:
         every replacement so the slot is never silently left unchanged.
         """
 
-        now = utcnow()
+        now = datetime.now(timezone.utc)
         dialect = self._session.get_bind().dialect.name
         if dialect == "postgresql":
             insert_stmt = pg_insert(OAuthDeviceFlowSlot)

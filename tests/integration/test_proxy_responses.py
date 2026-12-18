@@ -41,7 +41,7 @@ from app.modules.proxy.downstream_delivery import (
     DeliveryTracedStreamingResponse,
 )
 from app.modules.request_logs.repository import RequestLogsRepository
-from app.modules.usage.repository import AdditionalUsageRepository
+from app.modules.usage.repository import AdditionalUsageRepository, UsageRepository
 from tests.simulation.virtual_time import VirtualClock
 
 pytestmark = pytest.mark.integration
@@ -431,6 +431,67 @@ async def test_proxy_responses_no_accounts(async_client):
     assert event["response"]["status"] == "failed"
     assert event["response"]["id"] == request_id
     assert event["response"]["error"]["code"] == "no_accounts"
+
+
+# Adapted from @kostazol's Responses regression in #52 (70be3b46).
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("window", "minutes", "field"),
+    [("primary", 300, "reservePrimaryPercent"), ("secondary", 10080, "reserveSecondaryPercent")],
+)
+async def test_account_quota_reserve_is_persisted_and_used_by_responses(
+    async_client, monkeypatch, window, minutes, field
+):
+    auth = _make_auth_json("quota-account", "quota@example.com")
+    imported = await async_client.post(
+        "/api/accounts/import", files={"auth_json": ("auth.json", json.dumps(auth), "application/json")}
+    )
+    assert imported.status_code == 200
+    account_id = imported.json()["accountId"]
+    path = f"/api/accounts/{account_id}"
+
+    async def summary():
+        response = await async_client.get("/api/accounts")
+        assert response.status_code == 200
+        return next(row for row in response.json()["accounts"] if row["accountId"] == account_id)
+
+    async with SessionLocal() as session:
+        await UsageRepository(session).add_entry(
+            account_id, 85, window=window, window_minutes=minutes, reset_at=int(time.time()) + 3600
+        )
+
+    dispatched = []
+
+    async def fake_stream(payload, headers, access_token, account_id, **kwargs):
+        dispatched.append(account_id)
+        yield (
+            'data: {"type":"response.completed","response":{"id":"resp_quota_reserve",'
+            '"object":"response","status":"completed","output":[]}}\n\n'
+        )
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", fake_stream)
+    request = {"model": "gpt-5.6-sol", "input": "quota test", "stream": False}
+    initial = await summary()
+    assert initial[field] == 0 and initial["reserveBlock"] is None
+    assert (await async_client.post("/v1/responses", json=request)).status_code == 200
+    assert dispatched == ["quota-account"]
+
+    assert (await async_client.patch(path, json={field: 15})).status_code == 200
+    assert (await async_client.patch(path, json={field: 101})).status_code == 422
+    protected = await summary()
+    assert protected[field] == 15
+    assert protected["configuredStatus"] == "active"
+    assert protected["reserveBlock"] == f"{window}_reached"
+    blocked = await async_client.post("/v1/responses", json=request)
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "account_usage_limit_reached"
+    assert dispatched == ["quota-account"]
+
+    assert (await async_client.patch(path, json={field: 0})).status_code == 200
+    restored = await summary()
+    assert restored[field] == 0 and restored["reserveBlock"] is None
+    assert (await async_client.post("/v1/responses", json=request)).status_code == 200
+    assert dispatched == ["quota-account", "quota-account"]
 
 
 @pytest.mark.asyncio

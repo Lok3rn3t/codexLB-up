@@ -45,3 +45,51 @@ def test_upgrade_snapshot_detects_changes_outside_the_mode(mutation: str) -> Non
         db.execute("ALTER TABLE request_logs ADD COLUMN reasoning_mode VARCHAR(16)")
         db.execute(mutation)
         assert _history(db) != original
+
+
+def _accounts(db: sqlite3.Connection, *, source: bool = False) -> str:
+    cursor = db.execute("SELECT * FROM accounts ORDER BY id")
+    return _table_digest(cursor, table="accounts", version=SOURCE_VERSION if source else "1.27.5")
+
+
+def _seed_accounts(db: sqlite3.Connection) -> str:
+    db.execute("CREATE TABLE accounts (id TEXT PRIMARY KEY, status TEXT, access_token_encrypted BLOB)")
+    db.execute("INSERT INTO accounts VALUES ('a', 'paused', X'0102'), ('b', 'active', X'0304')")
+    original = _accounts(db, source=True)
+    db.execute("ALTER TABLE accounts ADD COLUMN subscription_expires_on DATE")
+    db.execute("ALTER TABLE accounts ADD COLUMN reserve_primary_percent INTEGER NOT NULL DEFAULT 0")
+    db.execute("ALTER TABLE accounts ADD COLUMN reserve_secondary_percent INTEGER NOT NULL DEFAULT 0")
+    return original
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [("subscription_expires_on", "2027-01-01"), ("reserve_primary_percent", 10), ("reserve_secondary_percent", 15)],
+)
+def test_upgrade_snapshot_requires_each_account_default_on_every_row(column: str, value: str | int) -> None:
+    with closing(sqlite3.connect(":memory:")) as db:
+        original = _seed_accounts(db)
+        assert _accounts(db) == original
+        db.execute(f"UPDATE accounts SET {column} = ? WHERE id = 'b'", (value,))
+        with pytest.raises(AssertionError, match=f"accounts.{column}"):
+            _accounts(db)
+        db.execute(f"ALTER TABLE accounts DROP COLUMN {column}")
+        with pytest.raises(AssertionError, match=f"Missing accounts.{column}"):
+            _accounts(db)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "UPDATE accounts SET status = 'active' WHERE id = 'a'",
+        "UPDATE accounts SET access_token_encrypted = X'00' WHERE id = 'b'",
+        "DELETE FROM accounts WHERE id = 'a'",
+        "ALTER TABLE accounts RENAME COLUMN status TO state",
+        "ALTER TABLE accounts ADD COLUMN other TEXT",
+    ],
+)
+def test_upgrade_snapshot_preserves_original_account_columns_and_values(mutation: str) -> None:
+    with closing(sqlite3.connect(":memory:")) as db:
+        original = _seed_accounts(db)
+        db.execute(mutation)
+        assert _accounts(db) != original

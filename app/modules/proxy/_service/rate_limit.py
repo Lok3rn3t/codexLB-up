@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Protocol, cast
 
 from app.core import usage as usage_core
@@ -33,6 +33,7 @@ from app.modules.usage.mappers import usage_history_to_window_row
 from app.modules.usage.updater import UsageUpdater
 
 if TYPE_CHECKING:
+    from app.modules.proxy._load_balancer.types import RoutingDeadlines
     from app.modules.proxy.load_balancer import LoadBalancer
 
 
@@ -77,6 +78,10 @@ def _has_available_usage_account(
 
 
 class _RateLimitMixin:
+    async def routing_deadlines(self, account_ids: Collection[str]) -> dict[str, RoutingDeadlines]:
+        proxy = cast(_RateLimitServiceProtocol, self)
+        return await proxy._load_balancer.routing_deadlines(account_ids)
+
     async def record_account_probe_result(
         self,
         *,

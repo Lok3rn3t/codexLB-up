@@ -526,7 +526,8 @@ from app.modules.proxy.request_policy import (
     validate_model_access,
     validate_top_level_compaction_trigger_input_shape,
 )
-from app.modules.proxy.selection_errors import USAGE_LIMIT_REACHED, selection_failure_response
+from app.modules.proxy.reserve_guard import dispatch_reserve_failure, reserve_refusal
+from app.modules.proxy.selection_errors import TERMINAL_QUOTA_CODES, selection_failure_response
 from app.modules.proxy.tool_call_dedupe import (
     mark_duplicate_tool_call_downstream_event,
     rewrite_parallel_tool_call_text,
@@ -2861,6 +2862,13 @@ class _WebSocketMixin:
                         if request_state is not None and payload is not None and _is_websocket_response_create(payload):
                             # Admission can wait while the socket account is paused.
                             # Reject this unsent frame without interrupting other responses.
+                            if account is not None:
+                                failure = await dispatch_reserve_failure(
+                                    account, clock=clock, scheduler=scheduler_for(proxy)
+                                )
+                                if failure is not None:
+                                    unavailable_account_rejection = True
+                                    raise reserve_refusal(failure)
                             if account is not None and (
                                 is_account_routing_unavailable(account.id)
                                 or reauth_account_is_routing_blocked(
@@ -4129,7 +4137,7 @@ class _WebSocketMixin:
             account = selection.account
             if account is not None:
                 break
-            if selection.error_code == USAGE_LIMIT_REACHED:
+            if selection.error_code in TERMINAL_QUOTA_CODES:
                 break
 
             async def _heartbeat(remaining_seconds: float) -> None:

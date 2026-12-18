@@ -1,5 +1,58 @@
 # Changelog
 
+## [1.27.8](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.7...v1.27.8) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **updates:** The optional 1.27.7 deployment API, service entry point and updater extra are retired. Disable any separately installed service when idle and upgrade manually.
+
+### Bug Fixes
+
+* **updates:** retire the deployment operator and keep release notifications ([#69](https://github.com/Lok3rn3t/codexLB-up/issues/69)) ([66a2ad9](https://github.com/Lok3rn3t/codexLB-up/commit/66a2ad986644d2de930ef9e6bee104f4bc9216c7))
+
+## [1.27.7](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.6...v1.27.7) (2026-12-16)
+
+
+### Features
+
+* **updater:** manage verified releases, backups and rollback from Settings ([#66](https://github.com/Lok3rn3t/codexLB-up/issues/66)) ([6f50f50](https://github.com/Lok3rn3t/codexLB-up/commit/6f50f503e552691f4f965550dc3d97660ed8649e))
+
+## [1.27.6](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.5...v1.27.6) (2026-12-16)
+
+
+### Features
+
+* **accounts:** configure personal quota reserves and track subscription dates ([#57](https://github.com/Lok3rn3t/codexLB-up/issues/57)) ([2b8daaf](https://github.com/Lok3rn3t/codexLB-up/commit/2b8daaf8b3f91f9358fbfbe4a5cea34f1665e22c))
+* **api-keys:** confirm individual and bulk limit counter resets ([#55](https://github.com/Lok3rn3t/codexLB-up/issues/55)) ([163003f](https://github.com/Lok3rn3t/codexLB-up/commit/163003fced8b06234fc27acf0f2a41d48f141a6a))
+* **api-keys:** support selectable usage observation windows ([41c33d9](https://github.com/Lok3rn3t/codexLB-up/commit/41c33d94eb8eda712ea60cec5d8e62a751ddd5a2))
+* **images:** support bounded non-streaming batches ([66f037e](https://github.com/Lok3rn3t/codexLB-up/commit/66f037ea9bddde1fdfbec990e544d36fa8de5790))
+
+
+### Bug Fixes
+
+* **accounts:** honor personal reserves during diagnostics and automated pings ([724de8e](https://github.com/Lok3rn3t/codexLB-up/commit/724de8e397644795b9987750217b8100c50b8d66))
+* **api-keys:** preserve usage totals across log retention ([7697083](https://github.com/Lok3rn3t/codexLB-up/commit/7697083058184954d34d7c295169ef0d984e537f))
+* **egress:** bound account-scoped HTTP client retention ([2acbae7](https://github.com/Lok3rn3t/codexLB-up/commit/2acbae77ce28809a4d9a8e86b6ef4bae0a910798))
+* **egress:** honor account routes in quota probes and scope automation clients ([ccd4e82](https://github.com/Lok3rn3t/codexLB-up/commit/ccd4e8234962048e99484c5a1a5f87261971e99d))
+* **egress:** isolate native HTTP pools by account ([3f7b3f4](https://github.com/Lok3rn3t/codexLB-up/commit/3f7b3f4e4623d9dfd1ebe940d91c4606185d066f))
+* **images:** confirm per-image usage before continuing a batch ([a6d3c16](https://github.com/Lok3rn3t/codexLB-up/commit/a6d3c1679843bd703f488116e4ebf8b6cfdbe025))
+* **images:** handle disconnects and retries at batch admission ([fac3b8a](https://github.com/Lok3rn3t/codexLB-up/commit/fac3b8a6ddf6d89511e92707e11c6fce06107c10))
+* **images:** stop limited batches on unconfirmed usage and preserve cancellation ([60ff8d8](https://github.com/Lok3rn3t/codexLB-up/commit/60ff8d8f3ed52002c2368ab255b715e81dcbb51b))
+* **images:** validate reported token counts before charging a batch ([e5c5270](https://github.com/Lok3rn3t/codexLB-up/commit/e5c5270e74b76f8622d0561113d644596804a311))
+* **images:** wait for credit commits and report settlement failures ([f8c1968](https://github.com/Lok3rn3t/codexLB-up/commit/f8c1968ea7b4e28541b43302144aac0639239652))
+* **oauth:** check the account before reauthentication requests ([c533b8c](https://github.com/Lok3rn3t/codexLB-up/commit/c533b8c3c22abbc96d3b37e3cfe74105ce980b1f))
+* **oauth:** preserve flow deadlines across replica time zones ([2a15f8f](https://github.com/Lok3rn3t/codexLB-up/commit/2a15f8fb90e9076fb51cf7e47c0a3a1de19ae4c7))
+* **oauth:** use the target account proxy during reauthentication ([568869a](https://github.com/Lok3rn3t/codexLB-up/commit/568869a962d0f489ef440895362f2d361e781191))
+* **proxy:** admit bounded inline images on the HTTP bridge ([2bb1720](https://github.com/Lok3rn3t/codexLB-up/commit/2bb1720075b4ce95c6c942f4a4722af1194a775c))
+* **proxy:** keep incomplete inline images off the bridge ([302568c](https://github.com/Lok3rn3t/codexLB-up/commit/302568c671d225a0d6e2b5c8dcfa8c5a29312abd))
+* **proxy:** support Codex search on the v1 API prefix ([#54](https://github.com/Lok3rn3t/codexLB-up/issues/54)) ([d5591e8](https://github.com/Lok3rn3t/codexLB-up/commit/d5591e8d78f76d37d4a5e28ba6574d198c3f3536))
+* **proxy:** verify inline image signatures before bridge admission ([55d4ff3](https://github.com/Lok3rn3t/codexLB-up/commit/55d4ff31a853ed62f7cb0f9f2db593656c663bb9))
+* **warmup:** carry the local account through compact dispatch ([c1d0648](https://github.com/Lok3rn3t/codexLB-up/commit/c1d06487fbc73234652ab2d85bae21e44106cdde))
+* **warmup:** expose the upstream generator close contract ([ff7566b](https://github.com/Lok3rn3t/codexLB-up/commit/ff7566beb27c4b253b81a87ef80ede087f5e818c))
+* **warmup:** retry with plain Responses after compact 404 ([f606ac7](https://github.com/Lok3rn3t/codexLB-up/commit/f606ac72f28b5e8a9bd9f1df0c2843432b2e1648))
+* **warmup:** spread idle probes across sliding quota windows ([#56](https://github.com/Lok3rn3t/codexLB-up/issues/56)) ([fdbf14e](https://github.com/Lok3rn3t/codexLB-up/commit/fdbf14e606442cc67106bc71df3760f008fc4075))
+
 ## [1.27.5](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.4...v1.27.5) (2026-12-13)
 
 

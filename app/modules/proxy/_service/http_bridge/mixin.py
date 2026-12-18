@@ -224,7 +224,7 @@ from app.modules.proxy.continuity import (
 from app.modules.proxy.durable_bridge_coordinator import DurableBridgeLookup
 from app.modules.proxy.helpers import _forced_refresh_failure_code
 from app.modules.proxy.load_balancer import CONTINUITY_OWNER_UNAVAILABLE, AccountLease
-from app.modules.proxy.selection_errors import USAGE_LIMIT_REACHED, selection_failure_response
+from app.modules.proxy.selection_errors import TERMINAL_QUOTA_CODES, USAGE_LIMIT_REACHED, selection_failure_response
 
 logger = logging.getLogger("app.modules.proxy.service")
 T = TypeVar("T")
@@ -2193,7 +2193,7 @@ class _HTTPBridgeMixin(
                 ):
                     complete_failed_handoff()
                     raise _http_bridge_previous_response_owner_unavailable_error()
-                if selection.error_code == USAGE_LIMIT_REACHED:
+                if selection.error_code in TERMINAL_QUOTA_CODES:
                     record_selected_account_takeover(None)
                     status_code, error_payload = selection_failure_response(selection)
                     complete_failed_handoff()

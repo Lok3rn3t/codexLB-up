@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import json
 import logging
@@ -1122,6 +1123,56 @@ def _http_bridge_precreated_retry_failure_error(
         )
     message = str(exc).strip() or "HTTP bridge pre-created retry failed"
     return 502, "upstream_unavailable", message, "server_error", None
+
+
+_INLINE_IMAGE_MAX_BYTES: Final = 5_000_000
+_INLINE_PNG: Final = "data:image/png;base64"
+_INLINE_JPEG: Final = "data:image/jpeg;base64"
+
+
+def _has_inline_image_envelope(prefix: str, image: bytes) -> bool:
+    # Check transport markers only. Never decompress pixels on the event loop.
+    if prefix == _INLINE_PNG:
+        # 8-byte signature, 25-byte IHDR chunk, an IDAT chunk and 12-byte IEND.
+        return (
+            len(image) >= 58
+            and image.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+            and 0 < int.from_bytes(image[16:20], "big") < 2**31
+            and 0 < int.from_bytes(image[20:24], "big") < 2**31
+            and image.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")
+            and image.find(b"IDAT", 33) != -1
+        )
+    # Allow space for at least a one-component frame and scan between SOI and EOI.
+    return (
+        prefix == _INLINE_JPEG
+        and len(image) >= 28
+        and image.startswith(b"\xff\xd8\xff")
+        and image.endswith(b"\xff\xd9")
+        and b"\xff\xda" in image
+    )
+
+
+def _bridge_input_images_are_bounded(value: JsonValue) -> bool:
+    if isinstance(value, list):
+        return all(_bridge_input_images_are_bounded(item) for item in value)
+    if not is_json_mapping(value):
+        return True
+    if value.get("type") == "input_image":
+        image_url = value.get("image_url")
+        if not isinstance(image_url, str):
+            return False
+        prefix, separator, encoded = image_url.partition(",")
+        prefix = prefix.lower()
+        max_encoded = ((_INLINE_IMAGE_MAX_BYTES + 2) // 3) * 4
+        if not separator or prefix not in (_INLINE_PNG, _INLINE_JPEG) or len(encoded) > max_encoded:
+            return False
+        try:
+            image = base64.b64decode(encoded, validate=True)
+        except ValueError:
+            return False
+        if len(image) > _INLINE_IMAGE_MAX_BYTES or not _has_inline_image_envelope(prefix, image):
+            return False
+    return all(_bridge_input_images_are_bounded(child) for child in value.values())
 
 
 def _trim_http_bridge_previous_response_input_items(input_items: list[JsonValue]) -> list[JsonValue]:

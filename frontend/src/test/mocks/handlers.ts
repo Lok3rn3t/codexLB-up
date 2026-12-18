@@ -2,6 +2,7 @@ import { HttpResponse, http } from "msw";
 import { z } from "zod";
 
 import type { InviteDescription } from "@/features/auth/schemas";
+import { AccountUpdateRequestSchema } from "@/features/accounts/schemas";
 import type { DashboardRole, DashboardUser } from "@/features/access/api";
 import type { AuditEntry, AuthProvider, RoleMapping, ScimToken } from "@/features/organisation/api";
 
@@ -1139,12 +1140,8 @@ export const handlers = [
         { status: 404 },
       );
     }
-    const payload = (await request.json()) as {
-      securityWorkAuthorized?: boolean;
-    };
-    if (typeof payload.securityWorkAuthorized === "boolean") {
-      account.securityWorkAuthorized = payload.securityWorkAuthorized;
-    }
+    const payload = AccountUpdateRequestSchema.parse(await request.json());
+    Object.assign(account, payload);
     return HttpResponse.json({ status: "updated" });
   }),
 
@@ -2922,6 +2919,13 @@ export const handlers = [
       }));
     }
 
+    if (payload.resetUsage && !payload.limits) {
+      overrides.limits = existing.limits.map((limit) => ({
+        ...limit,
+        currentValue: 0,
+        currentCredits: limit.currentCredits == null ? undefined : "0",
+      }));
+    }
     const updated = createApiKey({
       ...existing,
       ...overrides,

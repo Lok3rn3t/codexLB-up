@@ -6,6 +6,21 @@ import { createAccountSummary } from "@/test/mocks/factories";
 
 const BOTH = "both";
 
+describe("subscription end date sorting", () => {
+  it.each([
+    ["expiry_asc", ["leap", "march", "unknown"]],
+    ["expiry_desc", ["march", "leap", "unknown"]],
+  ] as const)("places missing dates last for %s", (mode, expected) => {
+    const accounts = [
+      createAccountSummary({ accountId: "unknown", subscriptionExpiresOn: null }),
+      createAccountSummary({ accountId: "march", subscriptionExpiresOn: "2028-03-01" }),
+      createAccountSummary({ accountId: "leap", subscriptionExpiresOn: "2028-02-29" }),
+    ];
+    expect(sortAccountsForDisplay(accounts, BOTH, mode).map((account) => account.accountId)).toEqual(expected);
+    expect(accounts[0].accountId).toBe("unknown");
+  });
+});
+
 describe("sortAccountsForDisplay — most_reset_credits", () => {
   it("uses most reset credits as the default sort mode", () => {
     expect(DEFAULT_ACCOUNT_SORT_MODE).toBe("most_reset_credits");

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
+from app.core.clients.proxy import UpstreamProxyRouteTrace
 from app.core.crypto import TokenEncryptor
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, RequestLog
@@ -133,8 +134,9 @@ async def test_cancelled_warmup_settles_known_usage(
             account: Account,
             model: str,
             request_id: str,
+            route_trace: UpstreamProxyRouteTrace,
         ) -> WarmupUsage:
-            del self, account, model, request_id
+            del self, account, model, request_id, route_trace
             return WarmupUsage(
                 input_tokens=7,
                 output_tokens=3,

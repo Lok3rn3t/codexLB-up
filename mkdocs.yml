@@ -1,9 +1,9 @@
-site_name: codex-lb
+site_name: codexLB-up
 site_description: Codex load balancer and proxy for ChatGPT accounts with usage dashboard
-site_url: https://soju06.github.io/codex-lb/
-repo_url: https://github.com/Soju06/codex-lb
-repo_name: Soju06/codex-lb
-edit_uri: edit/main/docs/
+site_url: https://lok3rn3t.github.io/codexLB-up/
+repo_url: https://github.com/Lok3rn3t/codexLB-up
+repo_name: Lok3rn3t/codexLB-up
+edit_uri: edit/codexLB-up/docs/
 docs_dir: docs
 
 theme:
@@ -53,6 +53,12 @@ validation:
   unrecognized_links: warn
   anchors: warn
 
+# Keep links from the 1.27.7 release working without advertising old setup steps.
+not_in_nav: |
+  /update-setup.md
+  /update-deployments.md
+  /update-backups.md
+
 nav:
   - Home: index.md
   - Fork Distribution: distribution.md
@@ -69,6 +75,7 @@ nav:
   - Routing: routing.md
   - Database: database.md
   - Deployment:
+      - Manual Upgrades: updates.md
       - Docker: deployment/docker.md
       - Kubernetes: deployment/kubernetes.md
       - Remote Access: deployment/remote.md

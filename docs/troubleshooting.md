@@ -4,7 +4,7 @@
 
 **Why does codex-lb still say `rate_limited` when Codex Desktop says the window reset?**
 codex-lb refreshes usage on its own schedule and treats upstream samples conservatively. The full policy — refresh cadence, expiry, and why displays can briefly disagree with upstream — is documented in the
-[usage refresh policy context](https://github.com/Soju06/codex-lb/blob/main/openspec/specs/usage-refresh-policy/context.md).
+[usage refresh policy context](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/usage-refresh-policy/context.md).
 
 **How can I check whether one account can finish a response?**
 
@@ -70,8 +70,10 @@ and have no mode. See [Codex setup](client-setup.md#ultra-and-persistent-on-gpt-
 
 ## Old Codex sessions missing after migrating
 
-`codex resume` filters by `model_provider` — re-tag old sessions with the built-in retag command. See
-[session retagging](client-setup.md#migrating-from-direct-openai-session-retagging).
+In Codex CLI 0.178.0, try `codex resume --all` to include other working
+directories. Add `--include-non-interactive` for scripted runs. Only consider
+[session retagging](client-setup.md#migrating-from-direct-openai-session-retagging)
+for clients that still filter by provider.
 
 ## Locked out of the dashboard
 
@@ -96,4 +98,4 @@ puts it before the migration Job.
 
 ---
 
-*Spec: [usage-refresh-policy](https://github.com/Soju06/codex-lb/tree/main/openspec/specs/usage-refresh-policy)*
+*Spec: [usage-refresh-policy](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/usage-refresh-policy)*

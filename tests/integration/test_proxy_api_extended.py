@@ -757,8 +757,17 @@ async def test_codex_control_json_endpoints_forward_upstream(
     assert calls[0]["timeout_seconds"] > 0
 
 
+_SEARCH_PATHS = (
+    "/backend-api/codex/alpha/search",
+    "/backend-api/codex/alpha/search/",
+    "/v1/alpha/search",
+    "/v1/alpha/search/",
+)
+
+
 @pytest.mark.asyncio
-async def test_codex_alpha_search_forwards_request_and_response(async_client, monkeypatch):
+@pytest.mark.parametrize("search_path", _SEARCH_PATHS)
+async def test_codex_alpha_search_forwards_request_and_response(async_client, monkeypatch, search_path):
     await _import_account(async_client, "acc_codex_search", "codex-search@example.com")
     calls = []
     upstream_body = b'{"results":[{"title":"OpenAI","url":"https://openai.com/"}]}'
@@ -801,7 +810,8 @@ async def test_codex_alpha_search_forwards_request_and_response(async_client, mo
     payload = b'{ "query": "OpenAI official website" }'
 
     response = await async_client.post(
-        "/backend-api/codex/alpha/search?result_count=10",
+        f"{search_path}?result_count=10&site=one&site=two",
+        follow_redirects=False,
         content=payload,
         headers={"content-type": "application/json", "session_id": "search-session"},
     )
@@ -815,7 +825,7 @@ async def test_codex_alpha_search_forwards_request_and_response(async_client, mo
             "path": "alpha/search",
             "method": "POST",
             "payload": payload,
-            "query_params": [("result_count", "10")],
+            "query_params": [("result_count", "10"), ("site", "one"), ("site", "two")],
             "session_id": "search-session",
             "access_token": "access-token",
             "account_id": "acc_codex_search",
@@ -827,7 +837,21 @@ async def test_codex_alpha_search_forwards_request_and_response(async_client, mo
 
 
 @pytest.mark.asyncio
-async def test_codex_alpha_search_preserves_normalized_control_error_contract(async_client, monkeypatch):
+@pytest.mark.parametrize("search_path", _SEARCH_PATHS)
+async def test_codex_alpha_search_requires_configured_api_key(async_client, monkeypatch, search_path):
+    settings = await async_client.put("/api/settings", json={"apiKeyAuthEnabled": True})
+    assert settings.status_code == 200
+    upstream = AsyncMock()
+    monkeypatch.setattr(proxy_module.ProxyService, "codex_control_request", upstream)
+    response = await async_client.post(search_path, json={"query": "private"}, follow_redirects=False)
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_api_key"
+    upstream.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("search_path", _SEARCH_PATHS)
+async def test_codex_alpha_search_preserves_normalized_control_error_contract(async_client, monkeypatch, search_path):
     async def fake_codex_control_request(*_args, **_kwargs):
         raise ProxyResponseError(
             429,
@@ -843,7 +867,7 @@ async def test_codex_alpha_search_preserves_normalized_control_error_contract(as
     monkeypatch.setattr(proxy_module.ProxyService, "codex_control_request", fake_codex_control_request)
 
     response = await async_client.post(
-        "/backend-api/codex/alpha/search",
+        search_path,
         json={"query": "OpenAI official website"},
     )
 

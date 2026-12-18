@@ -6,6 +6,7 @@ from sqlalchemy import func, insert, literal, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.utils.time import naive_utc_to_epoch
 from app.db.models import AccountLimitWarmup
 from app.db.session import sqlite_writer_section
 
@@ -74,6 +75,15 @@ class LimitWarmupRepository:
             .exists()
         )
         insert_conditions = [~duplicate_in_tolerance_window]
+        if window == "primary_idle":
+            # Two replicas can see different relative reset timestamps in the same
+            # rolling window. Check the prior claim under the same lock as insert.
+            pending_cycle = select(AccountLimitWarmup.id).where(
+                AccountLimitWarmup.account_id == account_id,
+                AccountLimitWarmup.window == window,
+                AccountLimitWarmup.reset_at > naive_utc_to_epoch(attempted_at),
+            )
+            insert_conditions.append(~pending_cycle.exists())
         if require_no_prior_attempt:
             prior_account_attempt = (
                 select(AccountLimitWarmup.id).where(AccountLimitWarmup.account_id == account_id).exists()

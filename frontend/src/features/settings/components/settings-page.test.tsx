@@ -158,6 +158,10 @@ vi.mock("@/features/sticky-sessions/components/sticky-sessions-section", () => (
   },
 }));
 
+vi.mock("@/features/cache-probe/components/cache-isolation-probe-section", () => ({
+  CacheIsolationProbeSection: () => <div>Cache Isolation Probe</div>,
+}));
+
 vi.mock("@/features/model-sources/components/model-sources-settings", () => ({
   ModelSourcesSettings: (props: unknown) => {
     modelSourcesSettingsMock(props);
@@ -259,10 +263,20 @@ describe("SettingsPage", () => {
     await user.click(screen.getByRole("button", { name: "Show advanced settings" }));
   }
 
+  it("ignores the retired updates deep link even for administrators", () => {
+    renderSettings("/settings#updates");
+
+    expect(screen.getByRole("button", { name: "Show advanced settings" })).toBeInTheDocument();
+    expect(screen.queryByText("Updates")).not.toBeInTheDocument();
+    expect(screen.queryByText("Install updates automatically")).not.toBeInTheDocument();
+    expect(screen.queryByText("Check for updates")).not.toBeInTheDocument();
+  });
+
   it("keeps advanced sections collapsed and unmounted by default", () => {
     renderSettings();
 
     expect(screen.getByRole("button", { name: "Show advanced settings" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show updates" })).not.toBeInTheDocument();
     expect(screen.queryByText("Routing Settings")).not.toBeInTheDocument();
     expect(screen.queryByText("Upstream Proxy Settings")).not.toBeInTheDocument();
     expect(screen.queryByText("Model Sources Settings")).not.toBeInTheDocument();
@@ -297,6 +311,7 @@ describe("SettingsPage", () => {
     renderSettings();
 
     expect(screen.queryByText("Read-only access")).not.toBeInTheDocument();
+    expect(screen.queryByText("Updates")).not.toBeInTheDocument();
     expect(apiKeysSectionMock).toHaveBeenCalledWith(
       expect.objectContaining({ disabled: false, policyControlsDisabled: true }),
     );

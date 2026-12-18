@@ -45,10 +45,8 @@ def _usage(
 ) -> UsageHistory:
     window_minutes = {"primary": 300, "secondary": 10_080, "monthly": 43_200}[window]
     if recorded_at is None:
-        recorded_at = datetime.fromtimestamp(
-            reset_at - window_minutes * 60,
-            tz=timezone.utc,
-        ).replace(tzinfo=None)
+        # Synthetic long windows can start before the Unix epoch on Windows.
+        recorded_at = datetime(1970, 1, 1) + timedelta(seconds=reset_at - window_minutes * 60)
     return UsageHistory(
         account_id=account_id,
         used_percent=used_percent,
@@ -1735,6 +1733,70 @@ async def test_staggered_idle_warmup_blocks_outside_account_slot(monkeypatch) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cause", ["superseded", "placeholder"])
+async def test_idle_warmup_never_claims_an_unusable_window(monkeypatch, cause: str) -> None:
+    repo = FakeWarmupRepo()
+    sender = FakeSender()
+    service = LimitWarmupService(repo, FakeRequestLogsRepo(), sender=sender)
+    account = _account("protected")
+    start = 1_800_000_000
+    now = datetime.fromtimestamp(start, tz=timezone.utc).replace(tzinfo=None)
+    monkeypatch.setattr(limit_warmup_service, "utcnow", lambda: now)
+    primary = _usage(account.id, used_percent=0, reset_at=start + 18_000, recorded_at=now)
+    weekly = _usage(account.id, used_percent=85, reset_at=start + 85_000, window="secondary", recorded_at=now)
+    if cause == "superseded":
+        primary.recorded_at = now - timedelta(seconds=30)
+    else:
+        primary.window_minutes = 0
+    await service.run_after_usage_refresh(
+        accounts=[account],
+        settings=_settings(limit_warmup_staggered_idle_enabled=True, limit_warmup_cooldown_seconds=0),
+        before_primary={},
+        after_primary={account.id: primary},
+        before_secondary={},
+        after_secondary={account.id: weekly},
+        refresh_started_at=now - timedelta(seconds=30),
+    )
+    assert not sender.calls and not repo.rows
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sliding", [False, True])
+async def test_idle_warmup_reaches_each_short_slot_without_repeating(monkeypatch, sliding: bool) -> None:
+    repo = FakeWarmupRepo()
+    sender = FakeSender()
+    service = LimitWarmupService(repo, FakeRequestLogsRepo(), sender=sender)
+    short = [_account(f"short-{i}") for i in range(4)]
+    cohort = [_account("long"), _account("monthly"), *short]
+    settings = _settings(limit_warmup_staggered_idle_enabled=True, limit_warmup_cooldown_seconds=0)
+    start = 1_800_000_000
+    before = {}
+    for offset in range(0, 18_000, 30):
+        now = datetime.fromtimestamp(start + offset, tz=timezone.utc).replace(tzinfo=None)
+        monkeypatch.setattr(limit_warmup_service, "utcnow", lambda now=now: now)
+        reset = start + 18_000 + (offset if sliding else 0)
+        primary = {a.id: _usage(a.id, used_percent=0, reset_at=reset, recorded_at=now) for a in short}
+        primary["long"] = _usage("long", used_percent=0, reset_at=reset, recorded_at=now)
+        primary["long"].window_minutes = 10_080
+        await service.run_after_usage_refresh(
+            accounts=cohort,
+            settings=settings,
+            before_primary=before,
+            after_primary=primary,
+            before_secondary={},
+            after_secondary={
+                "monthly": _usage("monthly", window="monthly", used_percent=0, reset_at=reset, recorded_at=now)
+            },
+            refresh_started_at=now,
+        )
+        before = primary
+    assert [a for a, _ in sender.calls] == [a.id for a in short]
+    assert [row.reset_at for row in repo.rows] == [
+        start + 18_000 + (slot * 4500 if sliding else 0) for slot in range(4)
+    ]
+
+
+@pytest.mark.asyncio
 async def test_staggered_idle_warmup_prestarts_once_per_cycle(monkeypatch) -> None:
     monkeypatch.setattr(
         limit_warmup_service,
@@ -2278,3 +2340,28 @@ async def test_recent_attempt_cooldown_does_not_block_distinct_reset() -> None:
 
     assert sender.calls == [(account.id, "gpt-5.1-codex-mini")]
     assert [(row.reset_at, row.status) for row in repo.rows] == [(1000, "failed"), (3000, "succeeded")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", ["reserve", "missing"])
+async def test_idle_warmup_never_claims_a_protected_account(monkeypatch, cause: str) -> None:
+    repo = FakeWarmupRepo()
+    sender = FakeSender()
+    service = LimitWarmupService(repo, FakeRequestLogsRepo(), sender=sender)
+    account = _account("protected")
+    start = 1_800_000_000
+    now = datetime.fromtimestamp(start, tz=timezone.utc).replace(tzinfo=None)
+    monkeypatch.setattr(limit_warmup_service, "utcnow", lambda: now)
+    primary = _usage(account.id, used_percent=0, reset_at=start + 18_000, recorded_at=now)
+    weekly = _usage(account.id, used_percent=85, reset_at=start + 85_000, window="secondary", recorded_at=now)
+    account.reserve_secondary_percent = 15
+    await service.run_after_usage_refresh(
+        accounts=[account],
+        settings=_settings(limit_warmup_staggered_idle_enabled=True, limit_warmup_cooldown_seconds=0),
+        before_primary={},
+        after_primary={account.id: primary},
+        before_secondary={},
+        after_secondary={} if cause == "missing" else {account.id: weekly},
+        refresh_started_at=now - timedelta(seconds=30),
+    )
+    assert not sender.calls and not repo.rows

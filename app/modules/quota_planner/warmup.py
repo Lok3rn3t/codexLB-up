@@ -10,7 +10,7 @@ from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import usage as usage_core
-from app.core.clients.proxy import stream_responses
+from app.core.clients.proxy import UpstreamProxyRouteTrace, stream_responses
 from app.core.config.dashboard_overrides import dashboard_overrides_bound, effective_settings
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
@@ -18,6 +18,7 @@ from app.core.crypto import TokenEncryptor
 from app.core.openai.parsing import parse_sse_event
 from app.core.openai.requests import ResponsesRequest
 from app.core.resilience.toggles import bind_resilience_toggles
+from app.core.upstream_proxy import UpstreamProxyRouteError, resolve_upstream_route
 from app.core.utils.shared_future import _await_cleanup_deferring_cancellation
 from app.core.utils.time import naive_utc_to_epoch, utcnow
 from app.db.models import Account, AccountStatus, DashboardSettings, QuotaPlannerDecision
@@ -30,8 +31,10 @@ from app.modules.api_keys.service import (
     ApiKeyRequestUsageBudget,
     ApiKeysService,
 )
+from app.modules.proxy.reserve_guard import dispatch_reserve_failure
 from app.modules.request_logs.repository import RequestLogsRepository
 from app.modules.usage.repository import UsageRepository
+from app.modules.usage.reserves import has_reserve, reserve_block, reserve_failure
 from app.modules.usage.updater import UsageUpdater
 
 from .logic import SHORT_WINDOW_MAX_MINUTES, PlannerSettings
@@ -260,6 +263,7 @@ class QuotaWarmupService:
 
         started = time.monotonic()
         reservation_finalized = False
+        route_trace = UpstreamProxyRouteTrace()
         try:
             # The probe must run under the same effective stream budget the
             # claim lease floors at (``_warmup_claim_ttl_seconds``); otherwise a
@@ -272,6 +276,7 @@ class QuotaWarmupService:
                     account=account,
                     model=resolved_model,
                     request_id=request_id,
+                    route_trace=route_trace,
                 )
             if reservation_id is not None:
                 settlement_cancellation = await _await_cleanup_deferring_cancellation(
@@ -300,6 +305,10 @@ class QuotaWarmupService:
                 error_code=None,
                 transport="quota_planner",
                 request_kind=WARMUP_REQUEST_KIND,
+                upstream_proxy_route_mode=route_trace.mode,
+                upstream_proxy_pool_id=route_trace.pool_id,
+                upstream_proxy_endpoint_id=route_trace.endpoint_id,
+                upstream_proxy_fallback_used=route_trace.fallback_used,
             )
             await self._try_record_warmup_effect(
                 account,
@@ -334,6 +343,7 @@ class QuotaWarmupService:
                 )
             raise
         except Exception as exc:
+            route_error = exc if isinstance(exc, UpstreamProxyRouteError) else None
             if reservation_id is not None:
                 await self._api_keys.fail_usage_reservation(
                     reservation_id,
@@ -355,13 +365,21 @@ class QuotaWarmupService:
                 error_message=str(exc),
                 transport="quota_planner",
                 request_kind=WARMUP_REQUEST_KIND,
+                upstream_proxy_route_mode=route_trace.mode,
+                upstream_proxy_pool_id=route_error.pool_id if route_error else route_trace.pool_id,
+                upstream_proxy_endpoint_id=route_trace.endpoint_id,
+                upstream_proxy_fallback_used=route_trace.fallback_used,
+                upstream_proxy_fail_closed_reason=route_error.reason if route_error else None,
             )
-            await self._try_record_warmup_effect(
-                account,
-                resolved_model,
-                source="warmup_probe",
-                confidence="failed",
-            )
+            # Don't open a second upstream request to measure a probe when
+            # resolution failed or the proxy never returned a response.
+            if route_error is None and (route_trace.mode == "direct" or route_trace.fallback_used is not None):
+                await self._try_record_warmup_effect(
+                    account,
+                    resolved_model,
+                    source="warmup_probe",
+                    confidence="failed",
+                )
             row = await self._planner.update_decision_status(
                 decision.id,
                 status="failed",
@@ -537,6 +555,12 @@ class QuotaWarmupService:
             return False, f"account_status_{account.status.value}"
 
         latest = (await self._usage.latest_by_account()).get(account.id)
+        if has_reserve(account):
+            secondary = (await self._usage.latest_by_account(window="secondary")).get(account.id)
+            monthly = (await self._usage.latest_by_account(window="monthly")).get(account.id)
+            block = reserve_block(account, latest, secondary, monthly=monthly, now=time.time())
+            if block is not None:
+                return False, reserve_failure(block)[0]
         if _sample_blocks_short_window_planning(latest):
             return False, "no_short_window"
         if await self._short_window_superseded(account, latest):
@@ -587,7 +611,22 @@ class QuotaWarmupService:
                 return True
         return False
 
-    async def _send_warmup_probe(self, *, account: Account, model: str, request_id: str) -> WarmupUsage:
+    async def _send_warmup_probe(
+        self, *, account: Account, model: str, request_id: str, route_trace: UpstreamProxyRouteTrace
+    ) -> WarmupUsage:
+        route = await resolve_upstream_route(
+            self._session,
+            account_id=account.id,
+            operation="quota_planner_warmup",
+            scope="account",
+            encryptor=self._encryptor,
+        )
+        if route is not None:
+            # Keep the selected endpoint if the connection fails. The client
+            # records the actual endpoint and fallback flag on response.
+            route_trace.mode = route.mode
+            route_trace.pool_id = route.pool_id
+            route_trace.endpoint_id = route.endpoint_id
         payload = ResponsesRequest.model_validate(
             {
                 "model": model,
@@ -605,12 +644,19 @@ class QuotaWarmupService:
         # C2-3 resilience toggles: background probe, no request snapshot to
         # inherit; take one here so the breaker gate follows the dashboard.
         bind_resilience_toggles(await get_settings_cache().get())
+        refusal = await dispatch_reserve_failure(account)
+        if refusal is not None:
+            raise RuntimeError(refusal[1])
         async for event_block in stream_responses(
             payload,
             headers,
             access_token,
             upstream_account_id,
             raise_for_status=True,
+            route=route,
+            route_trace=route_trace,
+            allow_direct_egress=route is None,
+            codex_lb_account_id=account.id,
             # The probe's own live signals must not pre-write fresh usage
             # rows: _record_warmup_effect measures the post-probe window via
             # its controlled refresh, which would otherwise skip as fresh

@@ -23,6 +23,7 @@ from app.core.middleware.multipart_content_encoding import raise_for_unsupported
 from app.core.multipart import ACCOUNT_IMPORT_MULTIPART_POLICY, bounded_multipart_form, read_bounded_upload
 from app.core.multipart_fields import required_upload
 from app.core.upstream_proxy import UpstreamProxyRouteError
+from app.core.utils.time import from_epoch_seconds
 from app.dependencies import AccountsContext, get_accounts_context, get_proxy_service_for_app
 from app.modules.accounts.diagnostics import DiagnosticBlockedError
 from app.modules.accounts.repository import AccountIdentityConflictError
@@ -101,12 +102,23 @@ _ACCOUNT_IMPORT_OPENAPI_EXTRA = {
 
 @router.get("", response_model=AccountsResponse)
 async def list_accounts(
+    request: Request,
     principal: DashboardPrincipal = Depends(validate_dashboard_session),
     context: AccountsContext = Depends(get_accounts_context),
 ) -> AccountsResponse:
     accounts = await context.service.list_accounts(
         redact_identity=not principal.has(Permission.ACCOUNTS_WRITE),
     )
+    deadlines = await get_proxy_service_for_app(request.app).routing_deadlines([a.account_id for a in accounts])
+    for account in accounts:
+        observed = deadlines.get(account.account_id)
+        if observed is None:
+            continue
+        if observed.cooldown_until is not None and account.routing_block is None:
+            account.routing_block = "cooldown"
+            account.routing_blocked_until = from_epoch_seconds(observed.cooldown_until)
+        account.routing_deprioritized_until = from_epoch_seconds(observed.backoff_until)
+        account.routing_deprioritized_reason = observed.backoff_reason
     return AccountsResponse(accounts=accounts)
 
 
@@ -272,13 +284,14 @@ async def update_account(
     principal: DashboardPrincipal = Depends(require_dashboard_permission(Permission.ACCOUNTS_WRITE)),
     context: AccountsContext = Depends(get_accounts_context),
 ) -> AccountUpdateResponse:
-    changed_fields = [field for field, value in payload.model_dump(exclude_unset=True).items() if value is not None]
+    changed_fields = [
+        field
+        for field, value in payload.model_dump(exclude_unset=True).items()
+        if value is not None or field == "subscription_expires_on"
+    ]
     if not changed_fields:
         raise DashboardBadRequestError("No supported account fields to update", code="empty_account_update")
-    success = await context.service.update_account(
-        account_id,
-        security_work_authorized=payload.security_work_authorized,
-    )
+    success = await context.service.update_account(account_id, payload)
     if not success:
         raise DashboardNotFoundError("Account not found", code="account_not_found")
     AuditService.log_async(

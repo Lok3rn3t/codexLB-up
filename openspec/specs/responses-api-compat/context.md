@@ -484,3 +484,7 @@ For example, a repeated function call followed by its result needs only the resu
 The submission cooldown check runs before reconnect or send. A stale-anchor replay must also claim its captured retry generation before joining the pending queue. A refusal at either check is local to this submission. The timeout code alone cannot distinguish it from a disconnected upstream.
 
 For example, with 11.2 seconds of cooldown left, a blocked continuation receives HTTP 503 with `Retry-After: 12`. If the response has already started, the stream carries `retry: 12000` and a single `response.failed` event. The original upstream attempt may have run. This classification does not establish replay eligibility. A fresh request still needs the existing independent proof for HTTP fallback.
+
+## Standalone search with a versioned base URL
+
+Codex can append `alpha/search` to a configured base URL ending in `/v1`. Both `POST /v1/alpha/search` and `POST /backend-api/codex/alpha/search` accept a final slash without redirecting the body. Both paths use the authenticated control handler, including its capability checks, original media type, repeated query parameters and upstream error status. A supported client and model are still necessary for search. See [#2128](https://github.com/Soju06/codex-lb/issues/2128).

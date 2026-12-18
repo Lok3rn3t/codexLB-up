@@ -1,23 +1,34 @@
 # user-documentation Specification
 
 ## Purpose
-Contracts for user-facing documentation: the published mkdocs-material site (strict builds, deploy from `main`, spec backlinks on behavior pages) and the entry-point documents — a README that stays a quickstart and a fully commented, zero-drift `.env.example` — so detailed material lives on the docs site instead of re-growing the README. OpenSpec remains the normative SSOT; docs pages render behavior, they do not define it.
+Contracts for user-facing documentation: the published mkdocs-material site (strict builds, deploy from `codexLB-up`, spec backlinks on behavior pages) and the entry-point documents — a README that stays a quickstart and a fully commented, zero-drift `.env.example` — so detailed material lives on the docs site instead of re-growing the README. OpenSpec remains the normative SSOT; docs pages render behavior, they do not define it.
+
 ## Requirements
+
 ### Requirement: Documentation site builds strictly and deploys from main
 
-The repository SHALL contain a mkdocs-material documentation site (`mkdocs.yml` with `docs_dir: docs`) published at https://soju06.github.io/codex-lb/. A dedicated GitHub Actions workflow SHALL build the site with `mkdocs build --strict` on every pull request that touches docs inputs and on pushes to `main`, and SHALL deploy to GitHub Pages only for non-pull-request events on `main`. The deploy job MUST use least-privilege permissions (`pages: write`, `id-token: write` scoped to the deploy job) and MUST NOT cancel in-flight deploys.
+The repository SHALL publish a strict MkDocs Material site at
+https://lok3rn3t.github.io/codexLB-up/ from `docs/` on the main development
+branch `codexLB-up`. Pull requests changing site inputs SHALL run
+`mkdocs build --strict`. Only non-pull-request runs on that branch MAY upload
+the Pages artifact and deploy it. Only the deploy job SHALL have Pages write
+and OIDC permissions. Deployments MUST NOT be cancelled in flight.
+
+#### Scenario: Project identity
+
+- **WHEN** a reader opens the site
+- **THEN** it identifies the independent fork and links to the original repository and documentation
 
 #### Scenario: PR with a broken internal docs link fails the build
 
-- **GIVEN** a pull request editing a page under `docs/` with a link to a nonexistent page or anchor
-- **WHEN** the Docs workflow runs
-- **THEN** `mkdocs build --strict` fails the build check
-- **AND** no Pages deploy is attempted for the pull request
+- **WHEN** a pull request introduces a broken internal page or anchor
+- **THEN** the strict build fails and there is no deployment
 
 #### Scenario: Push to main deploys the site
 
-- **WHEN** a commit touching `docs/**` or `mkdocs.yml` lands on `main`
-- **THEN** the workflow builds the site strictly, uploads the Pages artifact, and deploys it to the `github-pages` environment
+- **WHEN** documentation inputs change on `codexLB-up` and the strict build succeeds
+- **THEN** the workflow deploys to `github-pages` with project-relative assets
+- **AND** edit links and specification links target the fork
 
 ### Requirement: Docs pages link their governing OpenSpec capability
 
@@ -30,7 +41,11 @@ OpenSpec remains the normative source of truth. Every docs page that documents s
 
 ### Requirement: README stays a quickstart
 
-`README.md` SHALL remain a slim quickstart: hero screenshots, feature summary, Quick Start, a single in-README client configuration path (Codex CLI) with a table linking other clients to the docs site, configuration and data pointers, documentation links, and development notes. Detailed operational content (auth modes, routing guide, database runbooks, Kubernetes, remote setup, per-client walkthroughs) SHALL live on the documentation site instead. The README SHALL carry a prominent link to the documentation site and SHALL keep the all-contributors generated block between its `ALL-CONTRIBUTORS-LIST` markers. `README.zh-CN.md` SHALL carry a banner identifying the English documentation site as canonical.
+The README SHALL keep the original quick start, feature summary, contributor
+table and its `ALL-CONTRIBUTORS-LIST` markers. It MUST include synthetic
+dashboard screenshots, one inline Codex CLI setup, links to other clients,
+configuration, data and development notes. Operational runbooks SHALL stay on
+the documentation site. Both READMEs MUST link to the canonical English site.
 
 #### Scenario: Moved content is reachable from the README
 
@@ -39,8 +54,8 @@ OpenSpec remains the normative source of truth. Every docs page that documents s
 
 #### Scenario: Contributors block survives the diet
 
-- **WHEN** the all-contributors bot regenerates the contributors table
-- **THEN** the `ALL-CONTRIBUTORS-LIST:START`/`:END` markers still exist in `README.md` and the update applies cleanly
+- **WHEN** the contributors table is updated
+- **THEN** the existing contributors and their upstream work remain credited alongside fork contributions
 
 ### Requirement: .env.example is a commented zero-drift sample
 
@@ -63,24 +78,20 @@ OpenSpec remains the normative source of truth. Every docs page that documents s
 
 The documentation site SHALL include a settings reference page
 (`docs/reference/settings.md`) generated from `Settings.model_fields` by
-`scripts/generate_settings_reference.py`. The page SHALL list, for every
-setting, its environment variable name — the `CODEX_LB_`-prefixed name, or,
-for a setting declared with explicit validation aliases, the primary alias
-followed by the remaining aliases — its type, and its default
-(environment-derived defaults rendered symbolically), grouped by functional
-area; it SHALL document the bare `PORT` special case, the
-`CODEX_LB_ENV_FILE` bootstrap variable, and the `CODEX_LB_WORKERS_PER_INSTANCE`
-startup guard (which is not a setting), SHALL list the process-level
-environment variables codex-lb honors without making them settings
-(third-party or POSIX conventions read by the launcher, libraries, or frozen
-migrations), and SHALL list the removed (`_REMOVED_SETTINGS`) env names
-sourced from the code. The generated page SHALL be
-checked into the repository so the strict docs build stays hermetic, SHALL
-carry a header identifying it as generated, and SHALL link the owning
-OpenSpec capability. CI unit tests MUST fail when the checked-in page differs
-from regenerated output, when the settings surface exceeds its ratchet
-(lower-only without a simplicity-budget decision), or when an uncommented
-`.env.example` assignment differs from the code default.
+`scripts/generate_settings_reference.py`. The repository SHALL include the
+generated page so strict builds work offline. CI unit tests MUST enforce
+regeneration, the settings count limit and the defaults in `.env.example`.
+
+#### Scenario: Settings reference contents
+- **WHEN** the reference is generated
+- **THEN** each setting appears by functional area with its `CODEX_LB_` name or ordered validation aliases, type and default
+- **AND** environment-derived defaults appear symbolically
+- **AND** the page explains bare `PORT`, bootstrap variable `CODEX_LB_ENV_FILE` and startup guard `CODEX_LB_WORKERS_PER_INSTANCE`
+- **AND** the startup guard and third-party or POSIX variables read by the launcher, libraries or frozen migrations remain outside the settings count
+
+#### Scenario: Example defaults match the code
+- **WHEN** an uncommented `.env.example` assignment differs from its code default
+- **THEN** the unit tests fail
 
 #### Scenario: Settings change without regeneration fails CI
 - **GIVEN** a change to `Settings` fields in `app/core/config/settings.py`
@@ -96,6 +107,7 @@ from regenerated output, when the settings surface exceeds its ratchet
 #### Scenario: Settings surface growth trips the ratchet
 - **WHEN** the number of `Settings` fields exceeds the ratchet value
 - **THEN** the ratchet unit test fails, forcing a simplicity-budget discussion before the surface grows
+- **AND** the settings count limit can only decrease without a simplicity-budget decision
 
 #### Scenario: Aliased setting renders every env name
 - **WHEN** a setting is declared with validation aliases (for example `forwarded_allow_ips`)
@@ -113,3 +125,52 @@ from regenerated output, when the settings surface exceeds its ratchet
 - **THEN** its "Removed" section lists exactly the names in `_REMOVED_SETTINGS`
 - **AND** the page has no deprecated-env-alias list
 
+### Requirement: Client configuration examples
+
+Client examples SHALL reference published model IDs. The OpenCode example
+MUST isolate the proxy from the built-in OpenAI provider, use an environment
+variable for the key, and send Responses requests. Base model defaults and
+variants SHALL use fixed efforts. The example MUST NOT send literal
+`ultra` or `persistent` values as reasoning efforts.
+
+#### Scenario: Choosing a model-specific effort
+
+- **WHEN** a user selects a reasoning variant on a base model
+- **THEN** available choices are the supported subset of `low`, `medium`, `high`, `xhigh` and `max`
+- **AND** the selected variant keeps the detailed reasoning summary
+
+#### Scenario: Selecting the Max alias
+
+- **WHEN** a user looks for the former Max alias in the model picker
+- **THEN** the example offers Max as a variant on the base model only
+
+#### Scenario: Selecting Max on GPT-6.3 Astra
+
+- **WHEN** a user selects `codexlb/gpt-6.3-astra#max` in OpenCode
+- **THEN** the Responses request targets `gpt-6.3-astra` with fixed effort `max` and no service tier override
+
+#### Scenario: Selecting the Persistent alias
+
+- **WHEN** a user selects the dedicated GPT-6.3 Astra Persistent profile
+- **THEN** the request targets `gpt-6.3-astra` with `reasoning.effort` set to `disabled` and no service tier override
+- **AND** the guide explains that OpenCode does not provide the Codex continuation loop through this setting
+
+### Requirement: Client examples isolate proxy credentials
+
+The published Codex, OpenCode, OpenClaw, Hermes and Python SDK examples MUST use
+the documented Responses transport. Examples for a protected proxy SHALL read
+the proxy API key from `CODEX_LB_API_KEY`. The Codex examples MUST NOT opt into
+forwarding credentials from OpenAI sign-in.
+
+#### Scenario: Setting up an ordinary Codex provider
+
+- **WHEN** a user follows the quick start or downloads the Codex example
+- **THEN** both select the same ordinary model, provider and effort
+- **AND** the ordinary provider has no required-capability header
+- **AND** the separate named profile continues to require its own proxy key
+
+#### Scenario: Using the compatible API
+
+- **WHEN** a user selects a model from the OpenCode, OpenClaw, Hermes or Python SDK guide
+- **THEN** the configured provider targets the v1 Responses endpoint
+- **AND** the documented default context budget, when specified, matches the bundled catalog

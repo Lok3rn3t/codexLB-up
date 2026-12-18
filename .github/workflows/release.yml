@@ -231,6 +231,11 @@ jobs:
           context: .
           file: Dockerfile
           pull: true
+          # Distribution fixes can arrive without a new base image digest.
+          no-cache-filters: |
+            rust-base
+            bun-base
+            python-base
           platforms: linux/amd64,linux/arm64
           outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
@@ -334,7 +339,7 @@ jobs:
         run: test -s trivy-results.sarif
 
       - name: Upload Trivy scan results to GitHub Security
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         if: ${{ success() && hashFiles('trivy-results.sarif') != '' }}
         with:
           sarif_file: trivy-results.sarif
@@ -467,25 +472,23 @@ jobs:
           is_prerelease = os.environ.get("IS_PRERELEASE") == "true"
           prev_tag = ""
 
-          if is_prerelease:
-              proc = subprocess.run(
-                  ["git", "describe", "--tags", "--abbrev=0", f"{tag_name}^"],
-                  check=False,
-                  text=True,
-                  stdout=subprocess.PIPE,
-                  stderr=subprocess.DEVNULL,
-              )
-              if proc.returncode == 0:
-                  prev_tag = proc.stdout.strip()
-          else:
-              proc = subprocess.run(
-                  ["git", "tag", "--merged", f"{tag_name}^", "--sort=-v:refname"],
-                  check=True,
-                  text=True,
-                  stdout=subprocess.PIPE,
-              )
-              stable_tag = re.compile(r"^v\d+\.\d+\.\d+$")
-              prev_tag = next((tag for tag in proc.stdout.splitlines() if stable_tag.fullmatch(tag)), "")
+          # Stable releases compare with the latest stable ancestor. For
+          # previews, retain git describe's nearest reachable release.
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          parent = git("rev-list", "-1", "--parents", tag_name).split()[1:2]
+          if parent:
+              names = git("tag", "--merged", parent[0], "--sort=-v:refname").splitlines()
+              version = r"v[0-9]+\.[0-9]+\.[0-9]+"
+              if is_prerelease:
+                  version += r"(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?"
+              releases = [name for name in names if re.fullmatch(version, name)]
+              if releases and is_prerelease:
+                  matches = [f"--match={name}" for name in releases]
+                  prev_tag = git("describe", "--tags", "--abbrev=0", *matches, parent[0])
+              elif releases:
+                  prev_tag = releases[0]
 
           release_range = f"{prev_tag}..{tag_name}" if prev_tag else tag_name
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
@@ -509,20 +512,38 @@ jobs:
               core.setFailed("Missing TAG_NAME");
               return;
             }
-            const authoredNotes = `.github/release-notes/${tag}.md`;
-            if (fs.existsSync(authoredNotes)) {
-              fs.copyFileSync(authoredNotes, "release_notes.md");
-              core.setOutput("tag_name", tag);
-              return;
+            let body = "";
+            try {
+              const { data } = await github.rest.repos.generateReleaseNotes({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                tag_name: tag,
+                previous_tag_name: prev,
+              });
+              body = data.body;
+            } catch (error) {
+              if (!fs.existsSync(`.github/release-notes/${tag}.md`)) {
+                throw error;
+              }
+              core.warning("GitHub could not generate the PR list. Keeping the upgrade guide and commit credits.");
             }
-            const { data } = await github.rest.repos.generateReleaseNotes({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: tag,
-              previous_tag_name: prev,
-            });
-            fs.writeFileSync("release_notes.md", `${data.body.trimEnd()}\n`);
+            fs.writeFileSync("github_release_notes.md", body);
             core.setOutput("tag_name", tag);
+
+      - name: Compose release notes and contributor credits
+        env:
+          PREV_TAG: ${{ steps.prev_tag.outputs.prev_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f scripts/release_notes.py ]]; then
+            python -m scripts.release_notes
+          elif [[ -f ".github/release-notes/${RELEASE_TAG}.md" ]]; then
+            # A rebuild may check out a tag from before the renderer existed.
+            cp ".github/release-notes/${RELEASE_TAG}.md" release_notes.md
+          else
+            cp github_release_notes.md release_notes.md
+          fi
 
       - name: Append install and contributors
         shell: bash
@@ -548,7 +569,16 @@ jobs:
             if [ "${IS_PRERELEASE}" = "true" ]; then
               helm_flags=" --devel"
             fi
-            echo "helm install codex-lb oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/codex-lb --version ${TAG_VERSION}${helm_flags}"
+            echo '```'
+            echo
+            echo "### Helm with external PostgreSQL"
+            echo
+            echo 'For a new deployment, first create a Kubernetes Secret named `codex-lb-app` in the release namespace. Set `database-url` to the async PostgreSQL URL and `encryption-key` to a Fernet key. Keep a secure backup of this key.'
+            echo
+            echo "For bundled PostgreSQL, follow the [bundled installation guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG_NAME}/deploy/helm/codex-lb/README.md#1-bundled). Set a private password and enable startup migrations for the first install."
+            echo
+            echo '```bash'
+            echo "helm install codex-lb oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/codex-lb --version ${TAG_VERSION}${helm_flags} --set postgresql.enabled=false --set auth.existingSecret=codex-lb-app"
             echo '```'
           } >> release_notes.md
 

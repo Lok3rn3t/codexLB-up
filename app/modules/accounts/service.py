@@ -44,7 +44,7 @@ from app.modules.accounts.auth_manager import AuthManager
 from app.modules.accounts.deletion import request_account_deletion_run
 from app.modules.accounts.diagnostics import diagnose_account
 from app.modules.accounts.mappers import build_account_summaries, build_account_usage_trends
-from app.modules.accounts.repository import AccountsRepository
+from app.modules.accounts.repository import AccountChanges, AccountsRepository
 from app.modules.accounts.schemas import (
     AccountAdditionalQuota,
     AccountAdditionalWindow,
@@ -58,6 +58,7 @@ from app.modules.accounts.schemas import (
     AccountRequestUsage,
     AccountSummary,
     AccountTrendsResponse,
+    AccountUpdateRequest,
     AccountUsageResetConsumeResponse,
     AccountUsageResetCredits,
     AccountUsageResetCreditsResponse,
@@ -70,6 +71,7 @@ from app.modules.limit_warmup.repository import LimitWarmupRepository
 from app.modules.proxy.account_cache import (
     clear_account_routing_unavailable,
     get_account_selection_cache,
+    get_routing_availability_cache,
     mark_account_routing_unavailable,
     propagate_account_routing_change,
 )
@@ -639,12 +641,24 @@ class AccountsService:
             await propagate_account_routing_change()
         return result
 
-    async def update_account(self, account_id: str, *, security_work_authorized: bool | None = None) -> bool:
-        result = False
-        if security_work_authorized is not None:
-            result = await self._repo.update_security_work_authorized(account_id, security_work_authorized)
+    async def update_account(self, account_id: str, payload: AccountUpdateRequest) -> bool:
+        changes: AccountChanges = {}
+        if payload.security_work_authorized is not None:
+            changes["security_work_authorized"] = payload.security_work_authorized
+        if "subscription_expires_on" in payload.model_fields_set:
+            changes["subscription_expires_on"] = payload.subscription_expires_on
+        if "reserve_primary_percent" in payload.model_fields_set:
+            changes["reserve_primary_percent"] = payload.reserve_primary_percent
+        if "reserve_secondary_percent" in payload.model_fields_set:
+            changes["reserve_secondary_percent"] = payload.reserve_secondary_percent
+        if not changes:
+            return False
+        result = await self._repo.update_preferences(account_id, changes)
         if result:
             get_account_selection_cache().invalidate()
+            if "reserve_primary_percent" in changes or "reserve_secondary_percent" in changes:
+                get_routing_availability_cache().mark_reserve_changed(account_id)
+                await propagate_account_routing_change()
         return result
 
     async def set_limit_warmup_enabled(self, account_id: str, enabled: bool) -> bool:

@@ -10,6 +10,8 @@ import { ApiKeyAuthToggle } from "@/features/api-keys/components/api-key-auth-to
 import { ApiKeyQuotaPrivacyToggle } from "@/features/api-keys/components/api-key-quota-privacy-toggle";
 import { ApiKeyCreatedDialog } from "@/features/api-keys/components/api-key-created-dialog";
 import { ApiKeyTable } from "@/features/api-keys/components/api-key-table";
+import { ApiKeyResetDialog } from "@/features/api-keys/components/api-key-reset-dialog";
+import { useAuthStore, usePermission } from "@/features/auth/hooks/use-auth";
 import { useApiKeys } from "@/features/api-keys/hooks/use-api-keys";
 import type { ApiKey, ApiKeyCreateRequest, ApiKeyUpdateRequest } from "@/features/api-keys/schemas";
 import { getErrorMessageOrNull } from "@/utils/errors";
@@ -52,15 +54,19 @@ export function ApiKeysSection({
   const editDialog = useDialogState<ApiKey>();
   const deleteDialog = useDialogState<ApiKey>();
   const createdDialog = useDialogState<string>();
+  const resetDialog = useDialogState<ApiKey[]>();
+  const mayResetKeys = usePermission("api_keys:write");
+  const canReset = useAuthStore((state) => state.canWrite) && mayResetKeys;
 
   const keys = apiKeysQuery.data ?? [];
-  const busy =
+  const limitedKeys = keys.filter((key) => key.limits.length > 0);
+  const mutationBusy =
     disabled ||
-    apiKeysQuery.isFetching ||
     createMutation.isPending ||
     updateMutation.isPending ||
     deleteMutation.isPending ||
     regenerateMutation.isPending;
+  const busy = mutationBusy || apiKeysQuery.isFetching;
 
   const mutationError = useMemo(
     () =>
@@ -85,7 +91,7 @@ export function ApiKeysSection({
 
   return (
     <section className="space-y-3 rounded-xl border bg-card p-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
             <KeySquare className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -95,9 +101,16 @@ export function ApiKeysSection({
             <p className="text-xs text-muted-foreground">{t("apiKeys.section.description")}</p>
           </div>
         </div>
-        <Button type="button" size="sm" className="h-8 text-xs" onClick={() => createDialog.show()} disabled={busy}>
-          {t("apiKeys.section.createKey")}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {canReset && limitedKeys.length > 1 ? (
+            <Button variant="outline" size="sm" className="h-8 text-xs" disabled={busy} onClick={() => resetDialog.show(limitedKeys)}>
+              {t("apiKeys.reset.bulk")}
+            </Button>
+          ) : null}
+          <Button type="button" size="sm" className="h-8 text-xs" onClick={() => createDialog.show()} disabled={busy}>
+            {t("apiKeys.section.createKey")}
+          </Button>
+        </div>
       </div>
 
       <ApiKeyAuthToggle
@@ -118,6 +131,7 @@ export function ApiKeysSection({
         keys={keys}
         busy={busy}
         onEdit={(apiKey) => editDialog.show(apiKey)}
+        onReset={canReset ? (key) => resetDialog.show([key]) : undefined}
         onDelete={(apiKey) => deleteDialog.show(apiKey)}
         onRegenerate={(apiKey) => {
           void regenerateMutation.mutateAsync(apiKey.id).then((result) => {
@@ -126,6 +140,14 @@ export function ApiKeysSection({
         }}
       />
 
+      {canReset && resetDialog.data ? (
+        <ApiKeyResetDialog
+          targets={resetDialog.data}
+          keys={keys}
+          disabled={mutationBusy}
+          onClose={resetDialog.hide}
+        />
+      ) : null}
       <ApiKeyCreateDialog
         open={createDialog.open}
         busy={createMutation.isPending}

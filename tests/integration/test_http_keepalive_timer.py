@@ -187,8 +187,12 @@ async def test_live_server_releases_protocol_after_peer_reset() -> None:
         await server.wait_closed()
 
     assert len(refs) == connections
+    assert len(lost_with) == connections
     assert all(isinstance(exc, ConnectionResetError) for exc in lost_with), lost_with
     assert not state.connections
+    # On Windows each reset traceback retains the Proactor transport through
+    # its _loop_reading frame. Drop the test's references before checking GC.
+    lost_with.clear()
     gc.collect()
     assert [ref() for ref in refs] == [None] * connections
 

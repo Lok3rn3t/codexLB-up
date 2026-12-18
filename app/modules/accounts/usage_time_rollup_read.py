@@ -29,7 +29,7 @@ apart across consumers:
   windows collapse to the full ``[since, until)`` — the readers degrade to
   the exact legacy behaviour with no kill switch.
 
-The conversation-presence primitives at the bottom follow the same
+The conversation-presence and API key totals queries follow the same
 partitioning rule but resolve it INSIDE one statement (the watermark read
 from the state row as a scalar subquery in both UNION branches) instead of
 returning raw windows: distinct conversation counts must merge folded ids
@@ -49,9 +49,23 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import BigInteger, ColumnElement, Integer, Select, and_, cast, func, literal, or_, select, union_all
+from sqlalchemy import (
+    BigInteger,
+    ColumnElement,
+    Integer,
+    Select,
+    and_,
+    case,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+    union_all,
+)
 from sqlalchemy import cast as sa_cast
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import ColumnExpressionArgument
 from sqlalchemy.sql.selectable import CompoundSelect
 
@@ -64,6 +78,7 @@ from app.db.models import (
 )
 from app.modules.accounts.usage_time_rollup import (
     _STATE_ROW_ID,
+    DIMENSION_SENTINEL,
     HOURLY_BUCKET_SECONDS,
     QUARTER_SLOT_SECONDS,
     WARMUP_REQUEST_KINDS,
@@ -346,7 +361,7 @@ def raw_windows_clause(windows: Sequence[RawWindow]) -> ColumnElement[bool]:
     return or_(*clauses)
 
 
-# --- Conversation presence primitives -------------------------------------
+# --- Single-statement hourly windows --------------------------------------
 #
 # Distinct conversation counts are not additive across the fold boundary, so
 # the conversation readers merge the folded ids and the raw-tail ids inside
@@ -361,20 +376,18 @@ def raw_windows_clause(windows: Sequence[RawWindow]) -> ColumnElement[bool]:
 # the additive conversation-request totals (each raw row contributes 1).
 
 
-def _conversation_watermark_subquery() -> ColumnElement:
-    """The conversation watermark (naive-UTC), NULL when the state row is
-    missing, as a scalar subquery evaluated once per statement."""
-    return (
-        select(AccountUsageRollupState.conversation_folded_through)
-        .where(AccountUsageRollupState.id == _STATE_ROW_ID)
-        .scalar_subquery()
+def decode_dimension(column: InstrumentedAttribute[str]) -> ColumnElement[str | None]:
+    """SQL equivalent of from_dimension for joining a folded key to live rows."""
+    return case(
+        (column == DIMENSION_SENTINEL, None),
+        (func.substr(column, 1, 1) == DIMENSION_SENTINEL, func.substr(column, 2)),
+        else_=column,
     )
 
 
-def _conversation_watermark_epoch_subquery(session: AsyncSession) -> ColumnElement:
-    """Epoch seconds of the conversation watermark (whole hours, so the
+def _watermark_epoch_subquery(session: AsyncSession, column: InstrumentedAttribute[datetime]) -> ColumnElement:
+    """Epoch seconds of an hourly watermark (whole hours, so the
     conversion is exact), dialect-split like the bucket expressions."""
-    column = AccountUsageRollupState.conversation_folded_through
     if session.get_bind().dialect.name == "postgresql":
         epoch = cast(func.floor(func.extract("epoch", column)), BigInteger)
     else:
@@ -405,7 +418,7 @@ def _conversation_folded_select(
     # empty folded segment (the raw branch then covers the whole window).
     conditions: list[ColumnElement[bool]] = [
         rollup.bucket_epoch >= epoch_seconds(ceil_to_grid(since, HOURLY_BUCKET_SECONDS)),
-        rollup.bucket_epoch < _conversation_watermark_epoch_subquery(session),
+        rollup.bucket_epoch < _watermark_epoch_subquery(session, AccountUsageRollupState.conversation_folded_through),
     ]
     if until is not None:
         conditions.append(rollup.bucket_epoch < epoch_seconds(floor_to_grid(until, HOURLY_BUCKET_SECONDS)))
@@ -426,7 +439,9 @@ def _conversation_folded_select(
     return select(*columns).where(and_(*conditions))
 
 
-def _conversation_tail_start(session: AsyncSession, lo: datetime, hi: datetime | None) -> ColumnElement:
+def _tail_start(
+    session: AsyncSession, lo: datetime, hi: datetime | None, column: InstrumentedAttribute[datetime]
+) -> ColumnElement:
     """Start of the un-folded raw tail, ``greatest(lo, least(coalesce(W, lo),
     hi))``: the watermark clamped into the folded range ``[lo, hi)``.
 
@@ -437,13 +452,13 @@ def _conversation_tail_start(session: AsyncSession, lo: datetime, hi: datetime |
     at ``lo`` and the raw complement degrades to the caller's full window,
     exactly like the legacy raw read.
     """
-    watermark = func.coalesce(_conversation_watermark_subquery(), lo)
+    watermark = func.coalesce(select(column).where(AccountUsageRollupState.id == _STATE_ROW_ID).scalar_subquery(), lo)
     clamped = watermark if hi is None else _least_fn(session)(watermark, hi)
     return _greatest_fn(session)(lo, clamped)
 
 
-def _conversation_raw_complement_clause(
-    session: AsyncSession, lo: datetime, hi: datetime | None
+def _raw_complement_clause(
+    session: AsyncSession, lo: datetime, hi: datetime | None, column: InstrumentedAttribute[datetime]
 ) -> ColumnElement[bool]:
     """Rows NOT covered by the folded segment ``[lo, min(W, hi))``: below the
     ceil-grid start, or at/above the tail start.
@@ -454,7 +469,28 @@ def _conversation_raw_complement_clause(
     column. The constant bounds are load-bearing: PostgreSQL applies an OR
     whose bounds come from a joined row as a per-row filter instead.
     """
-    return or_(RequestLog.requested_at < lo, RequestLog.requested_at >= _conversation_tail_start(session, lo, hi))
+    return or_(RequestLog.requested_at < lo, RequestLog.requested_at >= _tail_start(session, lo, hi, column))
+
+
+def hourly_usage_window_clauses(
+    session: AsyncSession, since: datetime, until: datetime
+) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    """Match read_hourly_window's folded hours and remaining logs inside one UNION ALL."""
+    lo = ceil_to_grid(since, HOURLY_BUCKET_SECONDS)
+    hi = floor_to_grid(until, HOURLY_BUCKET_SECONDS)
+    watermark = AccountUsageRollupState.hourly_folded_through
+    bucket = RequestUsageHourlyRollup.bucket_epoch
+    folded = and_(
+        bucket >= epoch_seconds(lo),
+        bucket < epoch_seconds(hi),
+        bucket < _watermark_epoch_subquery(session, watermark),
+    )
+    raw = and_(
+        RequestLog.requested_at >= since,
+        RequestLog.requested_at < until,
+        _raw_complement_clause(session, lo, hi, watermark),
+    )
+    return folded, raw
 
 
 def _conversation_raw_select(
@@ -469,7 +505,7 @@ def _conversation_raw_select(
     hi = None if until is None else floor_to_grid(until, HOURLY_BUCKET_SECONDS)
     conditions: list[ColumnElement[bool]] = [
         RequestLog.requested_at >= since,
-        _conversation_raw_complement_clause(session, lo, hi),
+        _raw_complement_clause(session, lo, hi, AccountUsageRollupState.conversation_folded_through),
         conversation_id_expr().is_not(None),
         *raw_conditions,
     ]

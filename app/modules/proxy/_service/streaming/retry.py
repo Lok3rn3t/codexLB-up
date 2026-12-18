@@ -115,7 +115,7 @@ from app.modules.proxy.replay_safety import (
     project_responses_input_retaining_prior_output,
     responses_payload_is_account_neutral_fresh_replay,
 )
-from app.modules.proxy.selection_errors import USAGE_LIMIT_REACHED, selection_failure_response
+from app.modules.proxy.selection_errors import TERMINAL_QUOTA_CODES, selection_failure_response
 
 _REQUEST_TRANSPORT_HTTP = "http"
 _REQUEST_TRANSPORT_WEBSOCKET = "websocket"
@@ -1635,7 +1635,7 @@ class _StreamingRetryMixin:
                         continue
                     if (
                         not account
-                        and selection.error_code != USAGE_LIMIT_REACHED
+                        and selection.error_code not in TERMINAL_QUOTA_CODES
                         and (
                             selection.error_code in _LOCAL_ACCOUNT_CAP_ERROR_CODES
                             or not (propagate_http_errors and last_transient_exc is not None)
@@ -1693,7 +1693,7 @@ class _StreamingRetryMixin:
                             raise last_pre_dispatch_transport_error
                         yield _render_dispatch_transport_error(last_pre_dispatch_transport_error)
                         return
-                    if selection.error_code == USAGE_LIMIT_REACHED:
+                    if selection.error_code is not None and selection.error_code in TERMINAL_QUOTA_CODES:
                         await _drain_pending_post_refresh_penalty_on_terminal(settlement)
                         no_accounts_msg = selection.error_message or "Usage limit reached"
                         status_code, error_payload = selection_failure_response(selection)
@@ -1705,7 +1705,7 @@ class _StreamingRetryMixin:
                             model=payload.model,
                             latency_ms=int((clock.monotonic() - start) * 1000),
                             status="error",
-                            error_code=USAGE_LIMIT_REACHED,
+                            error_code=selection.error_code,
                             error_message=no_accounts_msg,
                             reasoning_effort=payload.reasoning_turn.effort,
                             reasoning_mode=payload.reasoning_turn.mode,
@@ -1721,9 +1721,9 @@ class _StreamingRetryMixin:
                             raise ProxyResponseError(status_code, error_payload)
                         yield format_sse_event(
                             response_failed_event(
-                                USAGE_LIMIT_REACHED,
+                                selection.error_code,
                                 no_accounts_msg,
-                                error_type=USAGE_LIMIT_REACHED,
+                                error_type=error_payload["error"].get("type", "server_error"),
                                 response_id=request_id,
                                 resets_at=selection.resets_at,
                             )
@@ -2411,6 +2411,8 @@ class _StreamingRetryMixin:
                                 await _finalize_terminal_settlement_after_downstream_close(settlement, account)
                             raise
                         except (_TransientStreamError, ProxyResponseError) as tex:
+                            if isinstance(tex, ProxyResponseError) and tex.local_pre_dispatch_refusal:
+                                raise
                             if isinstance(tex, ProxyResponseError) and _must_abort_native_transport_failure(
                                 tex,
                                 downstream_visible=settlement.downstream_visible,
@@ -3002,6 +3004,12 @@ class _StreamingRetryMixin:
                             )
                     return
                 except ProxyResponseError as exc:
+                    if exc.local_pre_dispatch_refusal:
+                        await _drain_pending_post_refresh_penalty_on_terminal(settlement)
+                        if propagate_http_errors:
+                            raise
+                        yield _render_dispatch_transport_error(exc)
+                        return
                     if _must_abort_native_transport_failure(
                         exc,
                         downstream_visible=settlement.downstream_visible,
@@ -3300,6 +3308,12 @@ class _StreamingRetryMixin:
                                 if close_cancellation is not None:
                                     raise close_cancellation
                         except ProxyResponseError as retry_exc:
+                            if retry_exc.local_pre_dispatch_refusal:
+                                await _drain_pending_post_refresh_penalty_on_terminal(settlement)
+                                if propagate_http_errors:
+                                    raise
+                                yield _render_dispatch_transport_error(retry_exc)
+                                return
                             if _must_abort_native_transport_failure(
                                 retry_exc,
                                 downstream_visible=settlement.downstream_visible,

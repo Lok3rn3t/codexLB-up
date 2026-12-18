@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Literal
 
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from app.modules.shared.schemas import DashboardModel, TokenUsageCoverage
+from app.modules.usage.reserves import ReserveBlock, ReserveWindow
 
 
 class UsageTrendPoint(DashboardModel):
@@ -86,6 +87,19 @@ class AccountSummary(DashboardModel):
     email: str
     alias: str | None = None
     display_name: str
+    subscription_expires_on: date | None = None
+    reserve_primary_percent: int = 0
+    reserve_secondary_percent: int = 0
+    reserve_block: ReserveBlock | None = None
+    reserve_unavailable_windows: list[ReserveWindow] = Field(default_factory=list)
+    configured_status: str | None = None
+    routing_block: (
+        Literal["paused", "deactivated", "reauth_required", "rate_limited", "quota_exceeded", "reserve", "cooldown"]
+        | None
+    ) = None
+    routing_blocked_until: datetime | None = None
+    routing_deprioritized_until: datetime | None = None
+    routing_deprioritized_reason: Literal["burst", "overload", "errors"] | None = None
     workspace_id: str | None = None
     workspace_label: str | None = None
     seat_type: str | None = None
@@ -166,6 +180,18 @@ class AccountOpenCodeAuthExportAccount(DashboardModel):
 
 class AccountUpdateRequest(DashboardModel):
     security_work_authorized: bool | None = None
+    subscription_expires_on: date | None = None
+    reserve_primary_percent: int = Field(default=0, ge=0, le=100, strict=True)
+    reserve_secondary_percent: int = Field(default=0, ge=0, le=100, strict=True)
+
+    @field_validator("subscription_expires_on", mode="before")
+    @classmethod
+    def validate_subscription_date(cls, value: str | date | None) -> date | None:
+        if value is None or type(value) is date:
+            return value
+        if not isinstance(value, str) or len(value) != 10 or date.fromisoformat(value).isoformat() != value:
+            raise ValueError("Use a calendar date in YYYY-MM-DD format")
+        return date.fromisoformat(value)
 
 
 class AccountUpdateResponse(DashboardModel):

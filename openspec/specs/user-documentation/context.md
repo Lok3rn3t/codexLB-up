@@ -8,7 +8,7 @@ rationale and operational notes for the docs site and entry-point documents.
 Restore the founding "1-click setup" promise of the entry-point documents. The
 README had grown to 653 lines and `.env.example` to 115 lines / ~45 active
 values; both buried the quickstart. Detailed material now has a real home (the
-published mkdocs-material site at https://soju06.github.io/codex-lb/) so the
+published mkdocs-material site at https://lok3rn3t.github.io/codexLB-up/) so the
 README and sample env stay slim without losing content.
 
 ## Decisions
@@ -17,7 +17,7 @@ README and sample env stay slim without losing content.
   existing `docs/screenshots/` images ship into the site unchanged and README
   image paths keep working on GitHub. Pages live directly under `docs/` (not
   `docs/content/`) so the site homepage is
-  `https://soju06.github.io/codex-lb/` itself.
+  `https://lok3rn3t.github.io/codexLB-up/` itself.
 - **Strict build as the docs gate.** The `validation:` block in `mkdocs.yml`
   plus `--strict` turns broken internal links, missing anchors, and
   nav-orphaned pages into CI failures. Corollary: any stray `.md` dropped into
@@ -26,7 +26,7 @@ README and sample env stay slim without losing content.
   dependency tree; `uv run --no-sync` stops the run step from re-syncing to the
   dev defaults. The `docs` group is not in uv default-groups, so `make test`
   and friends do not pull mkdocs.
-- **Deploy only from main, never cancel in-flight.** PR runs stop after the
+- **Deploy only from `codexLB-up`, never cancel in-flight.** PR runs stop after the
   strict build; push runs upload the Pages artifact and deploy via
   `actions/deploy-pages` (`build_type=workflow`).
 - **README keeps exactly one client path inline** (Codex CLI `config.toml`) —
@@ -67,19 +67,56 @@ README and sample env stay slim without losing content.
 ## Constraints / failure modes
 
 - GitHub Pages must be enabled out-of-band by an admin
-  (`gh api -X POST repos/Soju06/codex-lb/pages -f build_type=workflow`) before
-  the first `main` deploy; until then the deploy job fails while the build
+  (`gh api -X POST repos/Lok3rn3t/codexLB-up/pages -f build_type=workflow`) before
+  the first `codexLB-up` deploy; until then the deploy job fails while the build
   check still protects PRs.
 - `uv.lock` must be regenerated whenever the `docs` group changes — CI and the
   Makefile use `--frozen` unconditionally.
-- The README is the PyPI long description (`pyproject.toml`
-  `readme = "README.md"`); relative screenshot paths already did not render on
-  PyPI, so the diet does not regress it.
+- PyPI reads `docs/distribution.md`. Use absolute links there so the same guide
+  works both in package metadata and on the site.
+
+## OpenCode reasoning choices
+
+The bundled catalog serves several clients. Some entries depend on Codex
+orchestrating a task. Passing one of those mode names as a reasoning effort
+from OpenCode only changes the request field that the proxy forwards.
+The sample filters each model's choices to fixed efforts. For example,
+`codexlb/gpt-6.3-astra#max` sends `gpt-6.3-astra` with `reasoning.effort`
+set to `max`. A second entry would send the same request.
+
+The separate Persistent entry for GPT-6.3 Astra sends `disabled` through
+the Responses adapter. The proxy recognizes that value for key policy and
+logging. OpenCode does not add the continuing instructions or time management
+that Codex uses in a long-running session. Keeping this shortcut separate
+prevents it from appearing among fixed levels on any base model.
+
+## Client authentication and model discovery
+
+The Codex examples isolate the proxy key from the user's OpenAI sign-in.
+In a loopback test, Codex CLI 0.178.0 could send a saved synthetic OpenAI
+credential when the provider enabled OpenAI authentication without an
+environment key. With `requires_openai_auth = false`, the anonymous provider
+sent no credential and the protected provider sent only the proxy key.
+The client stopped before the network request when the required key was
+missing. This follows the [provider authentication guide](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
+
+With the optional native catalog URL and an environment key, the Codex app
+server returned all 12 entries served by the test proxy. An anonymous
+`OpenAI` provider with an explicit catalog URL returned an empty list.
+Keep that URL optional. Keep the named profile separate so ordinary traffic
+never carries its capability header.
+
+The [client guide](../../../docs/client-setup.md) also covers OpenCode 2.5.1,
+OpenClaw 2026.12.13, Hermes Agent 1.0.5 and openai-python 3.71.0. Local tests
+used synthetic keys and simulated model replies. OpenClaw and Hermes map
+their Ultra setting to `max` on these custom endpoints. A named Hermes
+provider needs an explicit default in a new profile. Omitting its key can
+select a different credential when the configured API base URLs match.
 
 ## Example
 
 A user asks "how do I upgrade the compose Postgres volume?" — the README
 Configuration section links the docs Database page;
-`https://soju06.github.io/codex-lb/database/` carries the verbatim 16→18
+`https://lok3rn3t.github.io/codexLB-up/database/` carries the verbatim 16→18
 runbook and links the `database-backends` / `database-migrations` specs for the
 normative behavior.

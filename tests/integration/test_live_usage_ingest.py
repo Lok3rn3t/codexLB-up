@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Collection
 from contextlib import asynccontextmanager
 from typing import Any, cast
 
@@ -654,33 +654,27 @@ async def test_postgresql_live_ingest_recovers_when_current_identity_reconciliat
 
     reconciliation_commit_started = asyncio.Event()
     release_reconciliation_commit = asyncio.Event()
-    settlement_local_lookup_started = asyncio.Event()
-    settlement_session = SessionLocal()
+    settlement_relock_attempted = asyncio.Event()
     reconciliation_session = SessionLocal()
     settlement_task: asyncio.Task[None] | None = None
     reconciliation_task: asyncio.Task[Account] | None = None
-    settlement_execute = settlement_session.execute
+    real_settlement_lock = usage_repository_module.lock_postgresql_account_identities
     reconciliation_commit = reconciliation_session.commit
 
-    async def _settlement_execute(statement: Any, *args: Any, **kwargs: Any):
-        sql = str(statement)
-        if sql.startswith("SELECT accounts.id, accounts.chatgpt_account_id") and "WHERE accounts.id =" in sql:
-            settlement_local_lookup_started.set()
-        return await settlement_execute(statement, *args, **kwargs)
+    async def _observe_settlement_lock(session: AsyncSession, identities: Collection[str | None]) -> tuple[int, ...]:
+        # Starting a SELECT does not establish its MVCC snapshot. The second
+        # lock request proves settlement read the new identity before deletion.
+        if set(identities) == {queued_identity, current_identity}:
+            settlement_relock_attempted.set()
+        return await real_settlement_lock(session, identities)
 
     async def _reconciliation_commit() -> None:
         reconciliation_commit_started.set()
         await asyncio.wait_for(release_reconciliation_commit.wait(), timeout=5.0)
         await reconciliation_commit()
 
-    monkeypatch.setattr(settlement_session, "execute", _settlement_execute)
+    monkeypatch.setattr(usage_repository_module, "lock_postgresql_account_identities", _observe_settlement_lock)
     monkeypatch.setattr(reconciliation_session, "commit", _reconciliation_commit)
-
-    @asynccontextmanager
-    async def _settlement_session() -> AsyncGenerator[AsyncSession]:
-        yield settlement_session
-
-    monkeypatch.setattr(live_ingest, "get_background_session", _settlement_session)
 
     try:
         reconciliation_task = asyncio.create_task(
@@ -693,7 +687,7 @@ async def test_postgresql_live_ingest_recovers_when_current_identity_reconciliat
         await asyncio.wait_for(reconciliation_commit_started.wait(), timeout=5.0)
 
         settlement_task = asyncio.create_task(ingestor._ingest(queued))
-        await asyncio.wait_for(settlement_local_lookup_started.wait(), timeout=5.0)
+        await asyncio.wait_for(settlement_relock_attempted.wait(), timeout=5.0)
         assert not settlement_task.done()
 
         release_reconciliation_commit.set()
@@ -709,9 +703,7 @@ async def test_postgresql_live_ingest_recovers_when_current_identity_reconciliat
             *(task for task in (settlement_task, reconciliation_task) if task is not None),
             return_exceptions=True,
         )
-        await settlement_session.rollback()
         await reconciliation_session.rollback()
-        await settlement_session.close()
         await reconciliation_session.close()
 
     async with SessionLocal() as session:
@@ -817,6 +809,29 @@ async def test_live_ingestor_prefers_valid_local_owner_over_upstream_fallback(db
     assert len(rows) == 2
     assert {row.account_id for row in rows} == {local_id}
     assert {row.window for row in rows} == {"primary", "secondary"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("matching_owners", [0, 2], ids=["missing", "ambiguous"])
+async def test_live_ingestor_drops_snapshot_without_a_unique_surviving_owner(db_setup, matching_owners: int) -> None:
+    del db_setup
+    queued_identity = "workspace-live-before"
+    async with SessionLocal() as session:
+        repo = AccountsRepository(session)
+        await repo.upsert(_make_account("unrelated", "other@example.com", chatgpt_account_id="workspace-live-after"))
+        for index in range(matching_owners):
+            await repo.upsert(
+                _make_account(f"slot-{index}", f"slot-{index}@example.com", chatgpt_account_id=queued_identity),
+                merge_by_email=False,
+            )
+
+    ingestor = live_ingest.LiveUsageIngestor(queue_size=8, write_min_interval_seconds=0.0)
+    ingestor.publish(_snapshot(), account_id="removed", chatgpt_account_id=queued_identity)
+    await ingestor._ingest(ingestor._queue.get_nowait())
+
+    async with SessionLocal() as session:
+        assert await session.scalar(select(UsageHistory.id).limit(1)) is None
+    assert not ingestor._last_write
 
 
 @pytest.mark.asyncio

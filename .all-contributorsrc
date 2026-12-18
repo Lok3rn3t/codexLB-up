@@ -1,6 +1,6 @@
 {
-  "projectName": "codex-lb",
-  "projectOwner": "Soju06",
+  "projectName": "codexLB-up",
+  "projectOwner": "Lok3rn3t",
   "repoType": "github",
   "repoHost": "https://github.com",
   "files": [
@@ -16,7 +16,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/226948540?v=4",
       "profile": "https://github.com/hanmin6",
       "contributions": [
-        "doc"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=hanmin6"}
       ]
     },
     {
@@ -25,7 +25,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/240962040?v=4",
       "profile": "https://github.com/SAY-5",
       "contributions": [
-        "test"
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=SAY-5"}
       ]
     },
     {
@@ -34,9 +34,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/20812494?v=4",
       "profile": "https://github.com/luisleo526",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=luisleo526"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=luisleo526"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=luisleo526"}
       ]
     },
     {
@@ -52,7 +52,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/18260178?v=4",
       "profile": "https://github.com/ale-benassi",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=ale-benassi"}
       ]
     },
     {
@@ -61,9 +61,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/106345809?v=4",
       "profile": "https://github.com/shuhulx",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=shuhulx"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=shuhulx"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=shuhulx"}
       ]
     },
     {
@@ -72,8 +72,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/34199905?v=4",
       "profile": "https://github.com/Soju06",
       "contributions": [
-        "code",
-        "test",
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Soju06"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=Soju06"},
         "maintenance",
         "infra"
       ]
@@ -84,8 +84,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/11245306?v=4",
       "profile": "http://jonas.kamsker.at/",
       "contributions": [
-        "code",
-        "bug",
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=JKamsker"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3AJKamsker"},
         "maintenance"
       ]
     },
@@ -95,8 +95,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/5446230?v=4",
       "profile": "https://github.com/Quack6765",
       "contributions": [
-        "code",
-        "bug",
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Quack6765"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3AQuack6765"},
         "maintenance",
         "design"
       ]
@@ -107,10 +107,10 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/103614420?v=4",
       "profile": "https://github.com/hhsw2015",
       "contributions": [
-        "code",
-        "test",
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=hhsw2015"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=hhsw2015"},
         "maintenance",
-        "bug"
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Ahhsw2015"}
       ]
     },
     {
@@ -119,9 +119,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/44970486?v=4",
       "profile": "https://github.com/pcy06",
       "contributions": [
-        "doc",
-        "code",
-        "test"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=pcy06"},
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=pcy06"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=pcy06"}
       ]
     },
     {
@@ -130,9 +130,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/84369321?v=4",
       "profile": "https://github.com/choi138",
       "contributions": [
-        "code",
-        "bug",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=choi138"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Achoi138"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=choi138"}
       ]
     },
     {
@@ -141,8 +141,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/56194792?v=4",
       "profile": "https://github.com/dwnmf",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=dwnmf"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=dwnmf"}
       ]
     },
     {
@@ -151,9 +151,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/7746783?v=4",
       "profile": "https://github.com/azkore",
       "contributions": [
-        "code",
-        "bug",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=azkore"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Aazkore"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=azkore"}
       ]
     },
     {
@@ -162,9 +162,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/259802500?v=4",
       "profile": "https://github.com/JordxnBN",
       "contributions": [
-        "code",
-        "bug",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=JordxnBN"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3AJordxnBN"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=JordxnBN"}
       ]
     },
     {
@@ -173,9 +173,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/2077396?v=4",
       "profile": "https://github.com/DOCaCola",
       "contributions": [
-        "bug",
-        "test",
-        "doc"
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3ADOCaCola"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=DOCaCola"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=DOCaCola"}
       ]
     },
     {
@@ -184,9 +184,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/3456102?v=4",
       "profile": "https://github.com/joeblack2k",
       "contributions": [
-        "code",
-        "bug",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=joeblack2k"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Ajoeblack2k"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=joeblack2k"}
       ]
     },
     {
@@ -195,9 +195,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/2706884?v=4",
       "profile": "https://github.com/ink-splatters",
       "contributions": [
-        "doc",
-        "code",
-        "bug"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=ink-splatters"},
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=ink-splatters"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Aink-splatters"}
       ]
     },
     {
@@ -206,8 +206,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/74815681?v=4",
       "profile": "https://github.com/xCatalitY",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=xCatalitY"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=xCatalitY"}
       ]
     },
     {
@@ -216,8 +216,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/255546191?v=4",
       "profile": "https://github.com/mws-weekend-projects",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mws-weekend-projects"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mws-weekend-projects"}
       ]
     },
     {
@@ -226,8 +226,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/88663250?v=4",
       "profile": "http://hextra.us",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=quangdo126"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=quangdo126"}
       ]
     },
     {
@@ -236,9 +236,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/426027?v=4",
       "profile": "https://github.com/aaiyer",
       "contributions": [
-        "bug",
-        "code",
-        "test"
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Aaaiyer"},
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=aaiyer"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=aaiyer"}
       ]
     },
     {
@@ -247,9 +247,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/31535407?v=4",
       "profile": "https://github.com/defin85",
       "contributions": [
-        "code",
-        "bug",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=defin85"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Adefin85"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=defin85"}
       ]
     },
     {
@@ -258,11 +258,11 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/194083329?v=4",
       "profile": "https://linktree.huzky.dev/",
       "contributions": [
-        "code",
-        "bug",
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=huzky-v"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Ahuzky-v"},
         "question",
         "maintenance",
-        "test"
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=huzky-v"}
       ]
     },
     {
@@ -271,8 +271,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/144428350?v=4",
       "profile": "https://github.com/flokosti96",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=flokosti96"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=flokosti96"}
       ]
     },
     {
@@ -281,8 +281,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/62207008?v=4",
       "profile": "https://github.com/minpeter",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=minpeter"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=minpeter"}
       ]
     },
     {
@@ -291,8 +291,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/9989650?v=4",
       "profile": "https://www.linkedin.com/in/yigitkonur/",
       "contributions": [
-        "bug",
-        "code"
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Ayigitkonur"},
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=yigitkonur"}
       ]
     },
     {
@@ -301,9 +301,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/17501732?v=4",
       "profile": "https://github.com/Daltonganger",
       "contributions": [
-        "code",
-        "test",
-        "bug"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Daltonganger"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=Daltonganger"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3ADaltonganger"}
       ]
     },
     {
@@ -312,9 +312,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/336408?v=4",
       "profile": "https://github.com/L1st3r",
       "contributions": [
-        "code",
-        "test",
-        "bug"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=L1st3r"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=L1st3r"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3AL1st3r"}
       ]
     },
     {
@@ -323,8 +323,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/15611134?v=4",
       "profile": "https://github.com/mhughdo",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mhughdo"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mhughdo"}
       ]
     },
     {
@@ -333,8 +333,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/6965142?v=4",
       "profile": "https://github.com/salwinh",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=salwinh"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=salwinh"}
       ]
     },
     {
@@ -343,7 +343,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/1648961?v=4",
       "profile": "https://github.com/Daeroni",
       "contributions": [
-        "doc"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=Daeroni"}
       ]
     },
     {
@@ -352,8 +352,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/151984457?v=4",
       "profile": "http://felixypz.me",
       "contributions": [
-        "doc",
-        "code"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=Felix201209"},
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Felix201209"}
       ]
     },
     {
@@ -362,8 +362,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/185256086?v=4",
       "profile": "https://github.com/embogomolov",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=embogomolov"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=embogomolov"}
       ]
     },
     {
@@ -372,8 +372,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/6128858?v=4",
       "profile": "https://github.com/SHAREN",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=SHAREN"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=SHAREN"}
       ]
     },
     {
@@ -382,10 +382,10 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/1785495?v=4",
       "profile": "https://ximatai.net",
       "contributions": [
-        "doc",
-        "code",
-        "test",
-        "bug"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=aruis"},
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=aruis"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=aruis"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Aaruis"}
       ]
     },
     {
@@ -394,8 +394,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/46231745?v=4",
       "profile": "https://github.com/OverHash",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=OverHash"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=OverHash"}
       ]
     },
     {
@@ -404,8 +404,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/21245898?v=4",
       "profile": "https://github.com/Kazet111",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Kazet111"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=Kazet111"}
       ]
     },
     {
@@ -414,8 +414,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/20134279?v=4",
       "profile": "http://balakumar.dev",
       "contributions": [
-        "code",
-        "test",
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=balakumardev"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=balakumardev"},
         "ideas"
       ]
     },
@@ -425,8 +425,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/129220128?v=4",
       "profile": "https://github.com/ihazgithub",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=ihazgithub"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=ihazgithub"}
       ]
     },
     {
@@ -435,10 +435,10 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/99467693?v=4",
       "profile": "https://github.com/stemirkhan",
       "contributions": [
-        "code",
-        "test",
-        "doc",
-        "bug"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=stemirkhan"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=stemirkhan"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=stemirkhan"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Astemirkhan"}
       ]
     },
     {
@@ -447,9 +447,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/1864057?v=4",
       "profile": "https://github.com/tobwen",
       "contributions": [
-        "code",
-        "test",
-        "bug"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=tobwen"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=tobwen"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Atobwen"}
       ]
     },
     {
@@ -458,9 +458,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/193858009?v=4",
       "profile": "https://github.com/rio-jeong",
       "contributions": [
-        "code",
-        "bug",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=rio-jeong"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Ario-jeong"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=rio-jeong"}
       ]
     },
     {
@@ -469,9 +469,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/1054229?v=4",
       "profile": "https://mikabytes.com",
       "contributions": [
-        "code",
-        "doc",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mikabytes"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=mikabytes"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mikabytes"}
       ]
     },
     {
@@ -480,10 +480,10 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/810638?v=4",
       "profile": "http://maumap.com/",
       "contributions": [
-        "code",
-        "doc",
-        "test",
-        "bug"
+        {"type": "code", "url": "https://github.com/Lok3rn3t/codexLB-up/pull/10"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=Komzpa"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=Komzpa"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3AKomzpa"}
       ]
     },
     {
@@ -492,8 +492,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/6214170?v=4",
       "profile": "https://t.me/e1ektr0",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=e1ektr0"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=e1ektr0"}
       ]
     },
     {
@@ -502,8 +502,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/264425820?v=4",
       "profile": "https://github.com/klaascommerce",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=klaascommerce"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=klaascommerce"}
       ]
     },
     {
@@ -512,8 +512,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/31992445?v=4",
       "profile": "https://github.com/JeffKandt",
       "contributions": [
-        "test",
-        "review"
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=JeffKandt"},
+        {"type": "review", "url": "https://github.com/Soju06/codex-lb/pulls?q=is%3Apr+reviewed-by%3AJeffKandt"}
       ]
     },
     {
@@ -523,9 +523,9 @@
       "profile": "https://github.com/ozpool",
       "contributions": [
         "ideas",
-        "doc",
-        "code",
-        "test"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=ozpool"},
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=ozpool"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=ozpool"}
       ]
     },
     {
@@ -534,8 +534,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/155856544?v=4",
       "profile": "https://github.com/mgwals",
       "contributions": [
-        "test",
-        "review"
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mgwals"},
+        {"type": "review", "url": "https://github.com/Soju06/codex-lb/pulls?q=is%3Apr+reviewed-by%3Amgwals"}
       ]
     },
     {
@@ -544,7 +544,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/9126?v=4",
       "profile": "https://pgflow.dev",
       "contributions": [
-        "test"
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=jumski"}
       ]
     },
     {
@@ -553,8 +553,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/211227905?v=4",
       "profile": "http://www.linkedin.com/in/andrewnoblescm",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=AnobleSCM"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=AnobleSCM"}
       ]
     },
     {
@@ -563,8 +563,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/9865435?v=4",
       "profile": "https://jgorostegui.github.io/",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=jgorostegui"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=jgorostegui"}
       ]
     },
     {
@@ -573,8 +573,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/7087013?v=4",
       "profile": "https://github.com/linusmixson",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=linusmixson"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=linusmixson"}
       ]
     },
     {
@@ -583,8 +583,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/5635109?v=4",
       "profile": "https://github.com/timefox",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=timefox"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=timefox"}
       ]
     },
     {
@@ -593,10 +593,10 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/91266981?v=4",
       "profile": "https://github.com/Lotfree618",
       "contributions": [
-        "code",
-        "test",
-        "doc",
-        "bug"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Lotfree618"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=Lotfree618"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=Lotfree618"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3ALotfree618"}
       ]
     },
     {
@@ -605,7 +605,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/110718021?v=4",
       "profile": "https://datfooldive.github.io/",
       "contributions": [
-        "code",
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=datfooldive"},
         "design"
       ]
     },
@@ -615,8 +615,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/9120027?v=4",
       "profile": "https://github.com/kramarb",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=kramarb"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=kramarb"}
       ]
     },
     {
@@ -625,8 +625,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/150948502?v=4",
       "profile": "https://github.com/Pablosinyores",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Pablosinyores"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=Pablosinyores"}
       ]
     },
     {
@@ -635,8 +635,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/251030415?v=4",
       "profile": "https://github.com/onlysdesign-ui",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=onlysdesign-ui"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=onlysdesign-ui"}
       ]
     },
     {
@@ -645,7 +645,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/73318601?v=4",
       "profile": "https://github.com/minh-dng",
       "contributions": [
-        "doc"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=minh-dng"}
       ]
     },
     {
@@ -654,8 +654,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/23450032?v=4",
       "profile": "https://github.com/1llu5ion",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=1llu5ion"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=1llu5ion"}
       ]
     },
     {
@@ -664,8 +664,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/179300695?v=4",
       "profile": "https://github.com/Iweisc",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Iweisc"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=Iweisc"}
       ]
     },
     {
@@ -675,8 +675,8 @@
       "profile": "https://www.linkedin.com/in/mahir-ozdin/",
       "contributions": [
         "ideas",
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mahirozdin"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mahirozdin"}
       ]
     },
     {
@@ -685,7 +685,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/49301219?v=4",
       "profile": "https://github.com/ramhaidar",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=ramhaidar"}
       ]
     },
     {
@@ -694,7 +694,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/187954595?v=4",
       "profile": "https://rtx09x.github.io/",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Rtx09x"}
       ]
     },
     {
@@ -703,7 +703,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/97175999?v=4",
       "profile": "https://github.com/wuchao05",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=wuchao05"}
       ]
     },
     {
@@ -712,7 +712,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/159164983?v=4",
       "profile": "https://github.com/zwd0313",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=zwd0313"}
       ]
     },
     {
@@ -721,8 +721,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/11311479?v=4",
       "profile": "https://github.com/mastertyko",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mastertyko"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mastertyko"}
       ]
     },
     {
@@ -731,8 +731,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/22321454?v=4",
       "profile": "https://github.com/diogenesc",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=diogenesc"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=diogenesc"}
       ]
     },
     {
@@ -741,8 +741,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/123907587?v=4",
       "profile": "https://github.com/jhordanjw123",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=jhordanjw123"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=jhordanjw123"}
       ]
     },
     {
@@ -751,7 +751,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/181010154?v=4",
       "profile": "https://github.com/abarsegov",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=abarsegov"}
       ]
     },
     {
@@ -760,8 +760,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/49910222?v=4",
       "profile": "https://github.com/KakatkarAkshay",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=KakatkarAkshay"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=KakatkarAkshay"}
       ]
     },
     {
@@ -770,7 +770,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/261536598?v=4",
       "profile": "https://github.com/NeoClaw",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=neoclaw"}
       ]
     },
     {
@@ -779,9 +779,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/261646970?v=4",
       "profile": "https://github.com/plastictaste",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=plastictaste"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=plastictaste"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=plastictaste"}
       ]
     },
     {
@@ -790,8 +790,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/92619941?v=4",
       "profile": "https://github.com/softkleenex",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=softkleenex"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=softkleenex"}
       ]
     },
     {
@@ -800,8 +800,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/11072158?v=4",
       "profile": "https://github.com/n3crosis",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=n3crosis"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=n3crosis"}
       ]
     },
     {
@@ -810,8 +810,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/1694964?v=4",
       "profile": "https://github.com/geoHeil",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=geoHeil"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=geoHeil"}
       ]
     },
     {
@@ -820,7 +820,7 @@
       "avatar_url": "https://github.com/copilot.png",
       "profile": "https://github.com/copilot",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=copilot"}
       ]
     },
     {
@@ -829,8 +829,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/122884010?v=4",
       "profile": "https://github.com/mercenarioZ",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mercenarioZ"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mercenarioZ"}
       ]
     },
     {
@@ -839,9 +839,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/452231?v=4",
       "profile": "https://github.com/rupebac",
       "contributions": [
-        "code",
-        "test",
-        "bug"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=rupebac"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=rupebac"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Arupebac"}
       ]
     },
     {
@@ -850,8 +850,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/117421439?v=4",
       "profile": "https://github.com/WangErgouaaaa",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=WangErgouaaaa"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=WangErgouaaaa"}
       ]
     },
     {
@@ -860,8 +860,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/70338266?v=4",
       "profile": "https://github.com/ellentane",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=ellentane"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=ellentane"}
       ]
     },
     {
@@ -870,9 +870,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/191728117?v=4",
       "profile": "https://github.com/LuoYe17",
       "contributions": [
-        "code",
-        "doc",
-        "test",
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=LuoYe17"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=LuoYe17"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=LuoYe17"},
         "translation"
       ]
     },
@@ -882,8 +882,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/10913083?v=4",
       "profile": "https://github.com/jawwadfirdousi",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=jawwadfirdousi"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=jawwadfirdousi"}
       ]
     },
     {
@@ -892,8 +892,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/287790998?v=4",
       "profile": "https://github.com/qdzsh",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=qdzsh"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=qdzsh"}
       ]
     },
     {
@@ -902,8 +902,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/30793959?v=4",
       "profile": "https://github.com/zvladru",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=zvladru"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=zvladru"}
       ]
     },
     {
@@ -912,8 +912,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/16550088?v=4",
       "profile": "https://github.com/codemoo",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=codemoo"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=codemoo"}
       ]
     },
     {
@@ -922,8 +922,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/183951656?v=4",
       "profile": "https://github.com/alzeiby",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=alzeiby"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=alzeiby"}
       ]
     },
     {
@@ -932,8 +932,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/151763538?v=4",
       "profile": "https://github.com/0xSolarPunk",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=0xSolarPunk"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=0xSolarPunk"}
       ]
     },
     {
@@ -942,8 +942,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/10763305?v=4",
       "profile": "https://github.com/evaldass",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=evaldass"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=evaldass"}
       ]
     },
     {
@@ -952,7 +952,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/81847?v=4",
       "profile": "https://github.com/claude",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=claude"}
       ]
     },
     {
@@ -961,8 +961,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/252236154?v=4",
       "profile": "https://github.com/luawl",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=luawl"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=luawl"}
       ]
     },
     {
@@ -971,7 +971,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/118158941?v=4",
       "profile": "https://github.com/kevinWangSheng",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=kevinWangSheng"}
       ]
     },
     {
@@ -980,9 +980,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/255521226?v=4",
       "profile": "https://github.com/nazirulhafiy",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=nazirulhafiy"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=nazirulhafiy"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=nazirulhafiy"}
       ]
     },
     {
@@ -991,8 +991,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/1377772?v=4",
       "profile": "https://github.com/zepx",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=zepx"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=zepx"}
       ]
     },
     {
@@ -1001,8 +1001,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/66906018?v=4",
       "profile": "https://github.com/knightcn1983",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=knightcn1983"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=knightcn1983"}
       ]
     },
     {
@@ -1011,7 +1011,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/26752?v=4",
       "profile": "https://github.com/kvz",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=kvz"}
       ]
     },
     {
@@ -1020,7 +1020,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/609240?v=4",
       "profile": "https://github.com/leventov",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=leventov"}
       ]
     },
     {
@@ -1029,7 +1029,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/3256261?v=4",
       "profile": "https://t.me/Tofighi_Times",
       "contributions": [
-        "doc"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=ATofighi"}
       ]
     },
     {
@@ -1038,7 +1038,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/222630288?v=4",
       "profile": "https://github.com/dmdfami",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=dmdfami"}
       ]
     },
     {
@@ -1047,7 +1047,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/144704328?v=4",
       "profile": "https://github.com/HeroOfOdyssey",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=HeroOfOdyssey"}
       ]
     },
     {
@@ -1056,8 +1056,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/105842516?v=4",
       "profile": "https://github.com/jamesx0416",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=jamesx0416"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=jamesx0416"}
       ]
     },
     {
@@ -1066,9 +1066,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/234955825?v=4",
       "profile": "https://github.com/mereyabdenbekuly-ctrl",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mereyabdenbekuly-ctrl"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mereyabdenbekuly-ctrl"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=mereyabdenbekuly-ctrl"}
       ]
     },
     {
@@ -1077,8 +1077,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/17993880?v=4",
       "profile": "https://github.com/fozbek",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=fozbek"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=fozbek"}
       ]
     },
     {
@@ -1087,8 +1087,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/218489957?v=4",
       "profile": "https://github.com/ShiroKSH",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=ShiroKSH"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=ShiroKSH"}
       ]
     },
     {
@@ -1097,8 +1097,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/10329190?v=4",
       "profile": "https://github.com/aididhaiqal",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=aididhaiqal"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=aididhaiqal"}
       ]
     },
     {
@@ -1107,7 +1107,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/22071972?v=4",
       "profile": "https://github.com/yshishenya",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=yshishenya"}
       ]
     },
     {
@@ -1116,8 +1116,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/93935225?v=4",
       "profile": "https://github.com/alchemistkiv",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=alchemistkiv"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=alchemistkiv"}
       ]
     },
     {
@@ -1126,8 +1126,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/142386428?v=4",
       "profile": "https://github.com/mhooooo",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mhooooo"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mhooooo"}
       ]
     },
     {
@@ -1136,7 +1136,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/17800561?v=4",
       "profile": "https://github.com/crowscc",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=crowscc"}
       ]
     },
     {
@@ -1145,8 +1145,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/1113851?v=4",
       "profile": "http://expressthisout.com/",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=shaqman"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=shaqman"}
       ]
     },
     {
@@ -1155,7 +1155,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/219247995?v=4",
       "profile": "https://github.com/cigro-manager",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=cigro-manager"}
       ]
     },
     {
@@ -1164,9 +1164,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/52256?v=4",
       "profile": "https://github.com/lkraider",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=lkraider"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=lkraider"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=lkraider"}
       ]
     },
     {
@@ -1175,8 +1175,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/59381775?v=4",
       "profile": "https://github.com/ret2basic",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=ret2basic"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=ret2basic"}
       ]
     },
     {
@@ -1185,8 +1185,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/260819931?v=4",
       "profile": "https://github.com/yeongjun-cigro",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=yeongjun-cigro"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=yeongjun-cigro"}
       ]
     },
     {
@@ -1195,8 +1195,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/309156020?v=4",
       "profile": "https://github.com/mrnaturalmonopoly-prog",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mrnaturalmonopoly-prog"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mrnaturalmonopoly-prog"}
       ]
     },
     {
@@ -1205,8 +1205,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/308138851?v=4",
       "profile": "https://github.com/mrunnaturalmonopoly-svg",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mrunnaturalmonopoly-svg"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mrunnaturalmonopoly-svg"}
       ]
     },
     {
@@ -1215,8 +1215,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/205309211?v=4",
       "profile": "https://github.com/HulianBuligon",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=HulianBuligon"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=HulianBuligon"}
       ]
     },
     {
@@ -1225,8 +1225,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/183807437?v=4",
       "profile": "https://github.com/joschi655",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=joschi655"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=joschi655"}
       ]
     },
     {
@@ -1235,9 +1235,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/11205554?v=4",
       "profile": "https://github.com/johnjheejin",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=johnjheejin"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=johnjheejin"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=johnjheejin"}
       ]
     },
     {
@@ -1246,8 +1246,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/12484127?v=4",
       "profile": "https://github.com/rknightion",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=rknightion"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=rknightion"}
       ]
     },
     {
@@ -1256,8 +1256,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/189872235?v=4",
       "profile": "https://github.com/glopyglerky",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=glopyglerky"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=glopyglerky"}
       ]
     },
     {
@@ -1266,8 +1266,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/78488507?v=4",
       "profile": "https://github.com/iqbalmaulana03",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=iqbalmaulana03"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=iqbalmaulana03"}
       ]
     },
     {
@@ -1276,7 +1276,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/32620766?v=4",
       "profile": "https://github.com/Dvredin",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Dvredin"}
       ]
     },
     {
@@ -1285,8 +1285,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/54184969?v=4",
       "profile": "https://github.com/kidclone3",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=kidclone3"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=kidclone3"}
       ]
     },
     {
@@ -1295,8 +1295,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/86810837?v=4",
       "profile": "https://github.com/kevinsslin",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=kevinsslin"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=kevinsslin"}
       ]
     },
     {
@@ -1305,8 +1305,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/41241077?v=4",
       "profile": "https://github.com/Borealin",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Borealin"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=Borealin"}
       ]
     },
     {
@@ -1315,9 +1315,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/65914808?v=4",
       "profile": "https://github.com/NikitaMGrimm",
       "contributions": [
-        "code",
-        "doc",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=NikitaMGrimm"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=NikitaMGrimm"},
+        {"type": "test", "url": "https://github.com/Lok3rn3t/codexLB-up/pull/63"}
       ]
     },
     {
@@ -1326,8 +1326,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/32489248?v=4",
       "profile": "https://github.com/BrenticusMaximus",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=BrenticusMaximus"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=BrenticusMaximus"}
       ]
     },
     {
@@ -1336,8 +1336,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/233523816?v=4",
       "profile": "https://github.com/sakthimaran-venom",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=sakthimaran-venom"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=sakthimaran-venom"}
       ]
     },
     {
@@ -1346,7 +1346,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/9690415?v=4",
       "profile": "https://github.com/evan-choi",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=evan-choi"}
       ]
     },
     {
@@ -1355,8 +1355,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/18860?v=4",
       "profile": "https://chaoxu.prof/",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=chaoxu"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=chaoxu"}
       ]
     },
     {
@@ -1365,9 +1365,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/170236008?v=4",
       "profile": "https://github.com/zenasharp",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=zenasharp"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=zenasharp"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=zenasharp"}
       ]
     },
     {
@@ -1376,8 +1376,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/56479293?v=4",
       "profile": "https://github.com/hanseo0507",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=hanseo0507"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=hanseo0507"}
       ]
     },
     {
@@ -1386,7 +1386,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/32114370?v=4",
       "profile": "https://github.com/dpearson2699",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=dpearson2699"}
       ]
     },
     {
@@ -1395,9 +1395,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/52761674?v=4",
       "profile": "https://github.com/JustYannicc",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=JustYannicc"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=JustYannicc"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=JustYannicc"}
       ]
     },
     {
@@ -1406,8 +1406,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/114665402?v=4",
       "profile": "https://github.com/yigengjiang",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=yigengjiang"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=yigengjiang"}
       ]
     },
     {
@@ -1416,9 +1416,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/1473102?v=4",
       "profile": "https://github.com/mustafa0x",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mustafa0x"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mustafa0x"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=mustafa0x"}
       ]
     },
     {
@@ -1427,7 +1427,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/37036762?v=4",
       "profile": "https://github.com/aaravrav",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=aaravrav"}
       ]
     },
     {
@@ -1436,8 +1436,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/90289817?v=4",
       "profile": "https://github.com/Evan-Haug",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Evan-Haug"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=Evan-Haug"}
       ]
     },
     {
@@ -1446,7 +1446,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/136784169?v=4",
       "profile": "https://github.com/hongzexin",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=hongzexin"}
       ]
     },
     {
@@ -1456,7 +1456,8 @@
       "profile": "https://github.com/kostazol",
       "contributions": [
         "code",
-        "test"
+        "test",
+        "doc"
       ]
     },
     {
@@ -1465,10 +1466,10 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/154900233?v=4",
       "profile": "https://github.com/msmahdinejad",
       "contributions": [
-        "code",
-        "test",
-        "bug",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=msmahdinejad"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=msmahdinejad"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Amsmahdinejad"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=msmahdinejad"}
       ]
     },
     {
@@ -1477,9 +1478,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/29776899?v=4",
       "profile": "https://github.com/MIlhamDedi",
       "contributions": [
-        "code",
-        "bug",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=MIlhamDedi"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3AMIlhamDedi"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=MIlhamDedi"}
       ]
     },
     {
@@ -1488,9 +1489,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/259236720?v=4",
       "profile": "https://github.com/phuongdung160114-ux",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=phuongdung160114-ux"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=phuongdung160114-ux"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=phuongdung160114-ux"}
       ]
     },
     {
@@ -1499,7 +1500,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/34319599?v=4",
       "profile": "https://github.com/VictorStatko",
       "contributions": [
-        "doc"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=VictorStatko"}
       ]
     },
     {
@@ -1508,7 +1509,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/42799643?v=4",
       "profile": "https://github.com/janaki-sasidhar",
       "contributions": [
-        "doc"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=janaki-sasidhar"}
       ]
     },
     {
@@ -1517,9 +1518,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/76910687?v=4",
       "profile": "https://github.com/elmakus",
       "contributions": [
-        "code",
-        "test",
-        "bug"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=elmakus"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=elmakus"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Aelmakus"}
       ]
     },
     {
@@ -1528,8 +1529,8 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/31712865?v=4",
       "profile": "https://github.com/Abaddollyon",
       "contributions": [
-        "code",
-        "test"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=Abaddollyon"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=Abaddollyon"}
       ]
     },
     {
@@ -1538,9 +1539,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/40384?v=4",
       "profile": "https://github.com/mjakl",
       "contributions": [
-        "code",
-        "test",
-        "bug"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=mjakl"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=mjakl"},
+        {"type": "bug", "url": "https://github.com/Soju06/codex-lb/issues?q=author%3Amjakl"}
       ]
     },
     {
@@ -1549,7 +1550,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/91266981?v=4",
       "profile": "https://github.com/felixcake618",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=felixcake618"}
       ]
     },
     {
@@ -1558,7 +1559,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/104075208?v=4",
       "profile": "https://github.com/uniskela",
       "contributions": [
-        "doc"
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=uniskela"}
       ]
     },
     {
@@ -1567,7 +1568,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/86702790?v=4",
       "profile": "https://github.com/nhdong1993",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=nhdong1993"}
       ]
     },
     {
@@ -1576,7 +1577,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/246649517?v=4",
       "profile": "https://github.com/tubededentifrice-dev",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=tubededentifrice-dev"}
       ]
     },
     {
@@ -1585,7 +1586,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/328244157?v=4",
       "profile": "https://github.com/drakeo338",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=drakeo338"}
       ]
     },
     {
@@ -1594,9 +1595,9 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/252236154?v=4",
       "profile": "https://github.com/TheFoolThatDoesntBelongToThisEra",
       "contributions": [
-        "code",
-        "test",
-        "doc"
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/commits?author=TheFoolThatDoesntBelongToThisEra"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/commits?author=TheFoolThatDoesntBelongToThisEra"},
+        {"type": "doc", "url": "https://github.com/Soju06/codex-lb/commits?author=TheFoolThatDoesntBelongToThisEra"}
       ]
     },
     {
@@ -1605,7 +1606,7 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/200135200?v=4",
       "profile": "https://github.com/SantaDiegoKairos",
       "contributions": [
-        "code"
+        {"type": "code", "url": "https://github.com/Lok3rn3t/codexLB-up/pull/10"}
       ]
     }
   ],

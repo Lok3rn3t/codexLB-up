@@ -157,3 +157,9 @@ does not count as evidence that the account is healthy.
 Force Probe reads the response headers and refreshes quota information. To check whether a request actually completes, an operator with account write permission can send one `POST /api/accounts/{account_id}/diagnostic` with `{"model":"gpt-6.3-astra","serviceTier":"priority","confirmUsage":true}`. This spends real subscription quota. Omitting `serviceTier` leaves the speed up to the provider. Unknown or prohibited models and prohibited speeds are rejected. Exact account catalogs take precedence over plan-level tier information.
 
 Only the selected active account can run the fixed request. It can refresh its credentials first. The diagnostic never falls through to the balancer or a model source, settles recovery observations or refreshes the usage display. A later upstream usage sample may include the cost. For example, a 200 stream ending after `response.created` is incomplete. Missing provider tier information stays unknown, even if the response completes. The audit records the outcome and observed status without the response text.
+
+## Staggering idle rolling windows
+
+Some unused windows always report a full duration remaining. For example, a fresh sample every minute can keep the reset exactly five hours away. Using that moving end for scheduling would repeatedly select the first slot. The scheduler anchors these samples to stable UTC cycles and keeps the actual provider reset for durable claims. Fixed deadlines stay fixed. Overlapping claims cannot start another idle probe for the same account.
+
+Each slice remembers only its own account’s window evidence. An observed weekly-only or monthly-only account stops occupying a short-window slot. A later short-window reading restores its place. The account roster can change between polls, so an assigned slot is an opportunity to probe, never a guarantee of traffic. See [#2814](https://github.com/Soju06/codex-lb/pull/2814).
