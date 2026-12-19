@@ -56,3 +56,11 @@ Observable deltas operators may notice:
 
 1. A cancellation that is already pending when a task reaches an uncontended bridge-lock acquire is now delivered at the task's next `await` instead of at the post-acquire checkpoint. Bodies under `pending_lock` are synchronous bookkeeping (see the "pending_lock critical sections do not suspend" requirement), so the cancellation lands at the same logical boundary — after the critical section — rather than inside it.
 2. `_http_bridge_pending_count_nowait` hits `WouldBlock` less often because the lock is no longer held across an extra loop turn per acquire. Expect fewer `http_bridge_pending_count_unavailable context=idle_prune` warnings (hundreds per hour in production before the change) and more sessions actually evaluated by idle prune on each sweep; eviction cadence therefore converges toward the configured idle TTL rather than being skipped for busy sessions.
+
+## Interrupted HTTP bridge submissions
+
+An interrupted submit can hold a global admission permit while waiting on an account lease release. If that callback raises, the reader may have already deferred retirement to the last admission waiter. Cleanup therefore detaches the request under the pending lock, attempts both applicable pre-dispatch rollbacks and returns local permits before reporting the failure. The scheduler owns the work until it finishes. A cancelled callback cannot skip later steps. A later cancellation cannot hide the first release error.
+
+For example, if an account release fails after this submit took the create semaphore, the next submit can acquire that semaphore. If a sibling held it, cleanup leaves the semaphore alone. The account callback runs once. A failed external release may still need the lease backend's expiry or reconciliation.
+
+The [upstream repair](https://github.com/Soju06/codex-lb/pull/2853) tracks probe generations. This fork checks the exact half-open deadline returned by admission under the circuit lock. An ambiguous send still counts as an attempt, even if its send timestamp was cleared. Releasing that probe early could start a second dispatch.

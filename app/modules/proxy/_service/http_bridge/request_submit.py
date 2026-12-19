@@ -6,7 +6,8 @@ import logging
 import math
 import random
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Mapping, cast
 from uuid import uuid4
@@ -68,6 +69,7 @@ from app.core.utils.request_id import (
     reset_request_id,
     set_request_id,
 )
+from app.core.utils.shared_future import _await_cleanup_deferring_cancellation
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
 from app.db.models import DashboardSettings, StickySessionKind
 from app.modules.api_keys.service import (
@@ -1077,34 +1079,14 @@ class _HTTPBridgeRequestSubmitMixin:
                 session,
                 request_scope_id=request_scope_id,
             )
-            # Like the half-open lease below, the admission registration the
-            # submit took at entry is handed back here when no dispatch took
-            # it over.
-            released_admission_waiter = await self._release_http_bridge_admission_preregistration(
-                session, request_state=request_state
-            )
-            if request_state.claimed_half_open_until > 0.0 and request_state.response_create_attempt_count == 0:
-                # This admission claimed the half-open probe but the request
-                # never ATTEMPTED the upstream send — a poisoned-anchor
-                # rejection, a recovery-journal or operation-ledger refusal,
-                # a reconnect failure, or a completed-operation spool return.
-                # The attempt marker, not the sent timestamp, decides this:
-                # an ambiguous send failure clears the timestamp while the
-                # frame may already be running upstream, and releasing that
-                # probe would let a second dispatch run beside it.
-                # Hand exactly that probe back and restore the transition
-                # marker (an expired but positive cooldown) so the next
-                # request re-claims the lease instead of the whole window
-                # suppressing traffic behind a probe that never flew.
-                async with self._http_bridge_retry_circuit_lock:
-                    unused_probe_state = self._http_bridge_retry_circuits.get(session.key)
-                    if (
-                        unused_probe_state is not None
-                        and unused_probe_state.half_open_until == request_state.claimed_half_open_until
-                    ):
-                        unused_probe_state.half_open_until = 0.0
-                        unused_probe_state.cooldown_until = clock_for(self).monotonic() - 1.0
-                request_state.claimed_half_open_until = 0.0
+            # The outer finalizer also covers exits before interruption cleanup
+            # (for example a poisoned anchor or an already completed operation).
+            try:
+                released_admission_waiter = await self._release_http_bridge_admission_preregistration(
+                    session, request_state=request_state
+                )
+            finally:
+                await self._return_unused_http_bridge_submit_probe(session, request_state)
             # Inner pre-submit cleanup may clear the reservation before control
             # returns here, so ownership must be captured before awaiting it.
             # Only that request, or one whose pre-dispatch exit just released
@@ -2766,26 +2748,25 @@ class _HTTPBridgeRequestSubmitMixin:
                     await _await_task_deferring_cancellation(retire_task)
                 raise
 
-    async def _cleanup_http_bridge_submit_interruption(
-        self: Any,
-        session: "_HTTPBridgeSession",
-        *,
-        request_state: _WebSocketRequestState,
-        gate_acquired: bool,
-        request_enqueued: bool,
-        counted_in_queue: bool,
-        admission_waiter_registered: bool = False,
+    async def _return_unused_http_bridge_submit_probe(
+        self: Any, session: "_HTTPBridgeSession", request_state: _WebSocketRequestState
     ) -> None:
-        retire_closed_session = False
-        async with session.pending_lock:
-            if request_enqueued and request_state in session.pending_requests:
-                session.pending_requests.remove(request_state)
-            if counted_in_queue:
-                session.queued_request_count = max(0, session.queued_request_count - 1)
-            if admission_waiter_registered or request_state.admission_waiter_preregistered:
-                session.admission_waiter_count = max(0, session.admission_waiter_count - 1)
-                request_state.admission_waiter_preregistered = False
-            retire_closed_session = session.closed and session.admission_waiter_count == 0
+        # An ambiguous send clears the sent timestamp but may already be live.
+        # Only the attempt counter proves that no upstream dispatch took place.
+        claimed_until = request_state.claimed_half_open_until
+        if claimed_until <= 0.0 or request_state.response_create_attempt_count:
+            return
+        async with self._http_bridge_retry_circuit_lock:
+            circuit = self._http_bridge_retry_circuits.get(session.key)
+            if circuit is not None and circuit.half_open_until == claimed_until:
+                circuit.half_open_until = 0.0
+                # An expired positive cooldown lets the next caller claim one probe.
+                circuit.cooldown_until = clock_for(self).monotonic() - 1.0
+            request_state.claimed_half_open_until = 0.0
+
+    async def _rollback_interrupted_http_bridge_recovery(
+        self: Any, session: "_HTTPBridgeSession", request_state: _WebSocketRequestState
+    ) -> None:
         if (
             request_state.recovery_attempt_fingerprint is not None
             and not request_state.recovery_attempt_claimed
@@ -2811,6 +2792,10 @@ class _HTTPBridgeRequestSubmitMixin:
                         request_state.request_id,
                         exc_info=True,
                     )
+
+    async def _rollback_interrupted_http_bridge_operation(
+        self: Any, session: "_HTTPBridgeSession", request_state: _WebSocketRequestState
+    ) -> None:
         if (
             (request_state.operation_created or request_state.operation_rebound)
             and request_state.operation_registered
@@ -2856,43 +2841,85 @@ class _HTTPBridgeRequestSubmitMixin:
                         request_state.operation_id = None
                         request_state.operation_fingerprint = None
                         request_state.operation_parent_response_id = None
-        self._cancel_request_state_api_key_reservation_heartbeat(request_state)
-        if request_state.response_create_gate is not None:
-            if gate_acquired or request_state.response_create_gate_acquired:
-                await _release_websocket_response_create_gate(
-                    request_state, session.response_create_gate, scheduler=scheduler_for(self)
-                )
-            else:
-                account_response_create_lease = request_state.account_response_create_lease
-                account_response_create_release = request_state.account_response_create_release
-                request_state.account_response_create_lease = None
-                request_state.account_response_create_release = None
-                if account_response_create_lease is not None and account_response_create_release is not None:
-                    await account_response_create_release(account_response_create_lease)
-                if request_state.response_create_admission is not None:
-                    request_state.response_create_admission.release()
-                    request_state.response_create_admission = None
-                request_state.awaiting_response_created = False
-                request_state.response_create_gate = None
-                request_state.response_create_gate_acquired = False
-        elif gate_acquired:
-            await _release_websocket_response_create_gate(
-                request_state, session.response_create_gate, scheduler=scheduler_for(self)
-            )
-        if retire_closed_session:
-            await self._retire_stale_pending_http_bridge_session(
-                session,
-                detail="last_admission_waiter_cancelled",
-                response_events_seen=max(
-                    request_state.response_event_count,
-                    int(request_state.response_id is not None or request_state.latency_response_created_ms is not None),
-                ),
-                # The session was already closed when the last admission
-                # waiter cancelled; its reader is gone, so post-suspension
-                # liveness signals cannot make it serviceable again.
-                allow_liveness_revive=False,
-            )
-        await self._maybe_release_idle_http_bridge_session_lease(session)
+
+    async def _cleanup_http_bridge_submit_interruption(
+        self: Any,
+        session: "_HTTPBridgeSession",
+        *,
+        request_state: _WebSocketRequestState,
+        gate_acquired: bool,
+        request_enqueued: bool,
+        counted_in_queue: bool,
+        admission_waiter_registered: bool = False,
+    ) -> None:
+        # One scheduler-owned task keeps caller cancellation out of the pending
+        # lock and both rollbacks. A release callback can still cancel itself.
+        failure: Exception | asyncio.CancelledError | None = None
+
+        @contextmanager
+        def cleanup_step() -> Generator[None]:
+            nonlocal failure
+            try:
+                yield
+            except asyncio.CancelledError as exc:
+                if failure is None:
+                    failure = exc
+            except Exception as exc:
+                if failure is None or isinstance(failure, asyncio.CancelledError):
+                    failure = exc
+
+        async def finish() -> None:
+            retire_closed_session = False
+            with cleanup_step():
+                async with session.pending_lock:
+                    if request_enqueued and request_state in session.pending_requests:
+                        session.pending_requests.remove(request_state)
+                    if counted_in_queue:
+                        session.queued_request_count = max(0, session.queued_request_count - 1)
+                    if admission_waiter_registered or request_state.admission_waiter_preregistered:
+                        session.admission_waiter_count = max(0, session.admission_waiter_count - 1)
+                        request_state.admission_waiter_preregistered = False
+                    retire_closed_session = session.closed and session.admission_waiter_count == 0
+            with cleanup_step():
+                await self._rollback_interrupted_http_bridge_recovery(session, request_state)
+            with cleanup_step():
+                await self._rollback_interrupted_http_bridge_operation(session, request_state)
+            with cleanup_step():
+                self._cancel_request_state_api_key_reservation_heartbeat(request_state)
+            with cleanup_step():
+                if request_state.response_create_gate is not None or gate_acquired:
+                    # The shared helper returns admission even before acquisition.
+                    # Only the state ownership flag can release the semaphore.
+                    await _release_websocket_response_create_gate(
+                        request_state, session.response_create_gate, scheduler=scheduler_for(self)
+                    )
+            with cleanup_step():
+                await self._return_unused_http_bridge_submit_probe(session, request_state)
+            with cleanup_step():
+                if retire_closed_session:
+                    await self._retire_stale_pending_http_bridge_session(
+                        session,
+                        detail="last_admission_waiter_cancelled",
+                        response_events_seen=max(
+                            request_state.response_event_count,
+                            int(
+                                request_state.response_id is not None
+                                or request_state.latency_response_created_ms is not None
+                            ),
+                        ),
+                        # The session was already closed when the last admission
+                        # waiter cancelled; its reader is gone, so post-suspension
+                        # liveness signals cannot make it serviceable again.
+                        allow_liveness_revive=False,
+                    )
+            with cleanup_step():
+                await self._maybe_release_idle_http_bridge_session_lease(session)
+
+        cancellation = await _await_cleanup_deferring_cancellation(finish(), scheduler=scheduler_for(self))
+        if failure is not None:
+            raise failure
+        if cancellation is not None:
+            raise cancellation
 
     async def _http_bridge_reacquire_snapshot(
         self: Any,
