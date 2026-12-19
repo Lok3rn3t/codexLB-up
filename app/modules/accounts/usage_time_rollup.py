@@ -465,7 +465,7 @@ class RequestUsageTimeRollupRepository:
                 *(getattr(model, column) for column in columns),
             )
             .select_from(AccountUsageRollupState)
-            .outerjoin(model, and_(*join_conditions) if join_conditions else true())
+            .outerjoin(model, and_(true(), *join_conditions))
             .where(AccountUsageRollupState.id == _STATE_ROW_ID)
         )
         rows = (await self._session.execute(stmt)).all()
