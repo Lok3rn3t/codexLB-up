@@ -128,32 +128,35 @@ regeneration, the settings count limit and the defaults in `.env.example`.
 ### Requirement: Client configuration examples
 
 Client examples SHALL reference published model IDs. The OpenCode example
-MUST isolate the proxy from the built-in OpenAI provider, use an environment
-variable for the key, and send Responses requests. Base model defaults and
-variants SHALL use fixed efforts. The example MUST NOT send literal
+MUST use the `openai` provider with the proxy's v1 base URL, HTTP Responses
+transport and `CODEX_LB_API_KEY`. The guide SHALL explain how to isolate the
+proxy from stored OpenAI credentials. The example MUST NOT send literal
 `ultra` or `persistent` values as reasoning efforts.
 
-#### Scenario: Choosing a model-specific effort
+#### Scenario: Using a separate OpenCode configuration
 
-- **WHEN** a user selects a reasoning variant on a base model
-- **THEN** available choices are the supported subset of `low`, `medium`, `high`, `xhigh` and `max`
-- **AND** the selected variant keeps the detailed reasoning summary
+- **WHEN** a reader already uses a direct OpenAI account
+- **THEN** the guide provides a separate configuration and data directory for the proxy
+- **AND** it explains that the built-in OpenAI catalog shares the configured endpoint
 
-#### Scenario: Selecting the Max alias
+#### Scenario: Choosing a fixed effort
 
-- **WHEN** a user looks for the former Max alias in the model picker
-- **THEN** the example offers Max as a variant on the base model only
+- **WHEN** a reader starts a new chat with a base model
+- **THEN** its configured default is a fixed effort supported by that model
+- **AND** the example leaves fixed variants to the built-in model catalog
 
 #### Scenario: Selecting Max on GPT-6.3 Astra
 
-- **WHEN** a user selects `codexlb/gpt-6.3-astra#max` in OpenCode
-- **THEN** the Responses request targets `gpt-6.3-astra` with fixed effort `max` and no service tier override
+- **WHEN** a user selects `openai/gpt-6.3-astra#max` in OpenCode
+- **THEN** the request targets `gpt-6.3-astra` with effort `max` and no service tier override
+- **AND** the picker has no separate Max alias
 
-#### Scenario: Selecting the Persistent alias
+#### Scenario: Selecting Persistent on GPT-6.3 Astra
 
-- **WHEN** a user selects the dedicated GPT-6.3 Astra Persistent profile
-- **THEN** the request targets `gpt-6.3-astra` with `reasoning.effort` set to `disabled` and no service tier override
-- **AND** the guide explains that OpenCode does not provide the Codex continuation loop through this setting
+- **WHEN** a user selects the dedicated GPT-6.3 Astra Persistent profile and its `persistent` variant
+- **THEN** the example maps it to `gpt-6.3-astra` with effort `disabled`, automatic reasoning summaries and encrypted reasoning content
+- **AND** the guide identifies the OpenCode variant that activates session instructions and time reminders
+- **AND** it distinguishes the active variant from the display of reasoning summaries
 
 ### Requirement: Client examples isolate proxy credentials
 
