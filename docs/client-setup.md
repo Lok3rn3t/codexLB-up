@@ -678,9 +678,9 @@ For Codex task delegation and continuation, see [Ultra and Persistent](#ultra-an
 
 ## OpenAI Python SDK
 
-This example uses [openai-python 3.71.0](https://github.com/openai/openai-python/releases/tag/v3.71.0)
+This example uses [openai-python 3.74.1](https://github.com/openai/openai-python/releases/tag/v3.74.1)
 and the Responses API. In a dedicated Python environment, run
-`python -m pip install "openai==3.71.0"`. Set `CODEX_LB_API_KEY` before
+`python -m pip install "openai==3.74.1"`. Set `CODEX_LB_API_KEY` before
 starting Python. For a loopback proxy with authentication disabled,
 replace the `api_key` argument with `api_key="local"`.
 

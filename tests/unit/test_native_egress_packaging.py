@@ -29,7 +29,7 @@ def test_python_adapter_matches_shared_native_handshake_fixture() -> None:
 def test_linux_container_builds_and_installs_locked_native_egress(dockerfile_name: str) -> None:
     dockerfile = (_REPO_ROOT / dockerfile_name).read_text(encoding="utf-8")
 
-    assert "FROM ghcr.io/astral-sh/uv:0.13.16 AS uv-bin" in dockerfile
+    assert "FROM ghcr.io/astral-sh/uv:0.14.0 AS uv-bin" in dockerfile
     assert "FROM rust:1.100.1-slim-trixie AS rust-base" in dockerfile
     assert "FROM rust-base AS native-egress-build" in dockerfile
     assert "COPY Cargo.toml Cargo.lock ./" in dockerfile
@@ -82,6 +82,25 @@ def test_ci_and_release_refresh_distribution_packages_on_cached_builds() -> None
     compose = yaml.safe_load((_REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     frontend = compose["services"]["frontend"]["build"]["dockerfile_inline"]
     assert frontend.index("apk --no-cache upgrade") < frontend.index("bun install --frozen-lockfile")
+
+
+def test_dashboard_builds_use_the_declared_bun_version() -> None:
+    manifest = json.loads((_REPO_ROOT / "frontend/package.json").read_text(encoding="utf-8"))
+    manager, version = manifest["packageManager"].split("@")
+    assert manager == "bun" and version
+    image = f"FROM oven/bun:{version}-alpine"
+    for name in ("Dockerfile", "Dockerfile.distroless", "docker-compose.yml"):
+        assert image in (_REPO_ROOT / name).read_text(encoding="utf-8")
+
+    for name in ("ci.yml", "release.yml"):
+        workflow = yaml.safe_load((_REPO_ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
+        versions = {
+            step["with"]["bun-version"]
+            for job in workflow["jobs"].values()
+            for step in job.get("steps", [])
+            if step.get("uses", "").startswith("oven-sh/setup-bun@")
+        }
+        assert versions == {version}
 
 
 def test_native_egress_lockfile_pins_compatible_release_versions() -> None:

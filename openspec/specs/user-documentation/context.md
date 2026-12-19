@@ -128,7 +128,7 @@ Keep that URL optional. Keep the named profile separate so ordinary traffic
 never carries its capability header.
 
 The [client guide](../../../docs/client-setup.md) also covers OpenCode 2.6.4,
-OpenClaw 2026.12.13, Hermes Agent 1.0.5 and openai-python 3.71.0. Local tests
+OpenClaw 2026.12.13, Hermes Agent 1.0.5 and openai-python 3.74.1. Local tests
 used synthetic keys and simulated model replies. OpenClaw and Hermes map
 their Ultra setting to `max` on these custom endpoints. A named Hermes
 provider needs an explicit default in a new profile. Omitting its key can
