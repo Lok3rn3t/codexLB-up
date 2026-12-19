@@ -150,7 +150,8 @@ credentials. The example MUST NOT send literal
 
 - **WHEN** a reader starts a new chat with a base model
 - **THEN** its configured default is a fixed effort supported by that model
-- **AND** the example leaves fixed variants to the built-in model catalog
+- **AND** the example lists each supported fixed variant from `low`, `medium`, `high`, `xhigh` and `max` in that order
+- **AND** each variant requests its matching effort and a detailed reasoning summary
 
 #### Scenario: Selecting Max on GPT-6.3 Astra
 

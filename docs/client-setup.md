@@ -373,8 +373,13 @@ the endpoint, check project settings and `OPENCODE_CONFIG` with
 
 ### Choose a model in `/models`
 
-Both Astra entries below send `gpt-6.3-astra`. The standard entry offers
-`low`, `medium`, `high`, `xhigh` and `max` as fixed reasoning efforts.
+For each of the eight base models, choose `low`, `medium`, `high`, `xhigh`
+or `max` in `/variants` to set the reasoning effort and request a detailed
+summary. Choose `Default` to use the model's configured effort.
+
+OpenCode also keeps built-in variants such as `none` on some models and
+`persistent` on GPT-6.3 Astra. Use the separate Persistent entry below to
+keep its selection independent. Both Astra entries send `gpt-6.3-astra`.
 
 | Entry under codexLB | Select on first use | What OpenCode sends |
 | --- | --- | --- |
@@ -410,9 +415,9 @@ opencode run --standalone --model "openai/gpt-6.3-astra#max" "Reply with OK"
 opencode run --standalone --model "openai/gpt-6.3-astra-persistent#persistent" "Reply with OK"
 ```
 
-The eight base models inherit OpenCode's built-in variants. The picker also
-lists other built-in models. Check `GET /v1/models` on your proxy for the
-models your key can use. The output limits below are client settings.
+The picker also lists other built-in models. Check `GET /v1/models` on your
+proxy for the models your key can use. The output limits below are client
+settings.
 
 ### Example configuration
 
@@ -431,6 +436,13 @@ models your key can use. The output limits below are client settings.
         "gpt-6.3-astra": {
           "name": "GPT-6.3 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
+          ],
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.3-astra-persistent": {
@@ -452,36 +464,85 @@ models your key can use. The output limits below are client settings.
         "gpt-6.2-astra": {
           "name": "GPT-6.2 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
+          ],
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-sol": {
           "name": "GPT-6.2 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
+          ],
           "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6.1-sol": {
           "name": "GPT-6.1 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
+          ],
           "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6.1-terra": {
           "name": "GPT-6.1 Terra LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
+          ],
           "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6-sol": {
           "name": "GPT-6 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
+          ],
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6-luna": {
           "name": "GPT-6 Luna LB",
           "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
+          ],
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6-astra": {
           "name": "GPT-6 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
+            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
+            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
+          ],
           "limit": { "context": 272000, "output": 65536 }
         }
       }
