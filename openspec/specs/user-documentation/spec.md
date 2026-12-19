@@ -128,9 +128,10 @@ regeneration, the settings count limit and the defaults in `.env.example`.
 ### Requirement: Client configuration examples
 
 Client examples SHALL reference published model IDs. The OpenCode example
-MUST use the `openai` provider with the proxy's v1 base URL, HTTP Responses
-transport and `CODEX_LB_API_KEY`. The guide SHALL explain how to isolate the
-proxy from stored OpenAI credentials. The example MUST NOT send literal
+MUST use the `openai` provider with the proxy's v1 base URL and
+`CODEX_LB_API_KEY`. It SHALL leave the Responses transport to OpenCode.
+The guide SHALL explain how to isolate the proxy from stored OpenAI
+credentials. The example MUST NOT send literal
 `ultra` or `persistent` values as reasoning efforts.
 
 #### Scenario: Using a separate OpenCode configuration
@@ -138,6 +139,12 @@ proxy from stored OpenAI credentials. The example MUST NOT send literal
 - **WHEN** a reader already uses a direct OpenAI account
 - **THEN** the guide provides a separate configuration and data directory for the proxy
 - **AND** it explains that the built-in OpenAI catalog shares the configured endpoint
+
+#### Scenario: Identifying proxy models in the picker
+
+- **WHEN** a reader opens the OpenCode model picker
+- **THEN** each model named in the example has a single ` LB` suffix
+- **AND** the suffix does not change model IDs or variant IDs
 
 #### Scenario: Choosing a fixed effort
 

@@ -6,18 +6,17 @@
       "name": "codexLB",
       "env": ["CODEX_LB_API_KEY"],
       "settings": {
-        "baseURL": "http://127.0.0.1:2455/v1",
-        "transport": "http"
+        "baseURL": "http://127.0.0.1:2455/v1"
       },
       "models": {
         "gpt-6.3-astra": {
-          "name": "GPT-6.3 Astra",
+          "name": "GPT-6.3 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.3-astra-persistent": {
           "modelID": "gpt-6.3-astra",
-          "name": "GPT-6.3 Astra Persistent",
+          "name": "GPT-6.3 Astra Persistent LB",
           "capabilities": { "reasoning": { "supported": true } },
           "variants": [
             {
@@ -32,37 +31,37 @@
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-astra": {
-          "name": "GPT-6.2 Astra",
+          "name": "GPT-6.2 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-sol": {
-          "name": "GPT-6.2 Sol",
+          "name": "GPT-6.2 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
           "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6.1-sol": {
-          "name": "GPT-6.1 Sol",
+          "name": "GPT-6.1 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
           "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6.1-terra": {
-          "name": "GPT-6.1 Terra",
+          "name": "GPT-6.1 Terra LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
           "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6-sol": {
-          "name": "GPT-6 Sol",
+          "name": "GPT-6 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6-luna": {
-          "name": "GPT-6 Luna",
+          "name": "GPT-6 Luna LB",
           "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6-astra": {
-          "name": "GPT-6 Astra",
+          "name": "GPT-6 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         }

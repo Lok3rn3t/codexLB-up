@@ -99,7 +99,7 @@ def test_opencode_download_matches_guide_and_bundled_models() -> None:
     assert set(config["providers"]) == {"openai"}
     provider = config["providers"]["openai"]
     assert provider["env"] == ["CODEX_LB_API_KEY"]
-    assert provider["settings"] == {"baseURL": _BASE_URL, "transport": "http"}
+    assert provider["settings"] == {"baseURL": _BASE_URL}
     models = provider["models"]
     assert len(models) == 9
     assert {key for key, entry in models.items() if "modelID" in entry} == {"gpt-6.3-astra-persistent"}
@@ -107,7 +107,7 @@ def test_opencode_download_matches_guide_and_bundled_models() -> None:
     for name, entry in models.items():
         model = catalog[entry.get("modelID", name)]
         assert entry["limit"]["context"] == model["context_window"]
-        assert "codexLB" not in entry["name"]
+        assert entry["name"].endswith(" LB") and entry["name"].count(" LB") == 1
         assert not entry.get("disabled")
         if "modelID" in entry:
             continue
@@ -132,10 +132,14 @@ def test_opencode_persistent_requires_the_native_variant_and_bare_model_id() -> 
     section = _GUIDE.split("## OpenCode\n", 1)[1].split("\n## ", 1)[0]
     models = json.loads(_example("OpenCode", "json"))["providers"]["openai"]["models"]
     astra = "gpt-6.3-astra"
+    assert models[astra]["name"] == "GPT-6.3 Astra LB"
     assert models[astra]["settings"]["reasoningEffort"] == "xhigh"
     assert "gpt-6.3-astra-max" not in models
     profile = models["gpt-6.3-astra-persistent"]
+    assert profile["name"] == "GPT-6.3 Astra Persistent LB"
     assert profile["modelID"] == astra
+    for display_name in (models[astra]["name"], profile["name"]):
+        assert f"| {display_name} |" in section
     assert profile["variants"] == [
         {
             "id": "persistent",
