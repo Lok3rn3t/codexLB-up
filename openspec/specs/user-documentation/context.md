@@ -77,18 +77,28 @@ README and sample env stay slim without losing content.
 
 ## OpenCode reasoning choices
 
-The bundled catalog serves several clients. Some entries depend on Codex
-orchestrating a task. Passing one of those mode names as a reasoning effort
-from OpenCode only changes the request field that the proxy forwards.
-The sample filters each model's choices to fixed efforts. For example,
-`codexlb/gpt-6.3-astra#max` sends `gpt-6.3-astra` with `reasoning.effort`
-set to `max`. A second entry would send the same request.
+[OpenCode 2.6.4](https://github.com/anomalyco/opencode/blob/v2.6.4/packages/core/src/plugin/provider/openai.ts#L249-L369)
+checks both the provider ID `openai` and the variant ID `persistent`. The old
+custom provider only sent the effort. With the native provider,
+`openai/gpt-6.3-astra-persistent#persistent` sends the bare model ID
+`gpt-6.3-astra`, effort `disabled`, session instructions, a deadline and time
+reminders. The client manages these instructions. The proxy applies its
+[reasoning policy](../responses-api-compat/spec.md) to the request.
 
-The separate Persistent entry for GPT-6.3 Astra sends `disabled` through
-the Responses adapter. The proxy recognizes that value for key policy and
-logging. OpenCode does not add the continuing instructions or time management
-that Codex uses in a long-running session. Keeping this shortcut separate
-prevents it from appearing among fixed levels on any base model.
+The two entries let OpenCode remember different variants. During a loopback
+test, switching only the variant in a running chat updated the instructions
+but left the old effort in subsequent requests. Switching entries via
+`/models` changed both and sent a cancellation when leaving Persistent.
+A new chat also picked up the selected effort. Fixed variants come from
+OpenCode's catalog. Selecting one can change the default detailed summary
+to an automatic summary.
+
+A saved OpenAI credential took precedence over the environment in a test
+with synthetic keys. The guide uses separate XDG directories and
+`--standalone` to keep the provider override, credentials and picker state
+apart from the regular client. In this setup, only `CODEX_LB_API_KEY`
+reached the loopback server, even with `OPENAI_API_KEY` set. An inherited
+catalog entry does not imply that the proxy key can use that model.
 
 ## Client authentication and model discovery
 
@@ -106,7 +116,7 @@ server returned all 12 entries served by the test proxy. An anonymous
 Keep that URL optional. Keep the named profile separate so ordinary traffic
 never carries its capability header.
 
-The [client guide](../../../docs/client-setup.md) also covers OpenCode 2.5.1,
+The [client guide](../../../docs/client-setup.md) also covers OpenCode 2.6.4,
 OpenClaw 2026.12.13, Hermes Agent 1.0.5 and openai-python 3.71.0. Local tests
 used synthetic keys and simulated model replies. OpenClaw and Hermes map
 their Ultra setting to `max` on these custom endpoints. A named Hermes

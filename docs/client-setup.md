@@ -20,7 +20,7 @@ input tokens. `gpt-6.2-sol` and `gpt-6.1-terra` default to 500,000. Check the
 | Client | Endpoint | Config |
 |--------|----------|--------|
 | [Codex CLI](#codex-cli-ide-extension) | `http://127.0.0.1:2455/backend-api/codex` | `~/.codex/config.toml` |
-| [OpenCode](#opencode) | `http://127.0.0.1:2455/v1` | `~/.config/opencode/opencode.json` |
+| [OpenCode](#opencode) | `http://127.0.0.1:2455/v1` | `~/.codexlb/config/opencode/opencode.json` |
 | [OpenClaw](#openclaw) | `http://127.0.0.1:2455/v1` | `~/.openclaw/openclaw.json` |
 | [Hermes Agent](#hermes-agent) | `http://127.0.0.1:2455/v1` | `~/.hermes/config.yaml` |
 | [OpenAI Python SDK](#openai-python-sdk) | `http://127.0.0.1:2455/v1` | Code |
@@ -323,182 +323,167 @@ codex-lb codex-sessions retag --from openai --to codex-lb --yes
 
 ## OpenCode
 
-[Download opencode.json](examples/opencode.json) or merge the `providers.codexlb`
-entry below into `~/.config/opencode/opencode.json`. Set `CODEX_LB_API_KEY` in the
-environment that starts OpenCode. Replace the loopback address if the proxy
-runs elsewhere. Keep your existing OpenAI login and other provider settings.
+[Download opencode.json](examples/opencode.json) for
+[OpenCode 2.6.4](https://github.com/anomalyco/opencode/releases/tag/v2.6.4).
+It uses the built-in `openai` provider to send HTTP requests to
+`http://127.0.0.1:2455/v1/responses`. If you used the old `codexlb/*`
+example, select the new entries in `/models`. OpenCode checks the provider
+ID and the selected variant when it activates Persistent.
 
-In [OpenCode 2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1),
-the custom [provider](https://opencode.ai/docs/providers/) needs a `package`
-to choose a protocol. Keep `@opencode/ai/providers/openai/responses` to use
-the [built-in Responses adapter](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/ai/src/providers/openai/responses.ts).
-It sends `input`, `tools` and `reasoning` to `/v1/responses` on your configured
-server and reads the streamed reply. No separate install is required.
-Remove models your key cannot access. The output limit is a client setting.
+!!! warning "Keep your direct OpenAI login separate"
+    This configuration sends **all** `openai/*` requests to codexLB. A saved
+    OpenAI or ChatGPT credential can take priority over `CODEX_LB_API_KEY`.
+    Use a separate configuration and data directory for the proxy. Keep
+    direct OpenAI sign-ins in your usual profile.
 
-Each base model offers five [reasoning efforts](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
-in the [variant selector](https://opencode.ai/docs/models/#variants).
-Choose `low`, `medium`, `high`, `xhigh` or `max`. Each variant keeps
-`reasoningSummary` set to `detailed`.
+### Start a separate OpenCode profile
 
-Use the **Max** variant on **GPT-6.3 Astra** or choose the separate
-[Persistent profile](https://opencode.ai/docs/models/#aliases). Both model
-entries send `gpt-6.3-astra` and leave the service tier unchanged.
+Save the download as `~/.codexlb/config/opencode/opencode.json`. For a remote
+proxy, set `baseURL` to its trusted HTTPS endpoint ending in `/v1`. Open a
+fresh terminal and set `CODEX_LB_API_KEY` there if the proxy requires a key.
+Run the commands below in that terminal. Close it to return to your usual
+environment.
 
-| Model in OpenCode | Sent as `reasoning.effort` |
-| --- | --- |
-| GPT-6.3 Astra · codexLB | `xhigh` by default, `max` when selected |
-| GPT-6.3 Astra Persistent · codexLB | `disabled` |
+=== "PowerShell"
 
-The Persistent profile uses the value that [Codex sends for Persistent](#ultra-and-persistent-on-gpt-63-astra).
-OpenCode sends a single request setting. It does not start Codex's continuation
-loop or set a deadline. A restricted API key must [allow Persistent](api-keys.md#reasoning-effort-policies).
+    ```powershell
+    $env:XDG_CONFIG_HOME = "$HOME/.codexlb/config"
+    $env:XDG_DATA_HOME = "$HOME/.codexlb/data"
+    $env:XDG_STATE_HOME = "$HOME/.codexlb/state"
+    opencode --standalone
+    ```
 
-Select a model in `/models` or append `#` and the effort to its OpenCode name.
-These commands show the default, the Max variant and the Persistent profile.
+=== "Bash / Zsh"
+
+    ```sh
+    export XDG_CONFIG_HOME="$HOME/.codexlb/config"
+    export XDG_DATA_HOME="$HOME/.codexlb/data"
+    export XDG_STATE_HOME="$HOME/.codexlb/state"
+    opencode --standalone
+    ```
+
+`--standalone` starts a private server for this invocation. The separate
+state directory keeps model preferences apart. If another file overrides
+the endpoint, check project settings and `OPENCODE_CONFIG` with
+`opencode debug config --standalone`. Keep that output private.
+
+### Choose a model in `/models`
+
+Both Astra entries below send `gpt-6.3-astra`. The standard entry offers
+`low`, `medium`, `high`, `xhigh` and `max` as fixed reasoning efforts.
+
+| Entry under codexLB | Select on first use | What OpenCode sends |
+| --- | --- | --- |
+| GPT-6.3 Astra | `xhigh` or `Default` | `xhigh` by default |
+| GPT-6.3 Astra | `max` | Fixed effort `max` |
+| GPT-6.3 Astra Persistent | `persistent` | Effort `disabled` plus session instructions, a deadline and time reminders |
+
+For **GPT-6.3 Astra Persistent**, change the initial selection from
+`Default` to **`persistent`**. Check for **· persistent** at the end of the
+line below the prompt. OpenCode remembers the variant for each entry.
+A restricted proxy key must
+[allow Persistent](api-keys.md#reasoning-effort-policies).
+
+To switch between ordinary and Persistent work in an existing chat, use
+`/models` to switch entries. In OpenCode 2.6.4, changing only `/variants`
+can update the session instructions while requests keep the previous effort.
+Use `/new` after a variant change to start a fresh chat with that effort.
+
+[OpenCode's Persistent mode](https://github.com/anomalyco/opencode/blob/v2.6.4/packages/core/src/plugin/provider/openai.ts#L249-L369)
+sets a 24-hour deadline in instructions. A task can finish earlier. To see
+reasoning summaries when the server provides them, open `/settings` → **Session**
+and set **Thinking** to **show** and **Verbosity** to **medium**.
+These options only control what the chat displays.
+
+### Run from the command line
+
+Use the same terminal with the directories set above. Include the variant
+after `#` to make the selection explicit.
 
 ```sh
-opencode run --model codexlb/gpt-6.3-astra "Reply with OK"
-opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
-opencode run --model codexlb/gpt-6.3-astra-persistent "Reply with OK"
+opencode run --standalone --model "openai/gpt-6.3-astra#xhigh" "Reply with OK"
+opencode run --standalone --model "openai/gpt-6.3-astra#max" "Reply with OK"
+opencode run --standalone --model "openai/gpt-6.3-astra-persistent#persistent" "Reply with OK"
 ```
 
-If a remote proxy works directly but OpenCode reports `ECONNREFUSED`, check
-the paths in `opencode debug config` and the active address in
-`opencode api GET /api/provider`. A project file or `OPENCODE_CONFIG` can
-override the global address. Correct the override and run `opencode reload`.
-After changing environment variables, wait for active sessions to finish and run
-`opencode service restart` from a shell with the correct environment. Keep the
-command output private.
+The eight base models inherit OpenCode's built-in variants. The picker also
+lists other built-in models. Check `GET /v1/models` on your proxy for the
+models your key can use. The output limits below are client settings.
+
+### Example configuration
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
+  "model": "openai/gpt-6.3-astra",
   "providers": {
-    "codexlb": {
+    "openai": {
       "name": "codexLB",
-      "package": "@opencode/ai/providers/openai/responses",
       "env": ["CODEX_LB_API_KEY"],
       "settings": {
         "baseURL": "http://127.0.0.1:2455/v1",
-        "apiKey": "{env:CODEX_LB_API_KEY}"
+        "transport": "http"
       },
       "models": {
         "gpt-6.3-astra": {
-          "name": "GPT-6.3 Astra · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6.3 Astra",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 },
-          "variants": [
-            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
-            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
-            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
-            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.3-astra-persistent": {
           "modelID": "gpt-6.3-astra",
-          "name": "GPT-6.3 Astra Persistent · codexLB",
+          "name": "GPT-6.3 Astra Persistent",
           "capabilities": { "reasoning": { "supported": true } },
-          "settings": { "reasoningEffort": "disabled", "reasoningSummary": "detailed" },
+          "variants": [
+            {
+              "id": "persistent",
+              "settings": {
+                "reasoningEffort": "disabled",
+                "reasoningSummary": "auto",
+                "include": ["reasoning.encrypted_content"]
+              }
+            }
+          ],
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-astra": {
-          "name": "GPT-6.2 Astra · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6.2 Astra",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 },
-          "variants": [
-            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
-            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
-            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
-            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-sol": {
-          "name": "GPT-6.2 Sol · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6.2 Sol",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 500000, "output": 65536 },
-          "variants": [
-            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
-            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
-            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
-            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6.1-sol": {
-          "name": "GPT-6.1 Sol · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6.1 Sol",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 500000, "output": 65536 },
-          "variants": [
-            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
-            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
-            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
-            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6.1-terra": {
-          "name": "GPT-6.1 Terra · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6.1 Terra",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 500000, "output": 65536 },
-          "variants": [
-            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
-            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
-            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
-            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6-sol": {
-          "name": "GPT-6 Sol · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6 Sol",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 },
-          "variants": [
-            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
-            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
-            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
-            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6-luna": {
-          "name": "GPT-6 Luna · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6 Luna",
           "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 },
-          "variants": [
-            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
-            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
-            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
-            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6-astra": {
-          "name": "GPT-6 Astra · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6 Astra",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 },
-          "variants": [
-            { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
-            { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
-            { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
-            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
-            { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          "limit": { "context": 272000, "output": 65536 }
         }
       }
     }
-  },
-  "model": "codexlb/gpt-6.3-astra"
+  }
 }
 ```
 

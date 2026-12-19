@@ -93,44 +93,61 @@ def test_python_sdk_example_uses_the_proxy_key_and_responses_api() -> None:
 
 
 def test_opencode_download_matches_guide_and_bundled_models() -> None:
-    section = _GUIDE.split("## OpenCode\n", 1)[1].split("\n## ", 1)[0]
-    example = _example("OpenCode", "json")
     config = json.loads((_ROOT / "docs/examples/opencode.json").read_text(encoding="utf-8"))
-    assert config == json.loads(example)
-    assert config["model"] == "codexlb/gpt-6.3-astra"
-    provider = config["providers"]["codexlb"]
-    assert provider["package"] == "@opencode/ai/providers/openai/responses"
-    assert provider["settings"] == {
-        "baseURL": _BASE_URL,
-        "apiKey": "{env:CODEX_LB_API_KEY}",
-    }
-    models = _catalog()
-    fixed = ("low", "medium", "high", "xhigh", "max")
-    persistent = "gpt-6.3-astra-persistent"
-    assert {key for key, entry in provider["models"].items() if "modelID" in entry} == {persistent}
-    assert len(provider["models"]) == 9
-    assert "gpt-6.3-astra-max" not in section
-    assert 'opencode run --model "codexlb/gpt-6.3-astra#max"' in section
-    for alias, options in provider["models"].items():
-        model = models[options.get("modelID", alias)]
-        assert options["limit"]["context"] == model["context_window"]
-        efforts = {level["effort"] for level in model["supported_reasoning_levels"]}
-        assert options["capabilities"]["reasoning"] == {"supported": True}
-        assert "codexLB" in options["name"]
-        if alias == persistent:
-            assert "persistent" in efforts
-            assert options["settings"]["reasoningEffort"] == "disabled"
-            assert "variants" not in options
-        else:
-            assert options["settings"]["reasoningEffort"] in efforts.intersection(fixed)
-            assert [variant["id"] for variant in options["variants"]] == [
-                effort for effort in fixed if effort in efforts
-            ]
-            for variant in options["variants"]:
-                assert variant["settings"] == {"reasoningEffort": variant["id"], "reasoningSummary": "detailed"}
-    for suffix, effort in (("", "xhigh"), ("-persistent", "disabled")):
-        alias = f"gpt-6.3-astra{suffix}"
-        options = provider["models"][alias]
-        assert options.get("modelID", alias) == "gpt-6.3-astra"
-        assert options["settings"] == {"reasoningEffort": effort, "reasoningSummary": "detailed"}
-        assert f"opencode run --model codexlb/{alias} " in section
+    assert config == json.loads(_example("OpenCode", "json"))
+    assert config["model"] == "openai/gpt-6.3-astra"
+    assert set(config["providers"]) == {"openai"}
+    provider = config["providers"]["openai"]
+    assert provider["env"] == ["CODEX_LB_API_KEY"]
+    assert provider["settings"] == {"baseURL": _BASE_URL, "transport": "http"}
+    models = provider["models"]
+    assert len(models) == 9
+    assert {key for key, entry in models.items() if "modelID" in entry} == {"gpt-6.3-astra-persistent"}
+    catalog = _catalog()
+    for name, entry in models.items():
+        model = catalog[entry.get("modelID", name)]
+        assert entry["limit"]["context"] == model["context_window"]
+        assert "codexLB" not in entry["name"]
+        assert not entry.get("disabled")
+        if "modelID" in entry:
+            continue
+        supported = {level["effort"] for level in model["supported_reasoning_levels"]}
+        assert entry["settings"]["reasoningEffort"] in supported & {"low", "medium", "high", "xhigh", "max"}
+        assert entry["settings"]["reasoningSummary"] == "detailed"
+        assert "variants" not in entry
+
+
+def test_opencode_launch_examples_isolate_saved_credentials_and_model_preferences() -> None:
+    section = _GUIDE.split("## OpenCode\n", 1)[1].split("\n## ", 1)[0]
+    assert "~/.codexlb/config/opencode/opencode.json" in section
+    for language, prefix in (("powershell", "$env:"), ("sh", "export ")):
+        script = _example("OpenCode", language)
+        for directory in ("config", "data", "state"):
+            assignment = f'{prefix}XDG_{directory.upper()}_HOME="$HOME/.codexlb/{directory}"'
+            assert assignment in script.replace(" = ", "=")
+        assert script.strip().endswith("opencode --standalone")
+
+
+def test_opencode_persistent_requires_the_native_variant_and_bare_model_id() -> None:
+    section = _GUIDE.split("## OpenCode\n", 1)[1].split("\n## ", 1)[0]
+    models = json.loads(_example("OpenCode", "json"))["providers"]["openai"]["models"]
+    astra = "gpt-6.3-astra"
+    assert models[astra]["settings"]["reasoningEffort"] == "xhigh"
+    assert "gpt-6.3-astra-max" not in models
+    profile = models["gpt-6.3-astra-persistent"]
+    assert profile["modelID"] == astra
+    assert profile["variants"] == [
+        {
+            "id": "persistent",
+            "settings": {
+                "reasoningEffort": "disabled",
+                "reasoningSummary": "auto",
+                "include": ["reasoning.encrypted_content"],
+            },
+        }
+    ]
+    assert "settings" not in profile
+    efforts = {level["effort"] for level in _catalog()[astra]["supported_reasoning_levels"]}
+    assert {"xhigh", "max", "persistent"} <= efforts
+    for selection in (f"{astra}#xhigh", f"{astra}#max", f"{astra}-persistent#persistent"):
+        assert f'opencode run --standalone --model "openai/{selection}"' in section
