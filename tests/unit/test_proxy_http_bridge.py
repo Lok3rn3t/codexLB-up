@@ -26075,7 +26075,9 @@ async def test_interrupted_submit_hands_back_only_its_undispatched_probe(
     monkeypatch: pytest.MonkeyPatch, ownership: str
 ) -> None:
     service = proxy_service.ProxyService(cast(Any, nullcontext()))
-    session = _make_bridge_session()
+    session = _make_bridge_session(key_value=f"interrupted-probe-{ownership}")
+    # Admission reloads the durable row. This scenario only owns the in-memory circuit.
+    monkeypatch.setattr(service._durable_bridge, "lookup_retry_circuit", AsyncMock(return_value=None))
     state = _make_cooldown_suppression_request_state("probe")
     now = time.monotonic()
     circuit = http_bridge_retry_circuit_module._HTTPBridgeRetryCircuitState(
@@ -26106,7 +26108,9 @@ async def test_interrupted_submit_returns_probe_on_early_preregistration_failure
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = proxy_service.ProxyService(cast(Any, nullcontext()))
-    session = _make_bridge_session()
+    session = _make_bridge_session(key_value="interrupted-preregistration")
+    # Admission reloads the durable row. This scenario only owns the in-memory circuit.
+    monkeypatch.setattr(service._durable_bridge, "lookup_retry_circuit", AsyncMock(return_value=None))
     state = _make_cooldown_suppression_request_state("early")
     now = time.monotonic()
     circuit = http_bridge_retry_circuit_module._HTTPBridgeRetryCircuitState(
