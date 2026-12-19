@@ -325,10 +325,14 @@ codex-lb codex-sessions retag --from openai --to codex-lb --yes
 
 [Download opencode.json](examples/opencode.json) for
 [OpenCode 2.6.4](https://github.com/anomalyco/opencode/releases/tag/v2.6.4).
-It uses the built-in `openai` provider to send HTTP requests to
-`http://127.0.0.1:2455/v1/responses`. If you used the old `codexlb/*`
-example, select the new entries in `/models`. OpenCode checks the provider
-ID and the selected variant when it activates Persistent.
+The built-in `openai` provider sends requests to `/v1/responses`. OpenCode
+chooses the transport. Version 2.6.4 tries WebSocket first and falls back
+to HTTP if the server returns `426 Upgrade Required`. The `LB` suffix
+identifies the configured entries in `/models` without changing model IDs.
+
+If you used the old `codexlb/*` example, select the new entries in
+`/models`. OpenCode checks the provider ID and the selected variant when it
+activates Persistent.
 
 !!! warning "Keep your direct OpenAI login separate"
     This configuration sends **all** `openai/*` requests to codexLB. A saved
@@ -374,11 +378,11 @@ Both Astra entries below send `gpt-6.3-astra`. The standard entry offers
 
 | Entry under codexLB | Select on first use | What OpenCode sends |
 | --- | --- | --- |
-| GPT-6.3 Astra | `xhigh` or `Default` | `xhigh` by default |
-| GPT-6.3 Astra | `max` | Fixed effort `max` |
-| GPT-6.3 Astra Persistent | `persistent` | Effort `disabled` plus session instructions, a deadline and time reminders |
+| GPT-6.3 Astra LB | `xhigh` or `Default` | `xhigh` by default |
+| GPT-6.3 Astra LB | `max` | Fixed effort `max` |
+| GPT-6.3 Astra Persistent LB | `persistent` | Effort `disabled` plus session instructions, a deadline and time reminders |
 
-For **GPT-6.3 Astra Persistent**, change the initial selection from
+For **GPT-6.3 Astra Persistent LB**, change the initial selection from
 `Default` to **`persistent`**. Check for **· persistent** at the end of the
 line below the prompt. OpenCode remembers the variant for each entry.
 A restricted proxy key must
@@ -421,18 +425,17 @@ models your key can use. The output limits below are client settings.
       "name": "codexLB",
       "env": ["CODEX_LB_API_KEY"],
       "settings": {
-        "baseURL": "http://127.0.0.1:2455/v1",
-        "transport": "http"
+        "baseURL": "http://127.0.0.1:2455/v1"
       },
       "models": {
         "gpt-6.3-astra": {
-          "name": "GPT-6.3 Astra",
+          "name": "GPT-6.3 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.3-astra-persistent": {
           "modelID": "gpt-6.3-astra",
-          "name": "GPT-6.3 Astra Persistent",
+          "name": "GPT-6.3 Astra Persistent LB",
           "capabilities": { "reasoning": { "supported": true } },
           "variants": [
             {
@@ -447,37 +450,37 @@ models your key can use. The output limits below are client settings.
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-astra": {
-          "name": "GPT-6.2 Astra",
+          "name": "GPT-6.2 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-sol": {
-          "name": "GPT-6.2 Sol",
+          "name": "GPT-6.2 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
           "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6.1-sol": {
-          "name": "GPT-6.1 Sol",
+          "name": "GPT-6.1 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
           "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6.1-terra": {
-          "name": "GPT-6.1 Terra",
+          "name": "GPT-6.1 Terra LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
           "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6-sol": {
-          "name": "GPT-6 Sol",
+          "name": "GPT-6 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6-luna": {
-          "name": "GPT-6 Luna",
+          "name": "GPT-6 Luna LB",
           "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6-astra": {
-          "name": "GPT-6 Astra",
+          "name": "GPT-6 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
           "limit": { "context": 272000, "output": 65536 }
         }

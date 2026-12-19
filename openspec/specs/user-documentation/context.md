@@ -85,6 +85,12 @@ custom provider only sent the effort. With the native provider,
 reminders. The client manages these instructions. The proxy applies its
 [reasoning policy](../responses-api-compat/spec.md) to the request.
 
+The `LB` suffix distinguishes the configured models from other entries in
+the built-in catalog. For example, **GPT-6.3 Astra LB** still sends
+`gpt-6.3-astra`. The example leaves transport selection to the provider.
+In loopback tests, OpenCode 2.6.4 used WebSocket on `/v1/responses` and
+retried over HTTP when the server rejected the upgrade with status 426.
+
 The two entries let OpenCode remember different variants. During a loopback
 test, switching only the variant in a running chat updated the instructions
 but left the old effort in subsequent requests. Switching entries via
