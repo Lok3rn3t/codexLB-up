@@ -95,9 +95,14 @@ The two entries let OpenCode remember different variants. During a loopback
 test, switching only the variant in a running chat updated the instructions
 but left the old effort in subsequent requests. Switching entries via
 `/models` changed both and sent a cancellation when leaving Persistent.
-A new chat also picked up the selected effort. Fixed variants come from
-OpenCode's catalog. Selecting one can change the default detailed summary
-to an automatic summary.
+A new chat also picked up the selected effort.
+
+OpenCode 2.6.4 merges variants by ID. Its built-in variants used automatic
+summaries even when the base model requested detailed summaries. The
+explicit variants keep the detailed setting for all five fixed efforts.
+For example, `openai/gpt-6.3-astra#low` requests `low` with a detailed
+summary. Other built-in choices remain available. The Persistent profile
+keeps its automatic summary.
 
 A saved OpenAI credential took precedence over the environment in a test
 with synthetic keys. The guide uses separate XDG directories and

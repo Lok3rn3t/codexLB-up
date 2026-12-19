@@ -112,9 +112,13 @@ def test_opencode_download_matches_guide_and_bundled_models() -> None:
         if "modelID" in entry:
             continue
         supported = {level["effort"] for level in model["supported_reasoning_levels"]}
-        assert entry["settings"]["reasoningEffort"] in supported & {"low", "medium", "high", "xhigh", "max"}
+        efforts = [effort for effort in ("low", "medium", "high", "xhigh", "max") if effort in supported]
+        assert entry["settings"]["reasoningEffort"] in efforts
         assert entry["settings"]["reasoningSummary"] == "detailed"
-        assert "variants" not in entry
+        assert entry["variants"] == [
+            {"id": effort, "settings": {"reasoningEffort": effort, "reasoningSummary": "detailed"}}
+            for effort in efforts
+        ]
 
 
 def test_opencode_launch_examples_isolate_saved_credentials_and_model_preferences() -> None:
