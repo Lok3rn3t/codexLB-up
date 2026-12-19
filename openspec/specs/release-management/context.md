@@ -152,3 +152,10 @@ See the [release decision and manual upgrade checks](releases/1.27.8.md).
 The optional deployment operator is retired. The footer continues to link
 to the latest stable release. Separately installed services require
 [explicit retirement](../deployment-updates/context.md).
+
+## Stable 1.27.9 publication
+
+See the [release decision and verification limits](releases/1.27.9.md).
+The bridge cleanup fix, dependency refresh and OpenCode examples ship together.
+The owner approved skipping the production beta after green CI. The manual
+upgrade from 1.27.8 has no new database migration.

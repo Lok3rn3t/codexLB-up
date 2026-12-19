@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.9](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.8...v1.27.9) (2026-12-19)
+
+
+### Bug Fixes
+
+* **proxy:** return HTTP bridge capacity after an interrupted submit ([#75](https://github.com/Lok3rn3t/codexLB-up/issues/75)) ([70a8814](https://github.com/Lok3rn3t/codexLB-up/commit/70a8814e4e497c560d11503de600995485b3ab37))
+
 ## [1.27.8](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.7...v1.27.8) (2026-12-16)
 
 
