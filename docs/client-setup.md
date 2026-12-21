@@ -12,7 +12,7 @@ The [Images API](#image-generation-and-edits) can serve `gpt-image-*` models
 even when the catalog omits them. See the
 [Images API example and troubleshooting notes](https://github.com/Lok3rn3t/codexLB-up/blob/f10cdd7b8cdef6a55fdd3a30ccd4d8b19fa15561/openspec/specs/images-api-compat/context.md#model-discovery-and-direct-api-example).
 
-The examples use GPT-6.3 Astra and related models from the fork's bundled
+The examples use GPT-6 Astra, GPT-6.3 Astra and other models from the fork's bundled
 catalog. For example, `gpt-6.3-astra` and `gpt-6.2-astra` default to 272,000
 input tokens. `gpt-6.2-sol` and `gpt-6.1-terra` default to 500,000. Check the
 [live context window](#opting-into-the-872k-context-window) before raising a limit.
@@ -27,34 +27,40 @@ input tokens. `gpt-6.2-sol` and `gpt-6.1-terra` default to 500,000. Check the
 
 ## Codex CLI / IDE Extension
 
-`~/.codex/config.toml`:
+To use OpenAI sign-in with a trusted local proxy, add these settings to
+`~/.codex/config.toml`. Codex can send your saved OpenAI credential to the
+proxy. If the proxy requires its own key, use the
+[API key configuration](#with-api-key-auth).
 
 ```toml
-model = "gpt-6.3-astra"
+model = "gpt-6-astra"
 model_reasoning_effort = "xhigh"
 model_provider = "codex-lb"
 
+[features]
+api_key_model_discovery = true
+
 [model_providers.codex-lb]
-name = "OpenAI"
+name = "openai"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
+model_catalog_url = "http://127.0.0.1:2455/backend-api/codex/models"
 wire_api = "responses"
 supports_websockets = true
 supports_standalone_web_search = true # requires codex-lb >= 1.22.0
-# env_key = "CODEX_LB_API_KEY"  # Enable for a protected proxy
-requires_openai_auth = false
+requires_openai_auth = true # Use OpenAI sign-in with the Codex app
 ```
 
-For a protected proxy, uncomment `env_key` in the provider table. Leave
-`requires_openai_auth` off so the proxy does not receive a saved OpenAI
-credential. See [provider authentication](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
+Keep the three model settings above the first table. If `[features]` or
+`[model_providers.codex-lb]` already exists, update its entries in place.
+Use lowercase `openai` for the provider name, as shown in the
+[downloadable configuration](examples/codex/config.toml). Quit and reopen
+Codex to refresh the model picker.
 
-For live model discovery with a protected proxy and `env_key` configured
-in Codex CLI 0.178.0, you can add
-`model_catalog_url = "http://127.0.0.1:2455/backend-api/codex/models"`
-to the same provider table. Use the native Codex catalog on the same trusted
-server as `base_url`. This request uses the provider's credentials. Leave
-`model_catalog_url` unset on an anonymous local connection. The IDE can
-otherwise show an empty model list.
+The picker reads the native catalog from `model_catalog_url`. Keep both URLs
+on the same origin (scheme, host and port). For a remote proxy, use HTTPS
+and the [proxy key](#with-api-key-auth) for both requests. For anonymous
+local access, set `requires_openai_auth = false` and omit `model_catalog_url`
+and `env_key`. See [provider authentication](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
 
 ### Ultra and Persistent on GPT-6.3 Astra
 
@@ -76,7 +82,7 @@ codex -m gpt-6.3-astra -c 'model_reasoning_effort="persistent"'
 ```
 
 To keep a selection, set `model = "gpt-6.3-astra"` and one `model_reasoning_effort` value
-above the provider table in your Codex configuration. Optional `service_tier = "fast"`
+above `[features]` and all other tables in your Codex configuration. Optional `service_tier = "fast"`
 requests priority processing independently of the effort. [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
 supports Fast. Check the current catalog for [Ultrafast eligibility](https://learn.chatgpt.com/docs/agent-configuration/speed).
 The service tier returned by the provider can differ from the one requested.
@@ -157,7 +163,7 @@ First add this opt-in provider to the same machine-local
 
 ```toml
 [model_providers.codex-lb-daybreak-blue]
-name = "OpenAI"
+name = "openai"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
 wire_api = "responses"
 env_key = "CODEX_LB_API_KEY"
@@ -257,14 +263,16 @@ environment proxies and connect directly.
 ### With API key auth
 
 When [API key auth](api-keys.md) is enabled, set `CODEX_LB_API_KEY` in the
-environment of the process starting Codex. Edit the existing provider
-table instead of declaring it twice. The key belongs to the proxy and is
-independent of your OpenAI sign-in.
+environment of the process starting Codex. Keep the model settings and
+`[features]` from the [first example](#codex-cli-ide-extension). Replace
+its provider table with the following one so Codex uses the proxy key for
+both the catalog and Responses requests.
 
 ```toml
 [model_providers.codex-lb]
-name = "OpenAI"
+name = "openai"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
+model_catalog_url = "http://127.0.0.1:2455/backend-api/codex/models"
 wire_api = "responses"
 env_key = "CODEX_LB_API_KEY"
 requires_openai_auth = false

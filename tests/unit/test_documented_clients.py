@@ -29,25 +29,42 @@ def _catalog() -> dict[str, _CatalogEntry]:
     return {model["slug"]: model for model in catalog["models"]}
 
 
-def test_codex_download_and_quick_start_keep_proxy_credentials_separate() -> None:
+def test_codex_quick_starts_and_download_use_the_same_local_catalog() -> None:
     guide = tomllib.loads(_example("Codex CLI / IDE Extension", "toml"))
     for path in ("README.md", "README.zh-CN.md"):
         block = (_ROOT / path).read_text(encoding="utf-8").split("```toml\n", 1)[1].split("```", 1)[0]
         assert tomllib.loads(block) == guide
     download = tomllib.loads((_ROOT / "docs/examples/codex/config.toml").read_text(encoding="utf-8"))
     provider = guide["model_provider"]
-    assert provider == "codex-lb"
-    assert guide["model"] == download["model"] == "gpt-6.3-astra"
+    assert provider == download["model_provider"] == "codex-lb"
+    assert guide["model"] == download["model"] == "gpt-6-astra"
     assert guide["model_reasoning_effort"] == download["model_reasoning_effort"] == "xhigh"
+    assert guide["model_reasoning_effort"] in {
+        level["effort"] for level in _catalog()[guide["model"]]["supported_reasoning_levels"]
+    }
+    assert guide["features"] == download["features"] == {"api_key_model_discovery": True}
     ordinary = guide["model_providers"][provider]
     assert ordinary == download["model_providers"][provider]
+    assert ordinary["name"] == "openai"
     assert ordinary["base_url"] == "http://127.0.0.1:2455/backend-api/codex"
-    assert ordinary["wire_api"] == "responses" and ordinary["requires_openai_auth"] is False
+    assert ordinary["model_catalog_url"] == f"{ordinary['base_url']}/models"
+    assert ordinary["wire_api"] == "responses"
+    assert ordinary["supports_websockets"] is True
+    assert ordinary["supports_standalone_web_search"] is True
+    assert ordinary["requires_openai_auth"] is True
     assert "env_key" not in ordinary and "http_headers" not in ordinary
+
+
+def test_codex_protected_providers_use_only_the_proxy_key() -> None:
+    provider = "codex-lb"
+    ordinary = tomllib.loads(_example("Codex CLI / IDE Extension", "toml"))["model_providers"][provider]
     protected = tomllib.loads(_example("With API key auth", "toml"))["model_providers"][provider]
-    assert protected == {**ordinary, "env_key": "CODEX_LB_API_KEY"}
+    assert protected == {**ordinary, "env_key": "CODEX_LB_API_KEY", "requires_openai_auth": False}
+    download = tomllib.loads((_ROOT / "docs/examples/codex/config.toml").read_text(encoding="utf-8"))
     opt_in = tomllib.loads(_example("Daybreak Blue profile (Trusted Access)", "toml"))["model_providers"]
     assert opt_in == {"codex-lb-daybreak-blue": download["model_providers"]["codex-lb-daybreak-blue"]}
+    assert opt_in["codex-lb-daybreak-blue"]["env_key"] == "CODEX_LB_API_KEY"
+    assert opt_in["codex-lb-daybreak-blue"]["requires_openai_auth"] is False
 
 
 def test_openclaw_responses_models_and_thinking_levels() -> None:

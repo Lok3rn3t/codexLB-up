@@ -113,19 +113,25 @@ catalog entry does not imply that the proxy key can use that model.
 
 ## Client authentication and model discovery
 
-The Codex examples isolate the proxy key from the user's OpenAI sign-in.
-In a loopback test, Codex CLI 0.178.0 could send a saved synthetic OpenAI
-credential when the provider enabled OpenAI authentication without an
-environment key. With `requires_openai_auth = false`, the anonymous provider
-sent no credential and the protected provider sent only the proxy key.
-The client stopped before the network request when the required key was
-missing. This follows the [provider authentication guide](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
+The signed-in Codex example uses the `codex-lb` provider named `openai`.
+It selects `gpt-6-astra` with `xhigh` effort and requests the proxy's native
+catalog at `/backend-api/codex/models`. Selecting a model alone does not
+refresh the picker. Place the model settings before `[features]` and merge
+the discovery flag into any existing features table.
 
-With the optional native catalog URL and an environment key, the Codex app
-server returned all 12 entries served by the test proxy. An anonymous
-`OpenAI` provider with an explicit catalog URL returned an empty list.
-Keep that URL optional. Keep the named profile separate so ordinary traffic
-never carries its capability header.
+With `requires_openai_auth = true`, Codex can send a saved OpenAI credential
+to the provider, so the quick start targets a trusted loopback proxy. The
+[protected configuration](../../../docs/client-setup.md#with-api-key-auth)
+uses only `CODEX_LB_API_KEY` and disables OpenAI authentication. Both URLs
+use the same origin. For an anonymous connection, omit the explicit catalog
+URL as well as the key to avoid an empty picker in clients that require
+credentials for discovery. The separate named profile keeps its own proxy
+key and capability header. See the [provider authentication guide](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
+
+In a loopback test with synthetic credentials, the Codex CLI 0.179.0 app
+server loaded all 12 fixture models from the quick start, the download and
+the protected configuration. The first two sent the saved credential to
+the catalog endpoint. The protected provider sent only the proxy key.
 
 The [client guide](../../../docs/client-setup.md) also covers OpenCode 2.6.4,
 OpenClaw 2026.12.13, Hermes Agent 1.0.5 and openai-python 3.74.1. Local tests

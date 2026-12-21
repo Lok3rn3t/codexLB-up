@@ -159,7 +159,7 @@ model_provider = "codex-lb-ws"
 service_tier = "fast"
 
 [model_providers.codex-lb-ws]
-name = "OpenAI"
+name = "openai"
 base_url = "http://127.0.0.1:2460/backend-api/codex"
 wire_api = "responses"
 supports_websockets = true
