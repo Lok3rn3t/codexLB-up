@@ -45,6 +45,7 @@ from app.core.clients.proxy_websocket import (
     connect_responses_websocket,
 )
 from app.core.upstream_proxy import ResolvedProxyEndpoint, ResolvedUpstreamRoute
+from app.core.utils.proxy_env import STANDARD_OUTBOUND_PROXY_ENV_NAMES
 from tests.unit._proxy_test_helpers import runtime_basic_auth_url
 
 
@@ -1403,6 +1404,14 @@ async def test_connect_responses_websocket_marks_cloudflare_challenge(monkeypatc
     assert exc_info.value.failure_detail == proxy_websocket_module.UPSTREAM_WEBSOCKET_TRANSPORT_FAILURE_DETAIL
 
 
+def _clear_websocket_proxy_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    # On Windows the uppercase and lowercase names refer to the same variable.
+    # Clear inherited settings before installing any per-test values.
+    for name in (*STANDARD_OUTBOUND_PROXY_ENV_NAMES, "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+
+
 @pytest.mark.asyncio
 async def test_connect_responses_websocket_can_opt_in_to_env_proxy(monkeypatch):
     fake_connection = _FakeConnection()
@@ -1425,8 +1434,7 @@ async def test_connect_responses_websocket_can_opt_in_to_env_proxy(monkeypatch):
             upstream_websocket_trust_env=True,
         ),
     )
-    monkeypatch.delenv("no_proxy", raising=False)
-    monkeypatch.delenv("NO_PROXY", raising=False)
+    _clear_websocket_proxy_env(monkeypatch)
     monkeypatch.setenv("https_proxy", "http://127.0.0.1:7890")
     monkeypatch.setenv("all_proxy", "socks5://127.0.0.1:7891")
 
@@ -1463,19 +1471,7 @@ async def test_connect_responses_websocket_disables_proxy_when_env_proxy_is_unse
             upstream_websocket_trust_env=True,
         ),
     )
-    for name in (
-        "no_proxy",
-        "NO_PROXY",
-        "wss_proxy",
-        "WSS_PROXY",
-        "https_proxy",
-        "HTTPS_PROXY",
-        "socks_proxy",
-        "SOCKS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ):
-        monkeypatch.delenv(name, raising=False)
+    _clear_websocket_proxy_env(monkeypatch)
 
     await connect_responses_websocket(
         {"openai-beta": "responses_websockets=2026-02-06"},
@@ -1565,14 +1561,8 @@ async def test_connect_responses_websocket_uses_all_proxy_fallback(monkeypatch):
             upstream_websocket_trust_env=True,
         ),
     )
-    monkeypatch.delenv("no_proxy", raising=False)
-    monkeypatch.delenv("NO_PROXY", raising=False)
-    monkeypatch.delenv("https_proxy", raising=False)
-    monkeypatch.delenv("HTTPS_PROXY", raising=False)
-    monkeypatch.delenv("socks_proxy", raising=False)
-    monkeypatch.delenv("SOCKS_PROXY", raising=False)
+    _clear_websocket_proxy_env(monkeypatch)
     monkeypatch.setenv("all_proxy", "socks5://127.0.0.1:7890")
-    monkeypatch.delenv("ALL_PROXY", raising=False)
 
     await connect_responses_websocket(
         {"openai-beta": "responses_websockets=2026-02-06"},
@@ -1607,16 +1597,9 @@ async def test_connect_responses_websocket_uses_socks_proxy_before_all_proxy(mon
             upstream_websocket_trust_env=True,
         ),
     )
-    monkeypatch.delenv("no_proxy", raising=False)
-    monkeypatch.delenv("NO_PROXY", raising=False)
-    monkeypatch.delenv("wss_proxy", raising=False)
-    monkeypatch.delenv("WSS_PROXY", raising=False)
-    monkeypatch.delenv("https_proxy", raising=False)
-    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    _clear_websocket_proxy_env(monkeypatch)
     monkeypatch.setenv("socks_proxy", "socks5://127.0.0.1:7890")
-    monkeypatch.delenv("SOCKS_PROXY", raising=False)
     monkeypatch.setenv("all_proxy", "socks5://127.0.0.1:7891")
-    monkeypatch.delenv("ALL_PROXY", raising=False)
 
     await connect_responses_websocket(
         {"openai-beta": "responses_websockets=2026-02-06"},
@@ -1651,16 +1634,10 @@ async def test_connect_responses_websocket_uses_socks_proxy_before_https_proxy(m
             upstream_websocket_trust_env=True,
         ),
     )
-    monkeypatch.delenv("no_proxy", raising=False)
-    monkeypatch.delenv("NO_PROXY", raising=False)
-    monkeypatch.delenv("wss_proxy", raising=False)
-    monkeypatch.delenv("WSS_PROXY", raising=False)
+    _clear_websocket_proxy_env(monkeypatch)
     monkeypatch.setenv("https_proxy", "http://127.0.0.1:7890")
-    monkeypatch.delenv("HTTPS_PROXY", raising=False)
     monkeypatch.setenv("socks_proxy", "socks5://127.0.0.1:7891")
-    monkeypatch.delenv("SOCKS_PROXY", raising=False)
     monkeypatch.setenv("all_proxy", "socks5://127.0.0.1:7892")
-    monkeypatch.delenv("ALL_PROXY", raising=False)
 
     await connect_responses_websocket(
         {"openai-beta": "responses_websockets=2026-02-06"},
@@ -1695,10 +1672,8 @@ async def test_connect_responses_websocket_normalizes_http_socks_env_proxy(monke
             upstream_websocket_trust_env=True,
         ),
     )
-    monkeypatch.delenv("no_proxy", raising=False)
-    monkeypatch.delenv("NO_PROXY", raising=False)
+    _clear_websocket_proxy_env(monkeypatch)
     monkeypatch.setenv("socks_proxy", "http://127.0.0.1:7891")
-    monkeypatch.delenv("SOCKS_PROXY", raising=False)
 
     await connect_responses_websocket(
         {"openai-beta": "responses_websockets=2026-02-06"},
@@ -1816,12 +1791,8 @@ async def test_connect_responses_websocket_uses_https_proxy_fallback_for_ws(monk
             upstream_websocket_trust_env=True,
         ),
     )
-    monkeypatch.delenv("no_proxy", raising=False)
-    monkeypatch.delenv("NO_PROXY", raising=False)
-    monkeypatch.delenv("ws_proxy", raising=False)
-    monkeypatch.delenv("WS_PROXY", raising=False)
+    _clear_websocket_proxy_env(monkeypatch)
     monkeypatch.setenv("http_proxy", "http://127.0.0.1:7889")
-    monkeypatch.delenv("HTTP_PROXY", raising=False)
     monkeypatch.setenv("https_proxy", "http://127.0.0.1:7890")
     monkeypatch.setenv("all_proxy", "socks5://127.0.0.1:7891")
 
@@ -1971,15 +1942,8 @@ async def test_connect_responses_websocket_traverses_http_proxy_smoke(monkeypatc
         )
         async with proxy_server:
             proxy_port = proxy_server.sockets[0].getsockname()[1]
-            monkeypatch.delenv("no_proxy", raising=False)
-            monkeypatch.delenv("NO_PROXY", raising=False)
-            monkeypatch.delenv("ws_proxy", raising=False)
-            monkeypatch.delenv("WS_PROXY", raising=False)
-            monkeypatch.delenv("http_proxy", raising=False)
-            monkeypatch.delenv("HTTP_PROXY", raising=False)
+            _clear_websocket_proxy_env(monkeypatch)
             monkeypatch.setenv("https_proxy", f"http://127.0.0.1:{proxy_port}")
-            monkeypatch.delenv("all_proxy", raising=False)
-            monkeypatch.delenv("ALL_PROXY", raising=False)
             monkeypatch.setattr(
                 proxy_websocket_module,
                 "get_settings",
@@ -2028,20 +1992,7 @@ async def test_connect_responses_websocket_ignores_cgi_http_proxy(monkeypatch):
             upstream_websocket_trust_env=True,
         ),
     )
-    for name in (
-        "no_proxy",
-        "NO_PROXY",
-        "ws_proxy",
-        "WS_PROXY",
-        "https_proxy",
-        "HTTPS_PROXY",
-        "http_proxy",
-        "socks_proxy",
-        "SOCKS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ):
-        monkeypatch.delenv(name, raising=False)
+    _clear_websocket_proxy_env(monkeypatch)
     monkeypatch.setenv("REQUEST_METHOD", "GET")
     monkeypatch.setenv("HTTP_PROXY", "http://attacker.invalid:8080")
 

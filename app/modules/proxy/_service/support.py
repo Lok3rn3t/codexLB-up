@@ -2114,14 +2114,10 @@ def _openai_error_envelope_from_response_failed_payload(
 
 # --- Upstream websocket transport health -----------------------------------
 #
-# Codex clients only switch to the HTTP transport when the websocket
-# handshake is rejected with HTTP 426 (codex-rs checks
-# ``StatusCode::UPGRADE_REQUIRED`` on connect; in-band error events never
-# trigger the transport fallback). This per-instance marker remembers a
-# recent connect-phase upstream websocket transport failure so the websocket
-# routes can deny the next handshake with 426 and the HTTP paths can pin the
-# upstream transport to HTTP until the websocket upstream proves healthy
-# again.
+# On an upstream connection failure, Codex can switch to HTTP when the
+# next handshake returns HTTP 426. This per-instance marker drives both
+# that denial and the temporary HTTP upstream pin. A negotiated upload
+# limit can also steer Codex to HTTP without recording an outage.
 
 UPSTREAM_WS_TRANSPORT_FAILURE_TTL_SECONDS = 60.0
 _upstream_ws_transport_failure_at: float | None = None

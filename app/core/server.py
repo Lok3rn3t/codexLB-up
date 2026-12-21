@@ -70,6 +70,12 @@ class GracefulDrainServer(uvicorn.Server):
         shutdown_state.prepare_server_start()
         await super().serve(sockets=sockets)
 
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        # Uvicorn copies lifespan state into each connection's ASGI scope.
+        # Pass the resolved CLI limit through without re-reading the environment.
+        self.lifespan.state["codex_lb_ws_max_size"] = self.config.ws_max_size
+        await super().startup(sockets=sockets)
+
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
         shutdown_state.commit_shutdown(timeout_seconds=self._drain_timeout_seconds)
         super().handle_exit(sig, frame)

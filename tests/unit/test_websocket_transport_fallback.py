@@ -1,10 +1,9 @@
 """Tests for the websocket-outage HTTP transport fallback.
 
-codex-rs activates its session-scoped HTTP transport fallback only when the
-websocket *handshake* is rejected with HTTP 426 (``StatusCode::UPGRADE_REQUIRED``
-on ``websocket_connection`` in ``core/src/client.rs``); in-band 5xx error
-events never trigger it. Keeping a websocket-only upstream outage survivable
-therefore takes three cooperating behaviors:
+codex-rs can switch to HTTP when a websocket handshake returns HTTP 426.
+In-band 5xx errors cannot signal this handshake denial. Upload size
+negotiation is a separate fallback tested in test_responses_upload_budget.
+Keeping a websocket-only upstream outage survivable takes three behaviors:
 
 * the connect failover decision surfaces a connect-phase transient transport
   failure without recording an account penalty, so hard-affinity selection
@@ -338,9 +337,9 @@ async def test_websocket_route_denies_handshake_with_426_while_marker_armed(
     _patch_transport_settings(monkeypatch, dashboard_transport="default")
     transport_health.mark_upstream_websocket_transport_failure()
 
-    denial = await proxy_api_module._websocket_upstream_transport_denial()
+    denial = await proxy_api_module._responses_websocket_transport()
 
-    assert denial is not None
+    assert not isinstance(denial, str)
     assert denial.status_code == 426
 
 
@@ -350,7 +349,7 @@ async def test_websocket_route_accepts_handshake_when_marker_clear(
 ) -> None:
     _patch_transport_settings(monkeypatch, dashboard_transport="default")
 
-    assert await proxy_api_module._websocket_upstream_transport_denial() is None
+    assert await proxy_api_module._responses_websocket_transport() == "auto"
 
 
 @pytest.mark.asyncio
@@ -359,9 +358,9 @@ async def test_websocket_route_denies_handshake_when_upstream_transport_pinned_h
 ) -> None:
     _patch_transport_settings(monkeypatch, dashboard_transport="http")
 
-    denial = await proxy_api_module._websocket_upstream_transport_denial()
+    denial = await proxy_api_module._responses_websocket_transport()
 
-    assert denial is not None
+    assert not isinstance(denial, str)
     assert denial.status_code == 426
 
 

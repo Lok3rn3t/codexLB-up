@@ -90,6 +90,7 @@ from app.core.openai.parsing import (
 from app.core.openai.requests import (
     ResponsesCompactRequest,
     ResponsesRequest,
+    hosted_screenshot_size_hint,
     validate_compact_input_wire_budget,
 )
 from app.core.resilience.circuit_breaker import (
@@ -3191,25 +3192,30 @@ def _prepare_websocket_response_create_payload(
         )
     if payload_size <= _UPSTREAM_RESPONSE_CREATE_MAX_BYTES:
         return request_payload
-    # 400, not 413: the Codex client surfaces 400 immediately as a non-retryable
-    # invalid request, while 413 burns five full-payload retries and then pins the
-    # session to HTTP transport.
+    # A client that already uploaded the frame must see a terminal error.
+    # HTTP 413 causes repeated full-payload retries in Codex.
     raise ProxyResponseError(
         400,
-        _response_create_too_large_error_envelope(payload_size, _UPSTREAM_RESPONSE_CREATE_MAX_BYTES),
+        _response_create_too_large_error_envelope(
+            payload_size, _UPSTREAM_RESPONSE_CREATE_MAX_BYTES, input_value=request_payload.get("input")
+        ),
         failure_phase="validation",
         failure_detail=f"response.create_bytes={payload_size}",
     )
 
 
-def _response_create_too_large_error_envelope(actual_bytes: int, max_bytes: int) -> OpenAIErrorEnvelope:
+def _response_create_too_large_error_envelope(
+    actual_bytes: int, max_bytes: int, *, input_value: JsonValue = None
+) -> OpenAIErrorEnvelope:
+    hint = hosted_screenshot_size_hint(input_value) if isinstance(input_value, list) else ""
+    if not hint:
+        hint = (
+            "Reduce attachments or compact the thread. If compaction also fails, "
+            "start a new thread with a short text summary."
+        )
     payload = openai_error(
         "payload_too_large",
-        (
-            "response.create is too large for upstream websocket "
-            f"({actual_bytes} bytes > {max_bytes} bytes). "
-            "Reduce historical images/screenshots or compact the thread."
-        ),
+        f"response.create is too large for upstream websocket ({actual_bytes} bytes > {max_bytes} bytes). {hint}",
         error_type="invalid_request_error",
     )
     payload["error"]["param"] = "input"

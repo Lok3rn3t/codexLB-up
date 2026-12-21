@@ -140,6 +140,41 @@ even if the warm-up endpoint returns HTTP 200.
 
 [Account routing](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/account-routing) · [Account controls](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/frontend-architecture) · [Refresh schedule](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/usage-refresh-policy) · [Warm-up rules](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-warmup)
 
+## Large Codex requests
+
+Leave **Settings → Routing → Upstream stream transport** on **Auto**. On an
+ordinary Responses WebSocket upgrade the proxy advertises
+`x-codex-websocket-max-message-bytes: 14680064` (14 MiB), or the smaller
+server receive limit. Keep this response header intact through reverse proxies.
+The threshold leaves room for the proxy to prepare a frame within the 15 MiB
+upstream limit.
+
+Compatible Codex clients compare the serialized request against that limit
+before uploading it. For example, a 17,653,174-byte message with screenshots
+can go over HTTP in one request with the images and conversation intact.
+Codex may log a fallback warning and temporarily use HTTP for later turns.
+Small requests can still use WebSocket. Explicit WebSocket routing and
+WebSocket-only capabilities omit this hint.
+
+If a large turn still fails, identify where it stopped.
+
+- **WebSocket `payload_too_large`**. Reconnect after upgrading and verify the
+  response header on the HTTP 101 upgrade. For a client that ignores the hint,
+  set `supports_websockets = false` in the provider block and restart Codex
+  if the request supports HTTP.
+- **HTTP 413**. Check the reverse proxy and upstream request limits. The
+  local raw and decompressed body limits are 128 MiB on both Responses
+  routes and 32 MiB on their dedicated `/compact` endpoints. A smaller limit
+  anywhere on the path can still reject a request. Switching accounts will
+  not change a body limit.
+- **`responses_compact_input_too_large`**. Compaction has a separate budget.
+  A required `computer_call_output` can include an inline screenshot that
+  must remain paired with its call. Use a smaller image for new work. If
+  the existing thread cannot compact, continue in a new thread with a short
+  text summary, file paths and the outstanding steps.
+
+See the [Responses API specification](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat).
+
 ## HTTP to WebSocket promotion
 
 See the [Responses API specification](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat).

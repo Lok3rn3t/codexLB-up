@@ -381,7 +381,10 @@ async def test_request_decompression_uses_openai_envelope_for_expanded_overflow(
 
     assert response.status_code == 413
     assert response.json()["error"] == {
-        "message": "Request body exceeds the maximum allowed size",
+        "message": (
+            "Request body exceeds the maximum allowed size (128 bytes). "
+            "Reduce attachments or start a new thread with a short text summary."
+        ),
         "type": "invalid_request_error",
         "code": "payload_too_large",
     }

@@ -72,6 +72,7 @@ from app.core.clients.proxy import (
     _find_sse_separator,
     _is_native_codex_request,
     _safe_retry_after_header,
+    _ws_transport_payload_budget_bytes,
 )
 from app.core.clients.proxy_websocket import (
     REALTIME_LIVE_CALL_ID_ROUTE_REGEX,
@@ -1326,6 +1327,15 @@ async def responses_websocket(
     websocket: WebSocket,
     context: ProxyContext = Depends(get_proxy_websocket_context),
 ) -> None:
+    await _proxy_responses_websocket(websocket, context, codex_session_affinity=True)
+
+
+async def _proxy_responses_websocket(
+    websocket: WebSocket,
+    context: ProxyContext,
+    *,
+    codex_session_affinity: bool,
+) -> None:
     capability_header_values = _required_capability_values(websocket.headers)
     api_key, denial = await _validate_proxy_websocket_request(
         websocket,
@@ -1335,26 +1345,31 @@ async def responses_websocket(
     if denial is not None:
         await websocket.send_denial_response(denial)
         return
-    # Capability routing resolves only on this transport, so a 426 would send
-    # the session to an HTTP path that rejects the same capability with 400 —
-    # and codex-rs treats the downgrade as session-scoped, so the client never
-    # comes back. Keep capability handshakes on the websocket and let the
-    # ordinary capability path surface real upstream failures.
-    if not capability_header_values:
-        transport_denial = await _websocket_upstream_transport_denial()
-        if transport_denial is not None:
-            await websocket.send_denial_response(transport_denial)
-            return
+    # Capabilities only resolve on WebSocket. A transport hint here would move
+    # the client onto a route that must reject the same capability.
+    transport = "websocket" if capability_header_values else await _responses_websocket_transport()
+    if isinstance(transport, JSONResponse):
+        await websocket.send_denial_response(transport)
+        return
     client_turn_state = proxy_affinity_module._sticky_key_from_turn_state_header(websocket.headers)
     turn_state = proxy_affinity_module.ensure_downstream_turn_state(websocket.headers)
-    await websocket.accept(headers=proxy_affinity_module.build_downstream_turn_state_accept_headers(turn_state))
+    accept_headers = proxy_affinity_module.build_downstream_turn_state_accept_headers(turn_state)
+    limit_header = "x-codex-websocket-max-message-bytes"
+    if transport == "auto":
+        # Codex compares its serialized request before sending. Leave the
+        # same envelope headroom as the HTTP-to-WebSocket promotion gate.
+        budget = _ws_transport_payload_budget_bytes()
+        receive_limit = getattr(websocket.state, "codex_lb_ws_max_size", budget)
+        accept_headers.append((limit_header.encode("ascii"), str(min(budget, receive_limit)).encode("ascii")))
+    await websocket.accept(headers=accept_headers)
     forwarded_headers = dict(websocket.headers)
+    forwarded_headers.pop(limit_header, None)
     if client_turn_state is None and CODEX_0150_RESPONSES_WEBSOCKET_WIRE_PROFILE.synthesized_turn_state_header:
         forwarded_headers["x-codex-turn-state"] = turn_state
     await context.service.proxy_responses_websocket(
         websocket,
         forwarded_headers,
-        codex_session_affinity=True,
+        codex_session_affinity=codex_session_affinity,
         openai_cache_affinity=True,
         api_key=api_key,
         client_ip=resolve_request_client_host(websocket),
@@ -1701,41 +1716,7 @@ async def v1_responses_websocket(
     websocket: WebSocket,
     context: ProxyContext = Depends(get_proxy_websocket_context),
 ) -> None:
-    capability_header_values = _required_capability_values(websocket.headers)
-    api_key, denial = await _validate_proxy_websocket_request(
-        websocket,
-        allow_required_capability=True,
-        require_api_key=bool(capability_header_values),
-    )
-    if denial is not None:
-        await websocket.send_denial_response(denial)
-        return
-    # Capability routing resolves only on this transport, so a 426 would send
-    # the session to an HTTP path that rejects the same capability with 400 —
-    # and codex-rs treats the downgrade as session-scoped, so the client never
-    # comes back. Keep capability handshakes on the websocket and let the
-    # ordinary capability path surface real upstream failures.
-    if not capability_header_values:
-        transport_denial = await _websocket_upstream_transport_denial()
-        if transport_denial is not None:
-            await websocket.send_denial_response(transport_denial)
-            return
-    client_turn_state = proxy_affinity_module._sticky_key_from_turn_state_header(websocket.headers)
-    turn_state = proxy_affinity_module.ensure_downstream_turn_state(websocket.headers)
-    await websocket.accept(headers=proxy_affinity_module.build_downstream_turn_state_accept_headers(turn_state))
-    forwarded_headers = dict(websocket.headers)
-    if client_turn_state is None and CODEX_0150_RESPONSES_WEBSOCKET_WIRE_PROFILE.synthesized_turn_state_header:
-        forwarded_headers["x-codex-turn-state"] = turn_state
-    await context.service.proxy_responses_websocket(
-        websocket,
-        forwarded_headers,
-        codex_session_affinity=False,
-        openai_cache_affinity=True,
-        api_key=api_key,
-        client_ip=resolve_request_client_host(websocket),
-        synthesized_turn_state=turn_state if client_turn_state is None else None,
-        capability_header_values=capability_header_values,
-    )
+    await _proxy_responses_websocket(websocket, context, codex_session_affinity=False)
 
 
 @router.get("/models", response_model=CodexModelsResponse)
@@ -8860,12 +8841,8 @@ async def _validate_internal_bridge_api_key(
     return api_key, None
 
 
-async def _websocket_upstream_transport_denial() -> JSONResponse | None:
-    # Codex clients only activate their HTTP transport fallback when the
-    # websocket handshake itself is rejected with HTTP 426 (UPGRADE_REQUIRED),
-    # so a recent upstream websocket connect transport failure — or an
-    # operator pin of the upstream transport to "http" — must deny the
-    # handshake instead of accepting and erroring in-band.
+async def _responses_websocket_transport() -> str | JSONResponse:
+    """Decide whether this handshake can steer a client to HTTP."""
     from app.modules.proxy._service.support import (
         configured_upstream_stream_transport,
         upstream_websocket_transport_recently_failed,
@@ -8873,8 +8850,9 @@ async def _websocket_upstream_transport_denial() -> JSONResponse | None:
 
     if not upstream_websocket_transport_recently_failed():
         dashboard_settings = await get_settings_cache().get()
-        if configured_upstream_stream_transport(dashboard_settings) != "http":
-            return None
+        transport = configured_upstream_stream_transport(dashboard_settings)
+        if transport != "http":
+            return transport
     return JSONResponse(
         status_code=426,
         content=openai_error(

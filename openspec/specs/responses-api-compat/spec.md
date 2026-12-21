@@ -4477,7 +4477,7 @@ The server MUST accept client-to-proxy websocket messages on the Responses webso
 
 ### Requirement: Oversized response.create payloads are slimmed or rejected fail-fast before upstream send
 
-When the service prepares a Responses `response.create` request for the upstream websocket, it MUST measure the serialized outbound request size before sending it upstream. If the payload exceeds the upstream websocket budget, the service MUST first attempt to slim only the historical portion of `input` that precedes the most recent user turn: historical inline images MUST be replaced with textual omission notices, and oversized historical tool outputs MUST be replaced with textual omission notices that preserve the item in sequence. Historical slimming MUST cover tool-call output items of every supported type — `function_call_output`, `custom_tool_call_output`, and `apply_patch_call_output` — including inline images nested inside list- or mapping-valued `output` content parts, which MUST be replaced with the image omission notice while non-image parts, item order, `call_id`, and `status` fields are preserved. If the request still exceeds budget after slimming, the service MUST fail locally with status `400` — not `413` — carrying `error.code = "payload_too_large"`, `error.type = "invalid_request_error"`, and `error.param = "input"`, because the official Codex client treats `400` as a non-retryable invalid-request error surfaced immediately while `413` triggers five full-payload retries followed by a sticky session-wide websocket-to-HTTP transport downgrade.
+When the service prepares a Responses `response.create` request for the upstream websocket, it MUST measure the serialized outbound request size before sending it upstream. If the payload exceeds the upstream websocket budget, the service MUST first attempt to slim only the historical portion of `input` that precedes the most recent user turn: historical inline images MUST be replaced with textual omission notices, and oversized historical tool outputs MUST be replaced with textual omission notices that preserve the item in sequence. Historical slimming MUST cover tool-call output items of every supported type — `function_call_output`, `custom_tool_call_output`, and `apply_patch_call_output` — including inline images nested inside list- or mapping-valued `output` content parts, which MUST be replaced with the image omission notice while non-image parts, item order, `call_id`, and `status` fields are preserved. If the request still exceeds budget after slimming, the service MUST fail locally with status `400` carrying `error.code = "payload_too_large"`, `error.type = "invalid_request_error"`, and `error.param = "input"`. The proxy MUST NOT use HTTP 413 for this terminal WebSocket error because affected Codex clients retry the full payload.
 
 #### Scenario: Historical inline artifacts are slimmed and the latest user turn is preserved
 - **WHEN** a Responses request exceeds the upstream websocket budget because historical inline images or historical oversized tool outputs dominate the serialized `input`
@@ -8855,10 +8855,10 @@ retain the existing classify-penalize-failover behavior.
 
 ### Requirement: Websocket handshake denial steers Codex clients to HTTP during websocket outages
 
-Codex clients activate their session-scoped HTTP transport fallback only when
-the websocket handshake is rejected with HTTP 426 (`Upgrade Required`);
-in-band error events — regardless of embedded status — retry on the websocket
-transport. After a websocket connect failure carrying transport provenance,
+During a WebSocket outage, the proxy MUST steer clients to HTTP with a
+handshake denial. An in-band error cannot substitute for this denial.
+Negotiating a per-message upload limit MUST NOT mark the transport unhealthy.
+After a websocket connect failure carrying transport provenance,
 or after a websocket open consumes the request budget once the direct
 upstream connector itself has begun, the proxy MUST deny new Responses
 websocket handshakes with HTTP 426 for a bounded window (60 seconds), and
@@ -11382,3 +11382,40 @@ When a fenced durable continuity clear succeeds on the same non-null, non-retire
 
 - **WHEN** the API key scope, lease epoch, owner or either expected anchor does not match the clear request
 - **THEN** the clear reports failure and leaves the new anchors and aliases intact
+
+### Requirement: Responses upgrades advertise the automatic upload budget
+
+Both Responses WebSocket routes MUST send one `x-codex-websocket-max-message-bytes` header on accepted Auto handshakes without a required capability. Its decimal value MUST be the automatic routing threshold capped by a smaller configured server receive limit. The header MUST preserve the turn-state response and MUST NOT depend on a client-supplied limit.
+
+#### Scenario: A native Codex client can choose HTTP before uploading screenshots
+
+- **WHEN** an ordinary client upgrades on `/backend-api/codex/responses` or `/v1/responses` in Auto with the default receive limit
+- **THEN** the acceptance advertises 14680064 bytes alongside the generated or echoed turn state
+- **AND** negotiation does not dispatch a request, select an account or register a transport failure
+- **AND** an oversized full input resubmitted over HTTP can use the existing raw HTTP path with all inline image bytes intact
+
+#### Scenario: A lower server ceiling wins
+
+- **WHEN** the server has a WebSocket receive limit below the automatic routing threshold
+- **THEN** the advertised value is the lower limit without raising the server ceiling
+
+#### Scenario: Ineligible sessions do not receive an HTTP fallback hint
+
+- **WHEN** the operator pins WebSocket or the handshake carries a required capability
+- **THEN** the accepted upgrade omits the size hint
+- **AND** authentication denials and HTTP 426 transport denials remain unchanged and omit it
+
+### Requirement: Oversize errors identify the rejecting limit and a recovery path
+
+Responses size errors MUST preserve the existing status, code and input parameter where applicable. An HTTP body overflow MUST identify the effective path budget and suggest a smaller input or a text-only continuation. An unslimmable WebSocket input or required compact input containing inline hosted computer screenshots MUST identify that item type and give guidance that does not require another compaction. Diagnostics MUST NOT expose the image, prompt, file handle or call identifier.
+
+#### Scenario: The HTTP request fails before route execution
+
+- **WHEN** raw or decoded input exceeds the budget on a Responses or Responses compact route
+- **THEN** HTTP 413 reports the effective byte limit and recovery guidance without forwarding or parsing a larger body
+
+#### Scenario: A hosted screenshot cannot fit
+
+- **WHEN** an inline `computer_screenshot` inside a `computer_call_output` remains in oversized WebSocket input or required compact state
+- **THEN** the rejection names the screenshot type without replacing the screenshot or weakening the tool pairing rules
+- **AND** unrelated text-only errors do not blame screenshots

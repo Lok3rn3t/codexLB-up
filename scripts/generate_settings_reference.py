@@ -109,8 +109,9 @@ _PROCESS_ENV_CONVENTIONS: tuple[tuple[str, str], ...] = (
         "Uvicorn launch defaults read once by the `codex-lb` CLI (`app/cli.py`); host runs only.",
     ),
     (
-        "`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `WS_PROXY`, `NO_PROXY` (and lowercase)",
-        "Outbound proxy conventions honored by httpx/aiohttp/websockets for upstream egress.",
+        "`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `SOCKS_PROXY`, `WS_PROXY`, `WSS_PROXY`, `NO_PROXY` (and lowercase)",
+        "Outbound proxy selection depends on the transport. Set `WSS_PROXY` alongside `HTTPS_PROXY` "
+        "for HTTP streams using an upstream WebSocket in proxy-only networks.",
     ),
     (
         "`REQUEST_METHOD`",
@@ -386,6 +387,8 @@ def render_settings_reference() -> str:
             "",
             "*Specs: [user-documentation]"
             "(https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/user-documentation) · "
+            "[outbound-http-clients]"
+            "(https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/outbound-http-clients) · "
             "[responses-api-compat]"
             "(https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat) · "
             "[rate-limit-reset-credits]"
