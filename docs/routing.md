@@ -69,6 +69,12 @@ These are two different mechanisms:
 
 If a thread's owner account becomes unavailable, requests that still require that owner can fail with `No available accounts` even though the rest of the pool is healthy. Starting a fresh thread (no continuation state) routes normally.
 
+When the HTTP bridge discards a rejected response and keeps the same account,
+it retains registered local turn tokens for the original API key. This lets
+the next turn find its account without reusing the rejected response.
+Changing accounts or retiring continuity clears those tokens. The proxy
+still requires portable history for a safe account handoff.
+
 ### Primary vs secondary quota, used vs remaining
 
 - **Primary quota** is the short **5-hour** usage window.

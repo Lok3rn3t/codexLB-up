@@ -478,10 +478,10 @@ class DurableBridgeSessionCoordinator:
         expected_latest_response_id: object = REBIND_ANCHOR_UNFENCED,
         expected_latest_turn_state: object = REBIND_ANCHOR_UNFENCED,
     ) -> bool:
-        del api_key_id
         async with self._session() as session:
             return await DurableBridgeRepository(session).rebind_session_account(
                 session_id=session_id,
+                api_key_scope=durable_bridge_api_key_scope(api_key_id),
                 instance_id=instance_id,
                 owner_epoch=owner_epoch,
                 account_id=account_id,

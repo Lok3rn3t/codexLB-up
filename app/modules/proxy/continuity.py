@@ -10,6 +10,10 @@ from typing import Protocol
 from app.core.clients.proxy import ProxyResponseError
 from app.core.errors import openai_error
 
+# Shared by Python routing and the SQLite/PostgreSQL alias cleanup predicate.
+# Require the entire token, including the lowercase uuid4().hex suffix.
+SYNTHESIZED_TURN_STATE_PATTERN = r"\A(?:http_)?turn_[0123456789abcdef]{32}\Z"
+
 HTTP_BRIDGE_ACCOUNT_NEUTRAL_REPLAY_KIND = "internal_unanchored_parallel"
 HTTP_BRIDGE_ACCOUNT_NEUTRAL_REPLAY_KEY_PREFIX = "account-neutral-replay:v1:"
 # These are canonical lanes whose exact aliases may move only after the

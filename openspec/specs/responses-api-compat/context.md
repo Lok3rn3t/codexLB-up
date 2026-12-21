@@ -6,6 +6,20 @@ This capability implements OpenAI-compatible behavior for `POST /v1/responses`, 
 
 See `openspec/specs/responses-api-compat/spec.md` for normative requirements.
 
+## Same-account turn routing after a reset
+
+After repeated failures the bridge can discard an unusable response while
+its account remains valid. For example, a registered `http_turn_` token with a
+32-character lowercase hexadecimal suffix can route a later request back to
+that account. The same applies to `turn_` tokens of that form. The owner epoch,
+key scope and expected response and turn anchors fence the clear.
+
+The repository deletes all response aliases, upstream turn state, fingerprints
+and pending calls. Only existing local turn aliases in the same key scope
+survive. A changed or missing account or a retired owner keeps no aliases.
+This does not recover an unknown token, authorize a replay or make uploaded
+files portable across accounts.
+
 ## Rationale and Decisions
 
 - **Responses as canonical wire format:** Internally we treat Responses as the source of truth to avoid divergent streaming semantics.

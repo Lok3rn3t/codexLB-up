@@ -3,17 +3,18 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.core.crypto import TokenEncryptor
 from app.core.utils.time import utcnow
-from app.db.models import Account, AccountStatus, StickySessionKind
+from app.db.models import Account, AccountStatus, HttpBridgeSessionAlias, HttpBridgeSessionRecord, StickySessionKind
 from app.db.session import SessionLocal
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.proxy.durable_bridge_coordinator import DurableBridgeSessionCoordinator
 from app.modules.proxy.durable_bridge_repository import (
     DurableBridgeAliasRegistration,
     DurableBridgeRepository,
+    durable_bridge_hash,
 )
 from app.modules.settings.repository import SettingsRepository
 from app.modules.sticky_sessions.cleanup_scheduler import StickySessionCleanupScheduler
@@ -144,6 +145,128 @@ async def _insert_http_bridge_session(
             },
         )
         await session.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "previous_account,retired",
+    [("sticky-api-a", None), ("sticky-api-b", None), (None, None), ("sticky-api-a", "time"), ("sticky-api-a", "scope")],
+)
+async def test_anchor_reset_retains_only_same_account_local_turn_aliases(
+    db_setup, previous_account: str | None, retired: str | None
+) -> None:
+    await _create_accounts()
+    coordinator = DurableBridgeSessionCoordinator(SessionLocal)
+    claimed = await coordinator.claim_live_session(
+        session_key_kind="prompt_cache",
+        session_key_value="history-thread",
+        api_key_id="key-1",
+        instance_id="instance-a",
+        owner_process_epoch="test-process",
+        lease_ttl_seconds=120.0,
+        account_id=previous_account,
+        model="gpt-5.4",
+        service_tier=None,
+        latest_turn_state=None,
+        latest_response_id=None,
+        allow_takeover=True,
+    )
+    session_id = claimed.session_id
+    local = {"http_turn_" + "a" * 32, "turn_" + "9" * 32}
+    opaque = {"turn_short", "http_turn_" + "X" * 32, "turn_" + "c" * 32 + "\n", "upstream-token"}
+    for token in sorted(local | opaque):
+        await coordinator.register_turn_state(
+            session_id=session_id,
+            api_key_id="key-1",
+            instance_id="instance-a",
+            owner_epoch=claimed.owner_epoch,
+            turn_state=token,
+            lease_ttl_seconds=120.0,
+        )
+    await coordinator.register_session_header(
+        session_id=session_id, api_key_id="key-1", session_header="turn_" + "e" * 32
+    )
+    await coordinator.register_previous_response_id(
+        session_id=session_id,
+        api_key_id="key-1",
+        instance_id="instance-a",
+        owner_epoch=claimed.owner_epoch,
+        response_id="resp_rejected",
+        input_item_count=8,
+        input_full_fingerprint="previous-input",
+        pending_tool_calls={"call_1": "function_call"},
+        lease_ttl_seconds=120.0,
+    )
+
+    # An alias registered in the wrong scope must never survive a reset.
+    foreign = "turn_" + "b" * 32
+    async with SessionLocal() as db:
+        record = await db.get(HttpBridgeSessionRecord, session_id)
+        assert record is not None
+        if retired == "time":
+            record.continuity_abandoned_at = utcnow()
+        if retired == "scope":
+            record.continuity_abandonment_scope = "codex"
+        db.add(
+            HttpBridgeSessionAlias(
+                session_id=session_id,
+                alias_kind="turn_state",
+                api_key_scope="key-2",
+                alias_value=foreign,
+                alias_hash=durable_bridge_hash(foreign),
+            )
+        )
+        await db.commit()
+
+    async def clear(epoch: int, response: str, turn: str, key: str = "key-1") -> bool:
+        return await coordinator.rebind_session_account(
+            session_id=session_id,
+            api_key_id=key,
+            instance_id="instance-a",
+            owner_epoch=epoch,
+            account_id="sticky-api-a",
+            clear_continuity=True,
+            expected_latest_response_id=response,
+            expected_latest_turn_state=turn,
+        )
+
+    async def aliases() -> set[tuple[str, str]]:
+        async with SessionLocal() as db:
+            rows = await db.scalars(
+                select(HttpBridgeSessionAlias).where(HttpBridgeSessionAlias.session_id == session_id)
+            )
+            return {(row.alias_kind, row.alias_value) for row in rows}
+
+    before = await aliases()
+    assert len(before) == len(local | opaque) + 3
+    assert not await clear(claimed.owner_epoch, "resp_rejected", "upstream-token", "key-2")
+    assert not await clear(claimed.owner_epoch + 1, "resp_rejected", "upstream-token")
+    assert not await clear(claimed.owner_epoch, "resp_stale", "upstream-token")
+    assert not await clear(claimed.owner_epoch, "resp_rejected", "old-token")
+    assert await aliases() == before
+    assert await clear(claimed.owner_epoch, "resp_rejected", "upstream-token")
+    expected = local if previous_account == "sticky-api-a" and retired is None else set()
+    assert await aliases() == {("turn_state", value) for value in expected}
+    await coordinator.release_live_session(
+        session_id=session_id, instance_id="instance-a", owner_epoch=claimed.owner_epoch, draining=False
+    )
+    for token in local | opaque | {foreign}:
+        for key in ("key-1", "key-2"):
+            lookup = await coordinator.lookup_request_targets(
+                session_key_kind="turn_state_header",
+                session_key_value=token,
+                api_key_id=key,
+                turn_state=token,
+                session_header=None,
+                previous_response_id=None,
+            )
+            if token in expected and key == "key-1":
+                assert lookup is not None and lookup.account_id == "sticky-api-a"
+                assert lookup.latest_response_id is None and lookup.latest_turn_state is None
+                assert lookup.latest_input_item_count is None and lookup.latest_input_full_fingerprint is None
+                assert not lookup.latest_pending_tool_calls
+            else:
+                assert lookup is None
 
 
 @pytest.mark.asyncio
