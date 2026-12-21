@@ -79,21 +79,26 @@ before changing the image. Older versions use incompatible credit units.
 
 ## Client Setup
 
-Point any OpenAI-compatible client at codex-lb. For Codex CLI, `~/.codex/config.toml`:
+For Codex with OpenAI sign-in, use the following `~/.codex/config.toml` settings
+only with a trusted local proxy. Codex can send your OpenAI credential to it.
+If the proxy requires a key, follow the [API key instructions](https://lok3rn3t.github.io/codexLB-up/client-setup/#with-api-key-auth).
 
 ```toml
-model = "gpt-6.3-astra"
+model = "gpt-6-astra"
 model_reasoning_effort = "xhigh"
 model_provider = "codex-lb"
 
+[features]
+api_key_model_discovery = true
+
 [model_providers.codex-lb]
-name = "OpenAI"
+name = "openai"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
+model_catalog_url = "http://127.0.0.1:2455/backend-api/codex/models"
 wire_api = "responses"
 supports_websockets = true
 supports_standalone_web_search = true # requires codex-lb >= 1.22.0
-# env_key = "CODEX_LB_API_KEY"  # Enable for a protected proxy
-requires_openai_auth = false
+requires_openai_auth = true # Use OpenAI sign-in with the Codex app
 ```
 
 | Logo | Client | Endpoint | Guide |

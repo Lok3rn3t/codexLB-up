@@ -67,18 +67,22 @@ nix run github:Lok3rn3t/codexLB-up
 将任意 OpenAI 兼容客户端指向 codex-lb 即可。以 Codex CLI 为例，`~/.codex/config.toml`：
 
 ```toml
-model = "gpt-6.3-astra"
+# Use only with a trusted local proxy. Codex can send your OpenAI credential to it.
+model = "gpt-6-astra"
 model_reasoning_effort = "xhigh"
 model_provider = "codex-lb"
 
+[features]
+api_key_model_discovery = true
+
 [model_providers.codex-lb]
-name = "OpenAI"
+name = "openai"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
+model_catalog_url = "http://127.0.0.1:2455/backend-api/codex/models"
 wire_api = "responses"
 supports_websockets = true
-supports_standalone_web_search = true # 需要 codex-lb >= 1.22.0
-# env_key = "CODEX_LB_API_KEY"  # Enable for a protected proxy
-requires_openai_auth = false
+supports_standalone_web_search = true # requires codex-lb >= 1.22.0
+requires_openai_auth = true # Use OpenAI sign-in with the Codex app
 ```
 
 | Logo | 客户端 | 端点 | 指南 |
