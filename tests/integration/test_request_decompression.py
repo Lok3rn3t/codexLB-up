@@ -66,6 +66,31 @@ async def test_zstd_request_decompression_rejects_large_payload(async_client, mo
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("prefix", ["/backend-api/codex", "/v1"])
+@pytest.mark.parametrize("suffix,limit", [("", 512), ("/", 512), ("/compact", 256), ("/compact/", 256)])
+@pytest.mark.parametrize("encoded", [False, True])
+async def test_responses_overflow_names_the_effective_budget(async_client, monkeypatch, prefix, suffix, limit, encoded):
+    monkeypatch.setattr(request_body_limit_module, "MAX_DECOMPRESSED_BODY_BYTES", 256)
+    monkeypatch.setattr(request_body_limit_module, "MAX_DECOMPRESSED_RESPONSES_BODY_BYTES", 512)
+    body = json.dumps({"input": "private-data" * 80}).encode()
+    headers = {"Content-Type": "application/json"}
+    if encoded:
+        body = zstd.ZstdCompressor().compress(body)
+        assert len(body) < limit
+        headers["Content-Encoding"] = "zstd"
+
+    response = await async_client.post(f"{prefix}/responses{suffix}", content=body, headers=headers)
+
+    assert response.status_code == 413
+    error = response.json()["error"]
+    assert error["type"] == "invalid_request_error"
+    assert error["code"] == "payload_too_large"
+    assert f"({limit} bytes)" in error["message"]
+    assert "text summary" in error["message"]
+    assert "private-data" not in error["message"]
+
+
+@pytest.mark.asyncio
 async def test_uncompressed_chunked_typed_body_is_bounded(async_client, monkeypatch):
     monkeypatch.setattr(request_body_limit_module, "MAX_DECOMPRESSED_BODY_BYTES", 128)
     body = json.dumps(

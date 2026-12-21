@@ -26,6 +26,7 @@ from app.core.http_protocol import HTTP_DISCONNECTED_STATE
 from app.core.openai.models import CompactResponsePayload
 from app.core.openai.requests import ResponsesRequest
 from app.core.types import JsonValue
+from app.core.utils.proxy_env import STANDARD_OUTBOUND_PROXY_ENV_NAMES
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, DashboardSettings, RequestLog, StickySessionKind
 from app.db.session import SessionLocal
@@ -288,6 +289,49 @@ async def test_http_phase_timings_use_observed_upstream_events_and_persist(
             assert after_metrics.get(sum_key, 0) - before_metrics.get(sum_key, 0) == pytest.approx(
                 sum(observations) / 1000
             )
+
+
+@pytest.mark.asyncio
+async def test_http_stream_uses_wss_proxy_without_origin_credentials_in_connect(
+    async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tunnels: list[bytes] = []
+
+    async def reject_tunnel(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            tunnels.append(await reader.readuntil(b"\r\n\r\n"))
+            writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    for name in (*STANDARD_OUTBOUND_PROXY_ENV_NAMES, "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+    async with asyncio.timeout(5), asyncio.TaskGroup() as handlers:
+        server = await asyncio.start_server(
+            lambda reader, writer: handlers.create_task(reject_tunnel(reader, writer)), "127.0.0.1", 0
+        )
+        async with server:
+            port = server.sockets[0].getsockname()[1]
+            monkeypatch.setenv("WSS_PROXY", f"http://127.0.0.1:{port}")
+            stream = proxy_client_module.stream_responses(
+                ResponsesRequest(model="gpt-5.4", instructions="", input="probe", stream=True),
+                {"originator": "codex_cli_rs"},
+                "synthetic-origin-bearer",
+                "synthetic-account",
+                base_url="https://responses.invalid/backend-api",
+                upstream_stream_transport_override="websocket",
+                suppress_live_usage=True,
+            )
+            events = [event async for event in stream]
+
+    assert len(tunnels) == 1
+    assert tunnels[0].startswith(b"CONNECT responses.invalid:443 HTTP/1.1\r\n")
+    assert b"synthetic-origin-bearer" not in tunnels[0]
+    assert b"synthetic-account" not in tunnels[0]
+    assert any("response.failed" in event for event in events)
 
 
 def _encode_jwt(payload: dict) -> str:

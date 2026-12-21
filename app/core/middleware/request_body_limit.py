@@ -72,6 +72,9 @@ def request_ingress_error_response(
     message: str,
 ) -> JSONResponse:
     path = get_route_path(request.scope)
+    if status_code == 413 and path.rstrip("/").removesuffix("/compact") in _RESPONSES_INGRESS_PATHS:
+        limit = request_body_limit_for_path(path)
+        message = f"{message} ({limit} bytes). Reduce attachments or start a new thread with a short text summary."
     uses_openai_errors = _uses_openai_ingress_errors(path)
     uses_scim_errors = _uses_scim_ingress_errors(path)
     response_code = "invalid_request_error" if uses_openai_errors and code == "invalid_request" else code

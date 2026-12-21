@@ -66,7 +66,7 @@ anything else belongs in `app/core/config/settings.py`.
 | Environment variable(s) | Consumer |
 | --- | --- |
 | `HOST`, `PORT`, `SSL_CERTFILE`, `SSL_KEYFILE`, `UVICORN_TIMEOUT_KEEP_ALIVE`, `UVICORN_WS_MAX_SIZE` | Uvicorn launch defaults read once by the `codex-lb` CLI (`app/cli.py`); host runs only. |
-| `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `WS_PROXY`, `NO_PROXY` (and lowercase) | Outbound proxy conventions honored by httpx/aiohttp/websockets for upstream egress. |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `SOCKS_PROXY`, `WS_PROXY`, `WSS_PROXY`, `NO_PROXY` (and lowercase) | Outbound proxy selection depends on the transport. Set `WSS_PROXY` alongside `HTTPS_PROXY` for HTTP streams using an upstream WebSocket in proxy-only networks. |
 | `REQUEST_METHOD` | CGI marker; when present `HTTP_PROXY` is ignored (httpoxy guard, mirrors the httpx/requests rule). |
 | `TZ` | POSIX process timezone; automation schedules with the `server_default` timezone resolve to it (falling back to the host local zone, then UTC). |
 | `PROMETHEUS_MULTIPROC_DIR` | prometheus_client multiprocess-mode convention. |
@@ -326,4 +326,4 @@ issue [#1340](https://github.com/Soju06/codex-lb/issues/1340)):
 
 ---
 
-*Specs: [user-documentation](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/user-documentation) · [responses-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat) · [rate-limit-reset-credits](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/rate-limit-reset-credits) · [deployment-installation](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/deployment-installation) · [proxy-runtime-observability](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-runtime-observability)*
+*Specs: [user-documentation](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/user-documentation) · [outbound-http-clients](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/outbound-http-clients) · [responses-api-compat](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat) · [rate-limit-reset-credits](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/rate-limit-reset-credits) · [deployment-installation](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/deployment-installation) · [proxy-runtime-observability](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/proxy-runtime-observability)*

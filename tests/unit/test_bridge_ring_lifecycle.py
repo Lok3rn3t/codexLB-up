@@ -691,6 +691,7 @@ async def test_a_tombstone_outlives_its_still_live_session(
 
         cleared = await repository.rebind_session_account(
             session_id=claimed.id,
+            api_key_scope="__anonymous__",
             instance_id="alive",
             owner_epoch=claimed.owner_epoch,
             account_id="acc-1",

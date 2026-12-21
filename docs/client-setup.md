@@ -248,6 +248,10 @@ this value is configured; there is no environment variable for it.
 
 `auto` is the default and uses native WebSockets for native Codex headers or models that prefer them.
 
+On Auto, compatible clients can send a large turn over HTTP before uploading
+an oversized WebSocket message. See [Large Codex requests](routing.md#large-codex-requests)
+for screenshot handling, HTTP 413 errors and reverse proxy checks.
+
 If the [HTTP bridge refuses a retry](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/context.md#retry-refusals-in-native-codex-streams)
 during cooldown or after another turn has claimed recovery, respect the HTTP 503
 `Retry-After` delay in seconds. A stream that has already started signals
@@ -260,7 +264,15 @@ Note: Codex itself does not currently expose a stable documented
 HTTP fallback. Removed `responses_websockets` feature flags are not a
 fail-closed transport control.
 
-Upstream websocket handshakes automatically honor standard proxy environment variables when they are
+For a container that can only reach the internet through an outbound proxy,
+set `WSS_PROXY` alongside `HTTPS_PROXY` in the codex-lb environment. For
+example, both can point to `http://proxy:3128`. An HTTP Responses stream
+can open a secure upstream WebSocket. The aiohttp path looks up the proxy
+for the `wss` scheme and can attempt direct DNS resolution if that setting
+is missing. Keep lowercase variants consistent when both are present.
+See [outbound HTTP clients](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/outbound-http-clients).
+
+Direct upstream websocket handshakes automatically honor standard proxy environment variables when they are
 present. `wss://` handshakes check `wss_proxy`, `socks_proxy`, `https_proxy`, and `all_proxy`;
 plain `ws://` handshakes also check `ws_proxy` and `http_proxy`. Set
 `CODEX_LB_UPSTREAM_WEBSOCKET_TRUST_ENV=false` only when websocket handshakes must bypass those

@@ -6,6 +6,38 @@ This capability implements OpenAI-compatible behavior for `POST /v1/responses`, 
 
 See `openspec/specs/responses-api-compat/spec.md` for normative requirements.
 
+## Large Codex requests
+
+The [Codex upload queue](https://github.com/openai/codex/blob/57b32ed83238b3c8fdad56b4049dc4e7534ce341/codex-rs/codex-api/src/endpoint/responses_websocket.rs#L366-L380)
+checks the serialized byte count before sending. The proxy advertises the
+14 MiB automatic transport budget, capped by its WebSocket receive limit, in
+the upgrade response. A 17,653,174-byte request can then switch to HTTP
+without sending a generating frame first. The client controls the retry.
+The proxy keeps its existing 15 MiB final frame guard and HTTP body limits.
+An upgrade proxy that strips the hint, a client that ignores it or a required
+WebSocket capability can still leave a turn on the WebSocket path.
+
+For a local HTTP 413, the body limit in the error distinguishes the general
+32 MiB budget, including dedicated compact routes, from the 128 MiB Responses
+budget. Upstream and intermediary limits are independent. Compact requests
+also have their own input trimming and required-state checks. Error text can
+identify an inline hosted screenshot without including the data URL or
+call ID. See [operator guidance](../../../docs/routing.md#large-codex-requests).
+
+## Same-account turn routing after a reset
+
+After repeated failures the bridge can discard an unusable response while
+its account remains valid. For example, a registered `http_turn_` token with a
+32-character lowercase hexadecimal suffix can route a later request back to
+that account. The same applies to `turn_` tokens of that form. The owner epoch,
+key scope and expected response and turn anchors fence the clear.
+
+The repository deletes all response aliases, upstream turn state, fingerprints
+and pending calls. Only existing local turn aliases in the same key scope
+survive. A changed or missing account or a retired owner keeps no aliases.
+This does not recover an unknown token, authorize a replay or make uploaded
+files portable across accounts.
+
 ## Rationale and Decisions
 
 - **Responses as canonical wire format:** Internally we treat Responses as the source of truth to avoid divergent streaming semantics.

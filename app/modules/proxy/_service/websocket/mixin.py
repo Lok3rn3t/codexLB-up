@@ -4767,15 +4767,9 @@ class _WebSocketMixin:
             confirmed_pre_dispatch=confirmed_pre_dispatch,
         )
         if transport_failure_code is not None:
-            # A server-level failure of the websocket open itself is transport
-            # evidence, not account evidence. Codex clients only activate
-            # their HTTP transport fallback on a handshake-level HTTP 426, so
-            # surface the failure immediately (the routes deny the next
-            # handshake with 426 while the transport-failure marker is armed)
-            # and skip the account error penalty: penalizing here drives the
-            # owner account into transient backoff and fails the HTTP retry
-            # closed on hard session affinity even though the HTTP upstream
-            # path is healthy.
+            # A server-level failure opening the socket arms a 426 denial
+            # for the next handshake. Avoid penalizing the owner account
+            # because a hard-affinity HTTP retry still needs that account.
             mark_upstream_websocket_transport_failure()
             _facade().logger.info(
                 "Websocket connect transient transport failure surfaced for HTTP fallback "

@@ -1072,6 +1072,23 @@ def _normalize_compaction_trigger_singleton(payload: MutableJsonObject) -> None:
     cast(list[JsonValue], payload["input"]).append({"type": "compaction_trigger"})
 
 
+def hosted_screenshot_size_hint(items: Iterable[JsonValue]) -> str:
+    """Identify inline hosted screenshots without disclosing their contents or identifiers."""
+    for item in items:
+        if not is_json_mapping(item) or item.get("type") != "computer_call_output":
+            continue
+        output = item.get("output")
+        if not is_json_mapping(output) or output.get("type") != "computer_screenshot":
+            continue
+        image = output.get("image_url")
+        if isinstance(image, str) and image.startswith("data:image/"):
+            return (
+                "A computer_call_output contains an inline computer_screenshot that must be preserved. "
+                "Use a smaller screenshot or start a new thread with a short text summary."
+            )
+    return ""
+
+
 def _trim_compact_input_for_upstream(payload: MutableJsonObject) -> None:
     input_value = payload.get("input")
     if not is_json_list(input_value):
@@ -1115,8 +1132,10 @@ def _trim_compact_input_for_upstream(payload: MutableJsonObject) -> None:
         if losslessly_trimmed_input is not None:
             payload["input"] = losslessly_trimmed_input
             return
+    hint = hosted_screenshot_size_hint(input_value[index] for index in required_indices)
     raise ClientPayloadError(
-        "Compact input exceeds the upstream size limit and cannot be trimmed without removing required state anchors.",
+        "Compact input exceeds the upstream size limit and cannot be trimmed without removing required state anchors."
+        + (f" {hint}" if hint else ""),
         param="input",
         code="responses_compact_input_too_large",
     )
@@ -1559,8 +1578,10 @@ def validate_compact_input_wire_budget(payload: Mapping[str, JsonValue]) -> None
         return
     if _estimated_json_tokens(input_value) <= _MAX_COMPACT_UPSTREAM_ESTIMATED_TOKENS:
         return
+    hint = hosted_screenshot_size_hint(input_value)
     raise ClientPayloadError(
-        "Compact input exceeds the upstream size limit after preparing the final wire payload.",
+        "Compact input exceeds the upstream size limit after preparing the final wire payload."
+        + (f" {hint}" if hint else ""),
         param="input",
         code="responses_compact_input_too_large",
         error_type="invalid_request_error",

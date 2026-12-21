@@ -1300,8 +1300,8 @@ async def _abandon_durable_http_bridge_continuity(
     """Clear durable continuity before retiring a repeatedly poisoned bridge.
 
     ``rebind_session_account(clear_continuity=True)`` is an existing fenced
-    write that clears the durable response/turn anchor and its alias rows while
-    this worker still owns the session. The ordinary retirement path then
+    write that clears the durable response/turn anchor while retaining local
+    turn routing for the same account. The ordinary retirement path then
     closes the row and removes the process-local registrations.
     """
     if session.durable_session_id is None or session.durable_owner_epoch is None:

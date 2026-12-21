@@ -1947,6 +1947,10 @@ def test_compact_trimming_keeps_hosted_computer_screenshot_fail_closed():
 
     assert raised.value.code == "responses_compact_input_too_large"
     assert raised.value.param == "input"
+    assert "computer_screenshot" in str(raised.value)
+    assert "new thread" in str(raised.value)
+    assert "call-computer" not in str(raised.value)
+    assert "data:image" not in str(raised.value)
 
 
 def test_compact_trimming_elides_data_url_inside_string_tool_output():

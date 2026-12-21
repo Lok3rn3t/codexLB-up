@@ -4,6 +4,16 @@
 
 This note records implementation decisions behind the outbound client layer that do not change the normative contracts in `spec.md`. It covers shared TLS verification and Responses payload preparation.
 
+## WebSocket proxy selection for HTTP streams
+
+An inbound HTTP Responses stream can select an outbound WebSocket. For
+proxy-only networks configure `WSS_PROXY` alongside `HTTPS_PROXY` because
+the aiohttp path selects its proxy by the destination scheme. For example,
+both settings can point at the same HTTP CONNECT proxy. The direct socket
+client has its own ordered environment lookup. A loopback CONNECT test
+checks that the origin bearer and account ID stay out of the tunnel request.
+See [upstream PR 2854](https://github.com/Soju06/codex-lb/pull/2854).
+
 ## Shared TLS verification context
 
 Every outbound aiohttp connector (the shared client generations built by `_build_http_client`, the per-call `create_codex_session()` sessions used by routed streams, bridge websockets, usage polls and token refreshes, the per-request SOCKS `_socks_proxy_connector`, and the dashboard proxy-endpoint probe) verifies upstream certificates with the same policy: `ssl.create_default_context()` plus the certifi bundle loaded on top.
