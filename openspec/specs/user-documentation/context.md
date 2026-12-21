@@ -133,6 +133,14 @@ server loaded all 12 fixture models from the quick start, the download and
 the protected configuration. The first two sent the saved credential to
 the catalog endpoint. The protected provider sent only the proxy key.
 
+Model discovery and remote compaction use separate settings. In a manual
+compaction test with Codex CLI 0.179.0, the lowercase provider sent an
+ordinary summarization request by default. Adding
+`capabilities.remote_compaction = "v2"` to that provider made the last
+input item a `compaction_trigger` on the Responses WebSocket. Keep this
+[protocol choice](../responses-api-compat/spec.md#requirement-codex-compaction-triggers-are-bridged-into-compact-output)
+optional and independent of the model picker.
+
 The [client guide](../../../docs/client-setup.md) also covers OpenCode 2.6.4,
 OpenClaw 2026.12.13, Hermes Agent 1.0.5 and openai-python 3.74.1. Local tests
 used synthetic keys and simulated model replies. OpenClaw and Hermes map

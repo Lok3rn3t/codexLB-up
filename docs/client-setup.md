@@ -62,6 +62,12 @@ and the [proxy key](#with-api-key-auth) for both requests. For anonymous
 local access, set `requires_openai_auth = false` and omit `model_catalog_url`
 and `env_key`. See [provider authentication](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
 
+**Optional remote compaction.** With `name = "openai"`, Codex CLI 0.179.0
+[defaults to local compaction](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/model-provider/src/capabilities.rs#L45-L65).
+To request remote context compaction, add `capabilities.remote_compaction = "v2"`
+inside `[model_providers.codex-lb]`. [Protocol v2](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/model-provider-info/src/capabilities.rs#L27-L35)
+sends a `compaction_trigger` through the existing Responses endpoint.
+
 ### Ultra and Persistent on GPT-6.3 Astra
 
 Use a current Codex client and check that the live model catalog lists the mode for your account.
