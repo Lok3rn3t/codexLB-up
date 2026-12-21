@@ -159,3 +159,10 @@ See the [release decision and verification limits](releases/1.27.9.md).
 The bridge cleanup fix, dependency refresh and OpenCode examples ship together.
 The owner approved skipping the production beta after green CI. The manual
 upgrade from 1.27.8 has no new database migration.
+
+## Version 1.27.10 preparation
+
+See the [scope, verification limits and upgrade steps](releases/1.27.10.md).
+Large Codex turns can use HTTP before uploading a WebSocket frame. The
+bridge keeps local routing after a same-account response reset. No new
+database migration is required from 1.27.9.
