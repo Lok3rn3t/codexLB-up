@@ -10,11 +10,17 @@ when `POST /v1/audio/transcriptions` could accept the request.
 
 The OpenAI-compatible catalog supplies a fallback entry with
 `api_types: ["audio_transcriptions"]` independently of the generation
-registry. The key must permit the model and have access to an active Codex
-OAuth account. A key scoped only to paused accounts receives a 404 even
+registry. The built-in route requires model access and an active Codex
+OAuth account. A subscription key scoped only to paused accounts receives a 404 even
 when another account in the pool is active. The check reads stored account
 status and assignments. An existing eligible registry or Model Source entry
 keeps its metadata.
+
+When a key explicitly selects an enabled audio source serving this same ID,
+the upload route can use that source without OAuth. Discovery uses the same
+source selection rules to keep that entry visible. An unassigned source or
+a source without audio support cannot enable subscription discovery.
+
 Discovery does not change audio routing, grant access to an account, or
 add a generation model to the Codex picker.
 
