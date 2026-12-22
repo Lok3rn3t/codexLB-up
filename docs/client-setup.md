@@ -747,7 +747,9 @@ To check discovery without uploading audio, request
 `GET /v1/models/gpt-4o-transcribe` with the same key. The built-in entry
 reports `api_types: ["audio_transcriptions"]`. A visible registry or Model
 Source entry with the same ID keeps its metadata. If the lookup returns
-`404 model_not_found`, check the key's allowed and enforced models.
+`404 model_not_found`, check the key's allowed and enforced models and
+its access to at least one active Codex OAuth account. Discovery uses
+stored account status and the key's account assignments without uploading audio.
 
 The subscription route accepts `gpt-4o-transcribe`. A different ID such as
 `gpt-transcribe` requires a separately configured audio Model Source.

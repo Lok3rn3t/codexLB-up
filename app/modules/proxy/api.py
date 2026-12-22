@@ -4305,7 +4305,16 @@ async def _build_v1_model_items(
             )
         )
         seen_slugs.add(model.slug)
-    if _TRANSCRIPTION_MODEL not in seen_slugs and (allowed_models is None or _TRANSCRIPTION_MODEL in allowed_models):
+    if allowed_models is not None and _TRANSCRIPTION_MODEL not in allowed_models:
+        return items
+    account_ids = (
+        api_key.assigned_account_ids if api_key is not None and api_key.account_assignment_scope_enabled else None
+    )
+    async with get_background_session() as session:
+        has_active_account = await AccountsRepository(session).has_active_account(account_ids)
+    if not has_active_account:
+        return [item for item in items if item.id != _TRANSCRIPTION_MODEL]
+    if _TRANSCRIPTION_MODEL not in seen_slugs:
         items.append(
             ModelListItem.model_validate(
                 {
