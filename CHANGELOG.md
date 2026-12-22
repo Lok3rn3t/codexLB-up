@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.27.11](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.10...v1.27.11) (2026-12-22)
+
+
+### Bug Fixes
+
+* **proxy:** expose the subscription transcription model to speech clients ([53ef710](https://github.com/Lok3rn3t/codexLB-up/commit/53ef710ff15f9fbcbacdd927d5640dfdfbdeb1d8))
+* **proxy:** preserve Codex streams and context across quota handoffs ([3d6e3ca](https://github.com/Lok3rn3t/codexLB-up/commit/3d6e3ca70b43c0d7a7222610ca25d2931c3e8075))
+
 ## [1.27.10](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.9...v1.27.10) (2026-12-21)
 
 

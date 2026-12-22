@@ -291,6 +291,14 @@ def test_raw_payload_is_not_consumed_after_normalization(relative_path: str, fun
     )
 
 
+def test_tool_parameters_at_the_local_budget_can_be_forwarded():
+    # The list, tool and innermost object account for three levels.
+    parameters = _nested(PASSTHROUGH_MAX_DEPTH - 3)
+    tools = [{"type": "function", "name": "inspect", "parameters": parameters}]
+    request = ResponsesRequest.model_validate({"model": "m", "instructions": "", "input": "hi", "tools": tools})
+    assert request.to_payload()["tools"] == tools
+
+
 def _nested(depth: int) -> JsonValue:
     value: JsonValue = {"leaf": 1}
     for _ in range(depth):

@@ -53,7 +53,7 @@ from app.core.utils.request_id import ensure_request_id
 from app.core.utils.retry import backoff_seconds
 from app.core.utils.shared_future import _await_task_deferring_cancellation
 from app.core.utils.sse import format_sse_event
-from app.db.models import Account
+from app.db.models import Account, StickySessionKind
 from app.modules.api_keys.service import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy._load_balancer.overload_backoff import (
     UPSTREAM_OVERLOAD_CODES,
@@ -87,7 +87,9 @@ from app.modules.proxy._service.support import (
 from app.modules.proxy._service.websocket.helpers import (
     _websocket_input_items_are_self_contained_fresh_replay,
 )
+from app.modules.proxy._service.websocket.quota_reconnect import HttpQuotaReconnect, http_quota_reconnect
 from app.modules.proxy.affinity import (
+    _codex_backend_identity,
     _is_synthesized_turn_state,
     _owner_lookup_session_id_from_headers,
     _prompt_cache_key_from_request_model,
@@ -110,8 +112,10 @@ from app.modules.proxy.helpers import (
     is_upstream_model_capacity_error,
 )
 from app.modules.proxy.http_continuation import http_continuation_signal
+from app.modules.proxy.lite_handoff import LiteDispatch, LiteHandoffPrefix, transferred_prefix
 from app.modules.proxy.load_balancer import AccountLease, AccountSelection
 from app.modules.proxy.replay_safety import (
+    project_native_lite_quota_replay,
     project_responses_input_retaining_prior_output,
     responses_payload_is_account_neutral_fresh_replay,
 )
@@ -199,7 +203,13 @@ def _verified_cross_transport_fresh_replay(
     return fresh_payload
 
 
-def _project_unanchored_account_neutral_replay(payload: ResponsesRequest) -> ResponsesRequest | None:
+def _project_unanchored_account_neutral_replay(
+    payload: ResponsesRequest,
+    *,
+    native_headers: Mapping[str, str] | None = None,
+    api_key_id: str | None = None,
+    issued_turn_state: str | None = None,
+) -> tuple[ResponsesRequest, LiteHandoffPrefix | None] | None:
     """Strip response-owned bookkeeping from an otherwise self-contained request."""
 
     if payload.previous_response_id not in (None, "") or payload.conversation not in (None, ""):
@@ -207,13 +217,28 @@ def _project_unanchored_account_neutral_replay(payload: ResponsesRequest) -> Res
     input_value = payload.input
     if not isinstance(input_value, list) or not input_value or extract_input_file_ids(input_value):
         return None
+    if (
+        native_headers is not None
+        and isinstance(input_value[0], dict)
+        and input_value[0].get("type") == "additional_tools"
+    ):
+        lite_input = project_native_lite_quota_replay(payload.model_dump_for_forwarding())
+        if lite_input is not None:
+            prefix = transferred_prefix(
+                payload,
+                native_headers,
+                api_key_id=api_key_id,
+                projected_count=len(lite_input),
+                issued_turn_state=issued_turn_state,
+            )
+            return payload.model_copy(update={"input": lite_input}), prefix
     projection = project_responses_input_retaining_prior_output(cast(list[Any], input_value))
     if projection is None:
         return None
     projected = payload.model_copy(update={"input": projection.input_items})
     if not responses_payload_is_account_neutral_fresh_replay(projected.to_replay_safety_payload()):
         return None
-    return projected
+    return projected, None
 
 
 def _effective_http_downstream_transport_policy(
@@ -364,6 +389,7 @@ class _StreamingRetryMixin:
         rewritten_file_account_id: str | None = None,
         file_account_resolution_complete: bool = False,
         upstream_stream_transport_override: str | None = None,
+        issued_turn_state: str | None = None,
         client_ip: str | None = None,
         enforce_openai_sdk_contract: bool = True,
     ) -> AsyncIterator[str]:
@@ -545,6 +571,10 @@ class _StreamingRetryMixin:
         deferred_capacity_lease: AccountLease | None = None
         preferred_account_id: str | None = None
         payload_replay_required_account_id: str | None = None
+        lite_handoff: LiteHandoffPrefix | None = None
+        lite_dispatch: LiteDispatch | None = None
+        socket_reconnect: HttpQuotaReconnect | None = None
+        native_http = preserve_native_failure_lifecycle and request_transport == _REQUEST_TRANSPORT_HTTP
         file_preferred_account_id: str | None = rewritten_file_account_id
         require_preferred_account = False
         last_retryable_stream_error: _RetryableStreamError | None = None
@@ -977,7 +1007,7 @@ class _StreamingRetryMixin:
         def _move_previsible_quota_rejection_from_soft_owner(*, account_id: str, outcome: str) -> bool:
             """Make a rejected full resend portable without crossing hard ownership."""
 
-            nonlocal affinity, payload, payload_replay_required_account_id
+            nonlocal affinity, payload, payload_replay_required_account_id, lite_handoff
             if (
                 payload_replay_required_account_id != account_id
                 or require_preferred_account
@@ -986,10 +1016,17 @@ class _StreamingRetryMixin:
                 or routing_strategy == "single_account"
             ):
                 return False
-            projected = _project_unanchored_account_neutral_replay(payload)
+            projected = _project_unanchored_account_neutral_replay(
+                payload,
+                native_headers=headers if native_http else None,
+                api_key_id=api_key.id if api_key is not None else None,
+                issued_turn_state=issued_turn_state,
+            )
             if projected is None:
                 return False
-            payload = projected
+            payload, prefix = projected
+            if lite_handoff is None:
+                lite_handoff = prefix
             payload_replay_required_account_id = None
             affinity = replace(affinity, reallocate_sticky=True)
             logger.info(
@@ -999,6 +1036,24 @@ class _StreamingRetryMixin:
                 account_id,
             )
             return True
+
+        def _dispatch_payload(account: Account) -> ResponsesRequest:
+            # Keep the original request for ownership checks and later handoffs.
+            if (
+                not native_http
+                or not codex_session_affinity
+                or not resilience.deterministic_failover_enabled
+                or routing_strategy == "single_account"
+                or file_preferred_account_id is not None
+                or require_security_work_authorized
+            ):
+                return payload
+            if lite_handoff is not None:
+                if socket_reconnect is not None:
+                    socket_reconnect.retire_replaced_anchor()
+                proxy._lite_handoffs.remember(lite_handoff, account.id)
+                return payload
+            return lite_dispatch.for_account(account.id, payload) if lite_dispatch is not None else payload
 
         async def _stream_post_refresh_with_capacity_recovery(
             account: Account,
@@ -1013,7 +1068,7 @@ class _StreamingRetryMixin:
             async def _iter_stream_once() -> AsyncGenerator[str, None]:
                 inner_stream = proxy._stream_once(
                     account,
-                    payload,
+                    _dispatch_payload(account),
                     headers,
                     request_id,
                     False,
@@ -1428,6 +1483,39 @@ class _StreamingRetryMixin:
             )
             require_preferred_account = require_preferred_account or turn_state_owner_account_id is not None
             file_required_preferred_account = rewritten_file_account_id is not None
+            if (
+                native_http
+                and codex_session_affinity
+                and resilience.deterministic_failover_enabled
+                and routing_strategy != "single_account"
+                and preferred_account_id is None
+                and not require_security_work_authorized
+            ):
+                api_key_id = api_key.id if api_key is not None else None
+                socket_reconnect = http_quota_reconnect(
+                    proxy._websocket_continuity_index,
+                    payload,
+                    headers,
+                    api_key_id=api_key_id,
+                    issued_turn_state=issued_turn_state,
+                )
+                if socket_reconnect is not None:
+                    excluded_account_ids.add(socket_reconnect.rejection.account_id)
+                    affinity = replace(affinity, reallocate_sticky=True)
+                    lite_handoff = socket_reconnect.prefix
+                    payload = socket_reconnect.payload
+                else:
+                    lite_dispatch = proxy._lite_handoffs.match_http(
+                        payload, headers, api_key_id=api_key_id, issued_turn_state=issued_turn_state
+                    )
+                if lite_dispatch is not None and turn_state is not None:
+                    # A bypassed bridge never bound its issued token. Seed only
+                    # a missing mapping, retaining the exact turn as primary.
+                    affinity = replace(
+                        affinity,
+                        seed_selection_key=_codex_backend_identity(headers).thread_selection_key,
+                        seed_selection_kind=StickySessionKind.PROMPT_CACHE,
+                    )
             for attempt in range(max_attempts):
                 remaining_budget = proxy._remaining_budget_seconds(deadline)
                 if remaining_budget <= 0:
@@ -2337,7 +2425,7 @@ class _StreamingRetryMixin:
                             register_payload_owner = _authorize_payload_dispatch(account)
                             inner_stream = proxy._stream_once(
                                 account,
-                                payload,
+                                _dispatch_payload(account),
                                 headers,
                                 request_id,
                                 allow_retry_flag,

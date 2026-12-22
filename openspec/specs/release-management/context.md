@@ -166,3 +166,10 @@ See the [scope, verification limits and upgrade steps](releases/1.27.10.md).
 Large Codex turns can use HTTP before uploading a WebSocket frame. The
 bridge keeps local routing after a same-account response reset. No new
 database migration is required from 1.27.9.
+
+## Stable 1.27.11 publication
+
+See the [release decision, verification and upgrade steps](releases/1.27.11.md).
+The release covers Codex stream interruptions, recovery after a quota
+rejection and model discovery for subscription transcription. It keeps
+the dependency versions and database schema of 1.27.10.

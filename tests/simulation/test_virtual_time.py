@@ -20,7 +20,7 @@ from collections.abc import AsyncGenerator
 import anyio
 import pytest
 
-from tests.simulation.virtual_time import ABANDONED_SHIELD_ORACLE_SUPPORTED, VirtualClock, VirtualScheduler
+from tests.simulation.virtual_time import VirtualClock, VirtualScheduler, cancelled_shield_retains_callback
 
 pytestmark = pytest.mark.unit
 
@@ -557,29 +557,23 @@ async def test_drain_samples_pending_owned_task_callbacks() -> None:
 
 @pytest.mark.asyncio
 async def test_drain_counts_abandoned_shield_attempts_on_pending_owned_tasks() -> None:
-    """A live shield counts as zero; every cancelled outer left behind counts as one.
-
-    The residue exists only from CPython 3.14 (``_clear_awaited_by_callback``);
-    3.13's ``shield`` removes its single callback when the outer is cancelled.
-    Pinning ``0`` there keeps the platform assumption behind
-    ``ABANDONED_SHIELD_ORACLE_SUPPORTED`` honest in both directions.
-    """
-
+    """Compare the scheduler's count with independent observation of a cancelled shield."""
+    retains_callback = await cancelled_shield_retains_callback()
     scheduler = _scheduler()
     blocked = asyncio.Event()
     task = scheduler.create_task(blocked.wait())
     live = asyncio.shield(task)
-    await scheduler.drain()
-    assert scheduler.max_abandoned_shield_callbacks == 0
-
-    for _ in range(2):
-        asyncio.shield(task).cancel()
-    await scheduler.drain()
-
-    assert scheduler.max_abandoned_shield_callbacks == (2 if ABANDONED_SHIELD_ORACLE_SUPPORTED else 0)
-    blocked.set()
-    await task
-    await live
+    try:
+        await scheduler.drain()
+        assert scheduler.max_abandoned_shield_callbacks == 0
+        for _ in range(2):
+            asyncio.shield(task).cancel()
+        await scheduler.drain()
+        assert scheduler.max_abandoned_shield_callbacks == (2 if retains_callback else 0)
+    finally:
+        blocked.set()
+        await task
+        await live
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import cast
@@ -38,11 +39,10 @@ type MutableJsonObject = dict[str, JsonValue]
 type PassthroughJsonValue = SkipValidation[SerializeAsAny[JsonValue]]
 type PassthroughJsonList = SkipValidation[SerializeAsAny[list[JsonValue]]]
 
-# pydantic-core's serializer refuses container nesting deeper than ~250 levels
-# (a 500 from ``model_dump`` long after validation); deep validation used to
-# reject such bodies first (``recursion_loop`` -> 400), so the passthrough
-# validators keep that contract with an explicit, cheaper depth check.
-PASSTHROUGH_MAX_DEPTH = 200
+# Pydantic Core's recursion guard is 99 on Windows CPython. Leave room
+# for model wrappers so a deeply nested tool schema produces a field
+# error during validation, before model_dump can fail during dispatch.
+PASSTHROUGH_MAX_DEPTH = 90 if sys.platform == "win32" else 200
 _JSON_CONTAINER_TYPES = (dict, list)
 
 _RESPONSES_INCLUDE_ALLOWLIST = {
@@ -1097,6 +1097,12 @@ def _trim_compact_input_for_upstream(payload: MutableJsonObject) -> None:
     if total_tokens <= _MAX_COMPACT_UPSTREAM_ESTIMATED_TOKENS:
         return
 
+    input_value = _compact_answered_image_messages(input_value)
+    if input_value is not payload["input"]:
+        payload["input"] = input_value
+        if _estimated_json_tokens(input_value) <= _MAX_COMPACT_UPSTREAM_ESTIMATED_TOKENS:
+            return
+
     has_continuity_anchor = _compact_has_continuity_anchor(payload)
     losslessly_trimmed_input = _compact_losslessly_trim_input(
         input_value,
@@ -1450,6 +1456,56 @@ def _compact_required_terminal_indices(
     )
 
 
+def _compact_answered_image_messages(input_value: list[JsonValue]) -> list[JsonValue]:
+    """Keep surrounding text when one answered image message alone cannot fit."""
+
+    result = input_value
+    has_reply = False
+    for index in reversed(range(len(input_value))):
+        item = input_value[index]
+        if not is_json_mapping(item) or item.get("type") not in (None, "message"):
+            continue
+        if (
+            item.get("role") == "assistant"
+            and item.get("status") in (None, "completed")
+            and item.get("phase") in (None, "final_answer")
+            and any(text.strip() for text in _compact_item_texts(item))
+        ):
+            has_reply = True
+        content = item.get("content")
+        if not has_reply or item.get("role") != "user" or not is_json_list(content):
+            continue
+        # Only direct image parts qualify. A literal data URL in text or a
+        # file reference must never pass through the tool-output string filter.
+        images = {
+            position: url
+            for position, part in enumerate(content)
+            if is_json_mapping(part)
+            and part.get("type") == "input_image"
+            and _input_image_file_reference(part) is None
+            and isinstance(url := part.get("image_url"), str)
+            and url.startswith("data:image/")
+        }
+        if not images or _compact_item_is_state_anchor(item):
+            continue
+        if _estimated_json_array_item_tokens(item) <= _MAX_COMPACT_UPSTREAM_ESTIMATED_TOKENS:
+            continue
+        parts = content.copy()
+        for position, url in images.items():
+            parts[position] = _compact_image_marker(url)
+        if result is input_value:
+            result = input_value.copy()
+        result[index] = {**item, "content": parts}
+    return result
+
+
+def _compact_image_marker(url: str) -> JsonObject:
+    return {
+        "type": "input_text",
+        "text": f"{_COMPACT_OMITTED_INLINE_IMAGE_TEXT} ({len(url)} encoded characters).",
+    }
+
+
 def _compact_elide_required_tool_output_images(
     input_value: list[JsonValue],
     *,
@@ -1478,13 +1534,7 @@ def _compact_elide_inline_images(value: JsonValue) -> tuple[JsonValue, bool]:
         if value.get("type") == "input_image":
             image_url = value.get("image_url")
             if isinstance(image_url, str) and image_url.startswith("data:image/"):
-                return (
-                    {
-                        "type": "input_text",
-                        "text": f"{_COMPACT_OMITTED_INLINE_IMAGE_TEXT} ({len(image_url)} encoded characters).",
-                    },
-                    True,
-                )
+                return _compact_image_marker(image_url), True
         if value.get("type") == "image_url":
             image_url = value.get("image_url")
             url = image_url.get("url") if is_json_mapping(image_url) else image_url

@@ -24,6 +24,7 @@ input tokens. `gpt-6.2-sol` and `gpt-6.1-terra` default to 500,000. Check the
 | [OpenClaw](#openclaw) | `http://127.0.0.1:2455/v1` | `~/.openclaw/openclaw.json` |
 | [Hermes Agent](#hermes-agent) | `http://127.0.0.1:2455/v1` | `~/.hermes/config.yaml` |
 | [OpenAI Python SDK](#openai-python-sdk) | `http://127.0.0.1:2455/v1` | Code |
+| [OpenWhispr and speech clients](#audio-transcription) | `http://127.0.0.1:2455/v1` | Model `gpt-4o-transcribe` |
 
 ## Codex CLI / IDE Extension
 
@@ -252,10 +253,17 @@ On Auto, compatible clients can send a large turn over HTTP before uploading
 an oversized WebSocket message. See [Large Codex requests](routing.md#large-codex-requests)
 for screenshot handling, HTTP 413 errors and reverse proxy checks.
 
+If Codex reconnects after a rate limit, keep the same thread and key.
+[Quota recovery](routing.md#codex-quota-recovery) explains when a complete
+conversation can move to another account. For `error decoding response body`,
+use the [stream diagnostics](routing.md#interrupted-codex-http-streams) to
+locate the interruption before resubmitting a tool action.
+
 If the [HTTP bridge refuses a retry](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/context.md#retry-refusals-in-native-codex-streams)
 during cooldown or after another turn has claimed recovery, respect the HTTP 503
-`Retry-After` delay in seconds. A stream that has already started signals
-`response.failed` with an SSE `retry` value in milliseconds. Check whether the
+`Retry-After` delay in seconds. After the stream starts, the proxy can send
+that delay in `response.error.headers["Retry-After"]` on `response.failed`
+and an SSE `retry` value in milliseconds. Check whether the
 original turn completed before resubmitting work with side effects.
 
 Note: Codex itself does not currently expose a stable documented
@@ -727,6 +735,23 @@ response = client.responses.create(
 )
 print(response.output_text)
 ```
+
+## Audio transcription
+
+In OpenWhispr or another OpenAI-compatible speech client, set the base URL
+to `http://127.0.0.1:2455/v1` and select `gpt-4o-transcribe`. Clients that
+ask for a full upload URL use `http://127.0.0.1:2455/v1/audio/transcriptions`.
+Send the `model` and audio `file` as multipart form fields.
+
+To check discovery without uploading audio, request
+`GET /v1/models/gpt-4o-transcribe` with the same key. The built-in entry
+reports `api_types: ["audio_transcriptions"]`. A visible registry or Model
+Source entry with the same ID keeps its metadata. If the lookup returns
+`404 model_not_found`, check the key's allowed and enforced models.
+
+The subscription route accepts `gpt-4o-transcribe`. A different ID such as
+`gpt-transcribe` requires a separately configured audio Model Source.
+See [subscription transcription discovery](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/model-catalog-compat/context.md#subscription-transcription-discovery).
 
 ## Image generation and edits
 

@@ -428,10 +428,11 @@ async def test_transcription_invalid_file_shape_has_no_route_side_effects(
 
 
 @pytest.mark.asyncio
-async def test_v1_audio_transcriptions_rejects_unsupported_model(async_client):
+@pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-transcribe"])
+async def test_v1_audio_transcriptions_rejects_unsupported_model(async_client, model):
     response = await async_client.post(
         "/v1/audio/transcriptions",
-        data={"model": "gpt-4o-mini"},
+        data={"model": model},
         files={"file": ("sample.wav", b"\x00\x01", "audio/wav")},
     )
     assert response.status_code == 400

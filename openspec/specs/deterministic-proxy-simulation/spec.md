@@ -2,7 +2,9 @@
 
 ## Purpose
 Proxy turn lifecycle regressions repeatedly come from timing-dependent interleavings (admission waits, upstream terminal events, downstream cancellation, retries, lease release ownership) that real-sleep tests cover only with scheduler jitter. This capability lets proxy lifecycle code accept clock and scheduler collaborators so tests can drive those interleavings under deterministic virtual time while production keeps real-time defaults.
+
 ## Requirements
+
 ### Requirement: Proxy lifecycle tests can run under virtual time
 
 Proxy lifecycle code that participates in deterministic simulation MUST accept
@@ -50,60 +52,41 @@ produced them.
 
 ### Requirement: Bridge turn lifecycle schedule checking proves exactly-once settlement
 
-The deterministic simulation test suite MUST include a seeded schedule checker
-that executes at least 200 schedules by default. Each schedule MUST dispatch its
-lifecycle events as concurrent scheduler tasks with seeded virtual wake-up
-deadlines, so events sharing a deadline interleave at their await points. For
-every schedule interleaving admission wait, upstream terminal event, downstream
-cancellation, a cancellation delivered into the in-flight terminal settlement,
-and retry request, the checker MUST assert that the bridge request reaches
-exactly one terminal outcome and releases its response-create, API-key, and
-account leases exactly once. The terminal, downstream-cancel and retry events
-MUST run the production settlement code (the bridge upstream-text handler, the
-detach backstop and the pre-created retry operation) with only the repository
-boundaries recorded, and the settlement cancellation MUST be a real task
-cancellation delivered after the production terminal claim, at seeded virtual
-offsets that reach the account-lease release, the reservation write and the
-window after the settlement transfer, so the outcome is checked against
-production bookkeeping rather than a re-implementation of it.
+The simulation MUST run at least 200 seeded schedules against production
+bridge settlement by default. Each schedule MUST check a single terminal
+outcome, effective reservation settlement, lease release, task ownership
+and cleanup. Failed schedules MUST identify their seed and latency profile.
+The checker MUST reject each deliberately planted defect by its specific
+invariant, including abandoned shield callbacks on every tested runtime.
 
-"Exactly once" for the API-key reservation is judged on the effective
-settlement, the way production judges it: the recorded repository boundary
-MUST model the reservation row's `status == "reserved"` compare-and-set per
-reservation id (the first completed write is the settlement, any later write
-is redundant), MUST run the finalizer's settlement as a detached
-scheduler-owned write that survives the caller's cancellation like
-`_settle_stream_api_key_usage`, and MUST report the redundant writes in every
-snapshot. Redundant release calls on an already settled reservation are a
-known production behavior of the detach/terminal races and MUST be pinned by a
-strict known-failing test rather than asserted away or folded into the
-invariant; the checker MUST however reject an abort-path write on a
-reservation the finalizer already settled, which is what the post-settlement
-claim guards exist for. The invariant MUST hold under several modelled
-write-latency profiles (uniform, reservation write slower, account-lease
-release slower), so a pass is not an artifact of one timer ordering.
+#### Scenario: Production handlers run on concurrent virtual schedules
 
-The checker MUST also assert that the released response-create permit is
-observable by a waiting admission request, so the release counters cannot be
-satisfied by never releasing; that every task the turn spawned is
-scheduler-owned and finished when the schedule ends; and that no pending owned
-task carries an abandoned shield callback (asserted on CPython 3.14+, where
-`asyncio.shield` leaves that residue; vacuous on 3.13). Failure output MUST
-include the seed and the latency profile needed to reproduce the schedule.
+- **WHEN** a seeded schedule starts an admission wait, an upstream terminal,
+  a downstream cancellation, an in-flight settlement cancellation and a retry
+- **THEN** concurrent scheduler tasks use seeded virtual wake-up deadlines
+  so events sharing a deadline interleave at their await points
+- **AND** the upstream text handler, detach backstop and pre-created retry
+  use production settlement code with only the repository boundaries recorded
+- **AND** the checker exercises uniform latencies, slower reservation writes
+  and slower account lease releases
+- **AND** every task spawned by the turn belongs to the scheduler
 
-The checker MUST also be run against deliberately buggy implementations planted
-in production-shaped seams and the tests MUST assert that the checker fails each
-of them by the invariant it violates. A coverage test MUST prove that the default
-schedule set exercises every settlement path (finalizer, detach backstop, abort
-path) and lands the cancellation before the settlement, inside a reservation
-write and after the settlement transfer in a meaningful share of schedules, so
-the cancellation event cannot silently degrade into a no-op.
+#### Scenario: The repository records each effective settlement
 
-Defects the harness surfaces in a pinned dependency MUST be pinned as strict
-expected failures conditioned on the dependency version (a minimal
-reproduction plus the affected production-turn seeds), so a widened schedule
-count or a dependency bump reports the change instead of looking like harness
-rot.
+- **WHEN** the finalizer starts a reservation write
+- **THEN** the scheduler owns the detached write and it survives cancellation
+  of the caller as in `_settle_stream_api_key_usage`
+- **AND** a per-reservation `status == "reserved"` compare-and-set records the
+  first completed write as effective and all later writes as redundant
+- **AND** each snapshot reports redundant writes and the checker rejects an
+  abort-path write after finalizer settlement
+
+#### Scenario: Dependency changes remain visible
+
+- **WHEN** the harness exposes a defect in a pinned dependency
+- **THEN** a minimal reproduction and the affected bridge seeds run as
+  strict expected failures conditioned on the dependency version
+- **AND** a change in that behavior becomes visible on the next run
 
 #### Scenario: Seeded schedules preserve terminal and release invariants
 
@@ -133,6 +116,9 @@ rot.
   finalizer, detach and abort settlement paths and delivers that cancellation
   inside settlement in at least a quarter of the schedules, landing before the
   settlement, inside a reservation write and after the settlement transfer
+- **AND** a real task cancellation reaches each window at seeded virtual
+  offsets, including the account lease release, with coverage assertions
+  for each window
 
 #### Scenario: Known production redundancy is pinned, not hidden
 
@@ -158,8 +144,17 @@ rot.
 - **WHEN** the same checker runs against a service whose detach releases the
   response-create admission it does not own, whose abort path never settles a
   claimed request, whose reservation release silently does nothing, whose
-  post-settlement retry reacquires ownership, or whose lease release re-shields
-  a pending task
+  post-settlement retry reacquires ownership, or whose lease release leaves a
+  shield cleanup callback on a pending task
 - **THEN** the checker fails each planted implementation by the invariant it
   violates
 
+#### Scenario: Cancellation cleanup on the active event loop
+
+- **WHEN** the test cancels a shield while the inner future stays pending
+- **THEN** it measures leftover callbacks independently of the classifier
+- **AND** repeating that operation on a pending lease release triggers the
+  abandoned callback invariant exactly when cleanup leaves a callback
+- **AND** a live shield and unrelated completion handlers count as zero
+- **AND** a deliberately abandoned cleanup callback always violates the
+  invariant, including on runtimes that fully clean up real cancellations

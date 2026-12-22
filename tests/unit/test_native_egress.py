@@ -28,6 +28,10 @@ from app.core.clients.native_egress import (
 from app.core.clients.proxy_websocket import NativeUpstreamWebSocket
 from app.core.clients.stream_errors import StreamEventTooLargeError, StreamIdleTimeoutError
 
+pytestmark = pytest.mark.usefixtures("native_python_helper")
+
+_WORKER_NAME = "codex-lb-native-egress.exe" if os.name == "nt" else "codex-lb-native-egress"
+
 _HELPER_PROTOCOL_PREAMBLE = r"""
 import json
 import sys
@@ -550,7 +554,7 @@ for line in sys.stdin:
 
 
 def test_native_helper_is_discovered_only_by_fixed_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    helper = tmp_path / "codex-lb-native-egress"
+    helper = tmp_path / _WORKER_NAME
     _write_helper(helper, "#!/bin/sh\nexit 0\n")
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
     discover_native_egress_client.cache_clear()
@@ -567,7 +571,7 @@ async def test_close_discovered_helper_awaits_process_and_clears_cache(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    helper = tmp_path / "codex-lb-native-egress"
+    helper = tmp_path / _WORKER_NAME
     _write_helper(helper, _echo_helper_source())
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
     discover_native_egress_client.cache_clear()

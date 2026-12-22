@@ -24,6 +24,133 @@ also have their own input trimming and required-state checks. Error text can
 identify an inline hosted screenshot without including the data URL or
 call ID. See [operator guidance](../../../docs/routing.md#large-codex-requests).
 
+## Answered screenshots during remote compaction
+
+Codex can send a full conversation followed by a `compaction_trigger`
+after switching from WebSocket to HTTP. The compact input budget is
+independent of the upload limit. A single screenshot message can exceed
+that entire budget and stop the history selector before it reaches an
+earlier question.
+
+For example, a 17 MB history containing three inline images in one answered
+user message can still fit as text. The proxy replaces those image parts
+with explicit notes on the compact request. The caption, earlier exchange
+and reply remain in order. Regular inference retains the original images.
+The compact path still checks required inputs and tool pairs and declines
+to transfer a modified history as proof of a complete resend. A screenshot
+awaiting a reply can still exceed the compact limit.
+
+## Nested tool schemas on Windows
+
+The [serializer guard in Pydantic Core](https://github.com/pydantic/pydantic/blob/v2.14.4/pydantic-core/src/recursion_guard.rs#L81-L91)
+allows less nesting on Windows. With CPython 3.13, 99 nested containers
+can already fail during request serialization. A 90-level field budget
+leaves space for outer objects. Linux keeps its 200-level budget. For
+example, a Windows tool definition with 91 container levels now returns
+an invalid-request error naming `tools` before account dispatch.
+
+## Interrupted native HTTP streams
+
+The external subscription route can receive an upstream failure before
+the first event or after the HTTP status has been sent. For example, the
+upstream can deliver `response.created` and then close. Letting a transport
+exception escape the body iterator can truncate the HTTP/1.1 chunk sequence.
+Finishing the body gives Codex an observable SSE EOF without inventing a
+terminal event. The request log still records the incomplete generation.
+
+Even an empty stream can follow a dispatched POST. Converting an ambiguous
+failure into a new HTTP 502 would let Codex apply request retries as well
+as stream retries. Existing HTTP rejections and local refusal handling keep
+their own paths. The internal owner protocol uses HTTP 200 to acknowledge
+reservation ownership. Only the external HTTP writer handles the missing
+terminal this way.
+
+Use the ingress `x-request-id` to correlate `responses_stream_terminal_delivery`
+with `request_logs.archive_request_id`. After `response.created`,
+`request_logs.request_id` can hold the upstream response ID. The delivery
+outcome for a handled interruption changes from `exception_before_terminal`
+to `ended_without_terminal`. An unrelated body exception can still produce
+the former. A completed write cannot prove delivery through a reverse proxy. See
+[operator guidance](../../../docs/routing.md#interrupted-codex-http-streams).
+
+## Idle events on direct native HTTP
+
+[Codex 0.179.0](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/codex-api/src/sse/responses.rs#L634-L724)
+waits for parsed events. A comment can keep a reverse proxy connection open
+while the client times out. A JSON `codex.keepalive` event resets the
+client's timer without introducing generated output. For example, a direct
+stream with a ten-second interval and a 25-second gap can deliver two
+heartbeats before the next model event. The upstream deadline is unchanged.
+
+Bridge admission is provisional. A large image request can be admitted by
+the smart policy and then bypass the bridge at its size check. A safe
+pre-submit fallback can also occur while the startup read is pending.
+The service signals the switch to direct streaming, so the HTTP writer
+can start sending heartbeats after the startup probe. A bridge that keeps
+the request retains control of timing and capacity waits. The writer drains
+any pending read on disconnect and stops its timer at a terminal event.
+
+## Account changes in native Lite conversations
+
+[Codex 0.179.0](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/client.rs#L1393-L1429)
+can put namespaced function and custom tool declarations in a leading
+`additional_tools` item. Consecutive developer messages, the
+`all_turns` reasoning context and UUID correlation fields also travel on
+ordinary client requests. Validate these fields separately and run the
+existing portability checks on the remaining controls and conversation.
+Only complete local tool pairs can travel with the request. A declaration
+or a client identity field grants no permission to execute a tool.
+
+For example, the [Code Mode client](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/tests/suite/code_mode_dynamic_tools_tests.rs#L48-L89)
+can report progress, call `functions.exec`, collect its result with
+`functions.wait` and give an answer. A later question may carry this whole
+exchange. Require completed pairs, a subsequent answer, and a unique tool
+name and type in the original bundle for each namespaced Code Mode call.
+Use normal wire formatting only on the validation copy and final outbound
+payload. Local identity and the ordinary bridge classifier keep their
+namespace evidence. Unfinished progress cannot prove a completed turn.
+
+The [client's incremental requests](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/core/src/client.rs#L1964-L2027)
+may contain just a new user message. A continuation rejected before
+`response.created` stays bound to its owner. The proxy can recognize a
+separate, unanchored retry on a new WebSocket in the same API key and
+thread scope. The previous ID remains valid for explicit continuations.
+
+For example, a zero-output `generate=false` prewarm with empty input and
+instructions on the same socket can precede eight initial items, one
+completed answer and one rejected follow-up. The client resends ten items.
+Reattaching the old ID would discard nine items and force selection back
+to the spent account. Match the model, session, thread, turn, original
+prefix, all completed outputs and exact new input before projecting the
+portable request. A prewarm containing tools or instructions cannot
+establish an empty history.
+
+The proof starts with the existing input fingerprint and extends a
+fixed-size digest with each subsequent item in order. A projected handoff
+keeps the fingerprint of the client's original request for subsequent
+checks. Regular replay coverage remains unchanged. No extra transcript is
+stored. The evidence is local to the live continuity cache and the
+rejection is cleared on the next completion or retirement. Codex can
+discover the full resend exceeds the frame limit after reconnecting.
+A matching direct HTTP request can use the same proof. A competing
+completion prevents retirement of the newer anchor at HTTP dispatch.
+
+After transfer, a client retry can still include the first account's
+response identifiers. A process-local cache identifies the original input
+by digest, indexed by key scope, model, thread and process session. It
+stores at most 4,096 entries for up to one hour. At direct HTTP dispatch
+to the replacement, validate the entire request and project only the
+transferred prefix. New messages, tool results and the replacement's
+reasoning stay intact. A later quota transfer uses the original client
+view. Rejected projections and cache misses grant no additional retries.
+
+A bypassed HTTP bridge can issue a local turn token without persisting
+a route. An exact retry, including the same token, turn and suffix, can
+seed a missing mapping from the thread preference. Existing owners take
+precedence. Matching a token's format is insufficient. Refreshing the
+token proof does not extend cache lifetime. See
+[operator guidance](../../../docs/routing.md#codex-quota-recovery).
+
 ## Same-account turn routing after a reset
 
 After repeated failures the bridge can discard an unusable response while
@@ -191,7 +318,7 @@ when upstream reports a different actual tier.
 
 ## Failure Modes
 
-- **Stream ends without terminal event:** Emit `response.failed` with `stream_incomplete`.
+- **Stream ends without a terminal event.** The compatibility route can emit `response.failed` with `stream_incomplete`. For [interrupted native HTTP streams](#interrupted-native-http-streams) the external writer ends the HTTP body and leaves the missing terminal event observable to Codex.
 - **Upstream error / no accounts:** Non-streaming responses return an OpenAI error envelope with 5xx status.
 - **Compact upstream transport/client failure:** Retry only inside `/codex/responses/compact` when the failure is safely retryable; otherwise return an explicit upstream error without surrogate fallback.
 - **HTTP bridge session closes or expires:** The next compatible HTTP `/v1/responses` or `/backend-api/codex/responses` request recreates a fresh upstream websocket bridge session; continuity is guaranteed only within the lifetime of one active bridged session.
@@ -515,7 +642,7 @@ For example, a repeated function call followed by its result needs only the resu
 
 The submission cooldown check runs before reconnect or send. A stale-anchor replay must also claim its captured retry generation before joining the pending queue. A refusal at either check is local to this submission. The timeout code alone cannot distinguish it from a disconnected upstream.
 
-For example, with 11.2 seconds of cooldown left, a blocked continuation receives HTTP 503 with `Retry-After: 12`. If the response has already started, the stream carries `retry: 12000` and a single `response.failed` event. The original upstream attempt may have run. This classification does not establish replay eligibility. A fresh request still needs the existing independent proof for HTTP fallback.
+For example, with 11.2 seconds of cooldown left, a blocked continuation receives HTTP 503 with `Retry-After: 12`. After HTTP commitment, the proxy preserves `retry: 12000` for EventSource clients. The single `response.failed` event carries `response.error.headers["Retry-After"] = "12"` for the [Codex error parser](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/codex-api/src/sse/responses_error.rs#L55-L94). The original upstream attempt may have run. This classification does not establish replay eligibility. A fresh request still needs the existing independent proof for HTTP fallback.
 
 ## Standalone search with a versioned base URL
 
