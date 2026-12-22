@@ -91,7 +91,7 @@ jobs:
           persist-credentials: false
 
       - name: Validate canonical OpenSpec capabilities
-        run: npx --yes @fission-ai/openspec@2.4.1 validate --specs
+        run: npx --yes @fission-ai/openspec@2.4.2 validate --specs
 
       - name: Strictly validate changed OpenSpec folders
         run: python3 .github/scripts/validate_changed_openspec.py
