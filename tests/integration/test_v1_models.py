@@ -199,6 +199,83 @@ async def test_v1_models_list(async_client):
 
 
 @pytest.mark.asyncio
+async def test_subscription_transcription_is_discoverable_only_in_openai_catalog(async_client):
+    await _populate_test_registry()
+    model_id = "gpt-4o-transcribe"
+    for path in ("/v1/models", "/v1/models/"):
+        response = await async_client.get(path)
+        assert response.status_code == 200
+        items = response.json()["data"]
+        [model] = [item for item in items if item["id"] == model_id]
+        assert model["api_types"] == ["audio_transcriptions"]
+        assert "gpt-transcribe" not in {item["id"] for item in items}
+
+    detail = await async_client.get(f"/v1/models/{model_id}")
+    assert detail.status_code == 200
+    assert detail.json() == model
+
+    for path in ("/backend-api/codex/models", "/v1/models?client_version=0.178.0"):
+        response = await async_client.get(path)
+        assert response.status_code == 200
+        catalog = response.json()
+        assert model_id not in {item["slug"] for item in catalog["models"]}
+        assert model_id not in {item["id"] for item in catalog["data"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("allowed_models", "enforced_model", "visible"),
+    [
+        (["gpt-4o-transcribe"], None, True),
+        (["gpt-5.2"], None, False),
+        (["gpt-4o-transcribe", "gpt-5.2"], "gpt-5.2", False),
+    ],
+)
+async def test_subscription_transcription_catalog_respects_key_model_policy(
+    async_client, allowed_models, enforced_model, visible
+):
+    await _populate_test_registry()
+    settings = await async_client.put(
+        "/api/settings",
+        json={
+            "stickyThreadsEnabled": False,
+            "preferEarlierResetAccounts": False,
+            "totpRequiredOnLogin": False,
+            "apiKeyAuthEnabled": True,
+        },
+    )
+    assert settings.status_code == 200
+    response = await async_client.post(
+        "/api/api-keys/",
+        json={"name": "audio-catalog", "allowedModels": allowed_models, "enforcedModel": enforced_model},
+    )
+    assert response.status_code == 200
+    headers = {"Authorization": f"Bearer {response.json()['key']}"}
+
+    response = await async_client.get("/v1/models", headers=headers)
+    assert response.status_code == 200
+    items = [item for item in response.json()["data"] if item["id"] == "gpt-4o-transcribe"]
+    detail = await async_client.get("/v1/models/gpt-4o-transcribe", headers=headers)
+    if visible:
+        assert detail.status_code == 200
+        assert items == [detail.json()]
+    else:
+        assert not items
+        assert detail.status_code == 404
+        assert detail.json()["error"]["code"] == "model_not_found"
+
+
+@pytest.mark.asyncio
+async def test_subscription_transcription_catalog_preserves_existing_entry(async_client):
+    await _create_model_source(async_client, name="shared-id", model="gpt-4o-transcribe")
+    response = await async_client.get("/v1/models")
+    assert response.status_code == 200
+    [item] = [model for model in response.json()["data"] if model["id"] == "gpt-4o-transcribe"]
+    assert item["metadata"]["context_window"] == 8192
+    assert item["api_types"] == ["chat_completions"]
+
+
+@pytest.mark.asyncio
 async def test_v1_models_with_client_version_returns_codex_catalog(async_client):
     """Codex clients configured via `openai_base_url` fetch `<base>/models` with a
     `client_version` query parameter and can only parse the Codex catalog shape;
@@ -262,7 +339,7 @@ async def test_v1_models_uses_bootstrap_models_when_registry_not_populated(async
     payload = resp.json()
     assert payload["object"] == "list"
     ids = {item["id"] for item in payload["data"]}
-    assert ids == BOOTSTRAP_MODEL_SLUGS
+    assert ids == BOOTSTRAP_MODEL_SLUGS | {"gpt-4o-transcribe"}
     assert "gpt-5.5-pro" not in ids
 
     # The raised GPT-5.6 ceiling is a Codex-native field. /v1 input budgets
@@ -1568,7 +1645,8 @@ async def test_model_sets_are_consistent_across_api_endpoints(async_client):
     assert "gpt-hidden" not in v1_ids
     assert "gpt-hidden" not in codex_slugs
     assert "gpt-shell-only" not in v1_ids
-    assert dashboard_ids == v1_ids == codex_data_ids
+    assert dashboard_ids == codex_data_ids
+    assert v1_ids == dashboard_ids | {"gpt-4o-transcribe"}
     assert dashboard_ids.issubset(codex_slugs)
 
 
