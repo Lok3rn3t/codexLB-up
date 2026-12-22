@@ -2,11 +2,28 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[2] / ".github/scripts/validate_changed_openspec.py"
+
+
+if __name__ == "__main__":
+    # Windows cannot execute the extensionless npx fixture via its shebang.
+    # Run only that fixture through Python and leave real Git invocations intact.
+    run = subprocess.run
+    validator_path = sys.argv[1]
+
+    def run_with_validator(args: list[str], **kwargs) -> subprocess.CompletedProcess:
+        if args[0] == "npx":
+            args = [sys.executable, validator_path, *args[1:]]
+        return run(args, **kwargs)
+
+    with patch("subprocess.run", run_with_validator):
+        runpy.run_path(str(SCRIPT), run_name="__main__")
 
 
 def git(repo: Path, *args: str) -> str:
@@ -50,8 +67,9 @@ def run_gate(repo: Path, event_name: str, event: dict, fail: str = "") -> subpro
         "sys.exit(1 if os.environ.get('FAIL_CHANGE') in sys.argv[1:] else 0)\n"
     )
     validator.chmod(0o755)
+    command = [sys.executable, __file__, str(validator)] if os.name == "nt" else [sys.executable, str(SCRIPT)]
     return subprocess.run(
-        [sys.executable, str(SCRIPT)],
+        command,
         cwd=repo,
         env={
             **os.environ,
@@ -117,9 +135,9 @@ def test_renames_deletions_and_archives_select_surviving_folders(tmp_path: Path)
     change(repo, "source")
     base = commit(repo)
     deleted.unlink()
-    archived.rename(change(repo, "archive/2026-09-10-archived"))
+    archived.replace(change(repo, "archive/2026-09-10-archived"))
     proposal.unlink()
-    moved.rename(change(repo, "destination", "delta.md"))
+    moved.replace(change(repo, "destination", "delta.md"))
     head = commit(repo)
     git(repo, "clean", "-fd")  # Match a fresh Actions checkout: Git does not retain empty directories.
 
