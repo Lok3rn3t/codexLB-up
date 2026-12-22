@@ -14,6 +14,30 @@ Use `POST /api/accounts/{account_id}/diagnostic` with account write permission. 
 
 ## Streaming
 
+**Codex reports `error decoding response body`.**
+Keep the current thread and API key. Check the [stream delivery log](routing.md#interrupted-codex-http-streams)
+before repeating a command with side effects. A missing terminal event can
+indicate an interrupted upstream response. If the log shows `terminal_written`,
+check the connection from the proxy to the client, including reverse proxy
+timeouts and compression.
+
+**Codex reconnects when an account reaches its limit.**
+The next account needs the same model and a complete, portable conversation.
+Check [quota recovery](routing.md#codex-quota-recovery) before changing the
+thread, removing images or forcing a transport.
+
+**On Windows, a socket reset leaves a server waiting for connections to close.**
+If a traceback shows `WinError 10054` in `_ProactorBasePipeTransport._call_connection_lost`
+and shutdown stalls, use CPython 3.14.11 or a newer compatible patch release.
+Stop the old process and keep the same application version, data directory,
+encryption key and configuration. For example, a Windows installation of
+1.27.11 using uv can start with
+`uvx --python 3.14.11 --from "codexLB-up==1.27.11" codex-lb`.
+If you also change the application version, follow the
+[upgrade guide](distribution.md#upgrading-to-12711) first.
+The interpreter change addresses [Windows socket cleanup](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/release-management/context.md#windows-socket-cleanup).
+It cannot repair a lost network connection.
+
 **Codex CLI falls back to POST instead of WebSockets.**
 Run the [WebSocket verification steps](client-setup.md#verify-websocket-transport). If codex-lb sits behind a reverse proxy, make sure it forwards WebSocket upgrades — see [Remote Access](deployment/remote.md).
 

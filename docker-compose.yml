@@ -43,7 +43,7 @@ services:
     build:
       context: ./frontend
       dockerfile_inline: |
-        FROM oven/bun:1.4.5-alpine
+        FROM oven/bun:1.5.0-alpine
         RUN apk --no-cache upgrade
         WORKDIR /app
         COPY package.json bun.lock ./
@@ -116,7 +116,7 @@ services:
     restart: unless-stopped
 
   postgres-upgrade:
-    image: pgautoupgrade/pgautoupgrade:18-alpine@sha256:f085a7dcb0a6cb3d2531f5fd6496e1d91534d26c96402a0530db9d6df66708af
+    image: pgautoupgrade/pgautoupgrade:18-alpine@sha256:2d289087b20924322e97841d845f03ad7e6df921f736d813f62c7f28e7eee3a1
     profiles: ["postgres-upgrade"]
     environment:
       POSTGRES_USER: codex_lb

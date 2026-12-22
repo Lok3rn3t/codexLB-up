@@ -526,6 +526,12 @@ A refresh MUST synchronize changed package and toolchain pins with their generat
 - **THEN** frozen installs use the checked-in resolutions
 - **AND** container publication still checks both supported architectures and upgrade compatibility
 
+#### Scenario: Refreshing the native egress worker
+
+- **WHEN** a release updates the native worker dependency graph
+- **THEN** a locked build retains the configured native trust roots, proxy support and WebSocket compression
+- **AND** building and testing the workspace with the pinned Rust toolchain leaves `Cargo.lock` unchanged
+
 ### Requirement: PostgreSQL upgrade helper updates preserve supported platforms
 
 The opt-in Compose PostgreSQL upgrade service MUST pin the selected PostgreSQL major by a verified image index digest. An image refresh MUST preserve the supported Linux amd64 and arm64 targets and keep the existing database volume layout intact.
@@ -549,3 +555,13 @@ CI and release builds MUST run Debian and Alpine package upgrades for the select
 
 - **WHEN** a developer rebuilds the Compose frontend without cache
 - **THEN** Alpine packages are upgraded before installing the frozen frontend dependencies
+
+### Requirement: Consistent dashboard build toolchain
+
+Both Linux image builds, the Compose frontend, CI and the release workflow MUST use the Bun version declared in the frontend package manifest. The checked-in Bun lock and the generated Nix dependency expression MUST describe the same frontend dependencies.
+
+#### Scenario: Refreshing the frontend dependency graph
+
+- **WHEN** the project updates the Bun version or its resolved packages
+- **THEN** the CI and release jobs and both container recipes use the declared version
+- **AND** a frozen installation followed by `bun run generate:bun-nix` leaves the committed lock and Nix expression unchanged

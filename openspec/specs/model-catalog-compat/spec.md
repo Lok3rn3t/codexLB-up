@@ -29,7 +29,7 @@ upstream backend still serves them.
 - **GIVEN** the model registry has no refreshed upstream snapshot
 - **AND** no persisted registry snapshot is available
 - **WHEN** a client calls `GET /v1/models`
-- **THEN** the response contains exactly the bootstrap model slugs
+- **THEN** the Codex generation entries contain exactly the bootstrap model slugs
 - **AND** the response includes `gpt-5.6-sol`, `gpt-5.6-terra`, and `gpt-5.6-luna`
 - **AND** the response does not include `gpt-5.5-pro` or bare `gpt-5.6`
 
@@ -1455,3 +1455,31 @@ The public catalog MUST offer an API-unsupported shell_command subscription mode
 #### Scenario: Restricted shell-command model
 - **WHEN** an operator explicitly selects a shell-command slug for an API key
 - **THEN** that key can list and retrieve the model, and an unrestricted OpenAI list still omits it
+
+### Requirement: OpenAI-compatible catalog advertises built-in audio transcription
+
+OpenAI-compatible list and lookup MUST expose `gpt-4o-transcribe` when key policy permits it, even before a registry refresh. They MUST preserve any visible entry with that ID exactly once. The built-in entry MUST declare `api_types: ["audio_transcriptions"]` and MUST stay out of Codex-native discovery. The proxy MUST NOT advertise `gpt-transcribe` as a built-in model.
+
+#### Scenario: An audio client discovers the subscription model
+
+- **GIVEN** the Codex registry and Model Sources have no visible entry for `gpt-4o-transcribe`
+- **WHEN** a caller permitted to see the model requests `GET /v1/models` or `GET /v1/models/`
+- **THEN** the OpenAI-compatible list includes one audio transcription entry for `gpt-4o-transcribe`
+- **AND** `GET /v1/models/gpt-4o-transcribe` returns the same entry
+
+#### Scenario: A key excludes the model
+
+- **WHEN** the key's allowlist or enforced model excludes `gpt-4o-transcribe`
+- **THEN** the list omits the model and its lookup returns `404 model_not_found`
+
+#### Scenario: The ID is already present
+
+- **WHEN** a visible registry or Model Source entry already has the ID `gpt-4o-transcribe`
+- **THEN** OpenAI-compatible discovery returns that entry exactly once
+
+#### Scenario: Native Codex and newer model discovery
+
+- **GIVEN** no upstream or Model Source entry for either transcription model
+- **WHEN** a client requests the Codex-native catalog
+- **THEN** it omits both transcription model IDs
+- **AND** the OpenAI-compatible catalog omits `gpt-transcribe`

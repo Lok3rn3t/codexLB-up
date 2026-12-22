@@ -63,12 +63,11 @@ class _Handler(BaseHTTPRequestHandler):
 
 def _write_config(codex_home: Path, port: int) -> None:
     config = _BASE_CONFIG.read_text(encoding="utf-8")
-    for provider, path in (("codex-lb", "ordinary"), ("codex-lb-daybreak-blue", "daybreak")):
-        section = f"[model_providers.{provider}]"
-        section_start = config.index(section)
-        base_start = config.index('base_url = "', section_start)
-        base_end = config.index("\n", base_start)
-        config = config[:base_start] + f'base_url = "http://127.0.0.1:{port}/{path}"' + config[base_end:]
+    section = "[model_providers.codex-lb-daybreak-blue]"
+    ordinary, daybreak = config.split(section)
+    base = "http://127.0.0.1:2455/backend-api/codex"
+    server = f"http://127.0.0.1:{port}"
+    config = ordinary.replace(base, f"{server}/ordinary") + section + daybreak.replace(base, f"{server}/daybreak")
     codex_home.mkdir(parents=True)
     (codex_home / "config.toml").write_text(config, encoding="utf-8")
     shutil.copyfile(_PROFILE, codex_home / "daybreak-blue.config.toml")

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from app.core.openai.requests import PASSTHROUGH_MAX_DEPTH
+
 
 def _deep_route_cases():
     deep = {"leaf": 1}
@@ -94,6 +96,26 @@ async def test_deeply_nested_passthrough_fields_are_rejected_with_400(async_clie
     error = response.json()["error"]
     assert error["type"] == "invalid_request_error"
     assert error["param"] == param
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", _RESPONSES_ROUTES)
+async def test_tools_one_level_beyond_the_local_budget_fail_before_dispatch(async_client, route):
+    # The tools array and function object consume two containers.
+    parameters = {}
+    for _ in range(PASSTHROUGH_MAX_DEPTH - 2):
+        parameters = {"nested": parameters}
+    response = await async_client.post(
+        route,
+        json={
+            "model": "gpt-5.1",
+            "instructions": "",
+            "input": "hello",
+            "tools": [{"type": "function", "name": "inspect", "parameters": parameters}],
+        },
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["param"] == "tools"
 
 
 @pytest.mark.asyncio

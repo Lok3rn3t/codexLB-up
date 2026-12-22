@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import signal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 import uvicorn
@@ -28,6 +30,20 @@ def _server(
         drain_timeout_seconds=drain_timeout_seconds,
         post_drain_cleanup_timeout_seconds=post_drain_cleanup_timeout_seconds,
     )
+
+
+@pytest.mark.asyncio
+async def test_startup_exposes_effective_websocket_limit_to_asgi(monkeypatch: pytest.MonkeyPatch) -> None:
+    server = _server(drain_timeout_seconds=30)
+    server.config.ws_max_size = 123456
+    server.lifespan = SimpleNamespace(state={})
+    startup = AsyncMock()
+    monkeypatch.setattr(uvicorn.Server, "startup", startup)
+
+    await server.startup()
+
+    assert server.lifespan.state["codex_lb_ws_max_size"] == 123456
+    startup.assert_awaited_once_with(sockets=None)
 
 
 def test_signal_starts_drain_before_uvicorn_sets_exit(

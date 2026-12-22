@@ -27,6 +27,7 @@ from app.core.openai.requests import (
 )
 from app.db.models import StickySessionKind
 from app.modules.api_keys.service import ApiKeyData
+from app.modules.proxy.continuity import SYNTHESIZED_TURN_STATE_PATTERN
 from app.modules.proxy.replay_safety import responses_payload_is_account_neutral_fresh_replay
 from app.modules.proxy.thread_anchors import (
     build_thread_window,
@@ -658,9 +659,7 @@ def _websocket_continuity_aliases_from_headers(
     return tuple(dict.fromkeys(aliases))
 
 
-# Pattern matching turn-state values synthesized by the helpers below.
-# A 32-char lowercase hex (uuid4().hex) suffix follows the prefix.
-_SYNTHESIZED_TURN_STATE_PATTERN = re.compile(r"^(?:http_)?turn_[0-9a-f]{32}$")
+_SYNTHESIZED_TURN_STATE_PATTERN = re.compile(SYNTHESIZED_TURN_STATE_PATTERN)
 
 
 def _is_synthesized_turn_state(value: str) -> bool:

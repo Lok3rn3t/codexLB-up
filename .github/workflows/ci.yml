@@ -91,7 +91,7 @@ jobs:
           persist-credentials: false
 
       - name: Validate canonical OpenSpec capabilities
-        run: npx --yes @fission-ai/openspec@2.4.1 validate --specs
+        run: npx --yes @fission-ai/openspec@2.4.2 validate --specs
 
       - name: Strictly validate changed OpenSpec folders
         run: python3 .github/scripts/validate_changed_openspec.py
@@ -111,7 +111,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -119,9 +119,9 @@ jobs:
           path: |
             ~/.bun/install/cache
             frontend/node_modules
-          key: bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
+          key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: |
-            bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-
+            bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Run frontend lint
         run: make frontend-lint
@@ -141,7 +141,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -149,9 +149,9 @@ jobs:
           path: |
             ~/.bun/install/cache
             frontend/node_modules
-          key: bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
+          key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: |
-            bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-
+            bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Run frontend type check
         run: make frontend-typecheck
@@ -180,7 +180,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -188,9 +188,9 @@ jobs:
           path: |
             ~/.bun/install/cache
             frontend/node_modules
-          key: bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
+          key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: |
-            bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-
+            bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-
 
       # PRs run vitest without coverage instrumentation for a faster signal;
       # main pushes and the merge queue keep the full coverage run.
@@ -217,7 +217,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -225,9 +225,9 @@ jobs:
           path: |
             ~/.bun/install/cache
             frontend/node_modules
-          key: bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
+          key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: |
-            bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-
+            bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build frontend
         run: make frontend-build
@@ -253,7 +253,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -261,9 +261,9 @@ jobs:
           path: |
             ~/.bun/install/cache
             frontend/node_modules
-          key: bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
+          key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: |
-            bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-
+            bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -412,7 +412,7 @@ jobs:
         if: needs.changes.outputs.backend == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Cache Bun dependencies
         if: needs.changes.outputs.backend == 'true'
@@ -421,9 +421,9 @@ jobs:
           path: |
             ~/.bun/install/cache
             frontend/node_modules
-          key: bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
+          key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: |
-            bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-
+            bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Set up uv
         if: needs.changes.outputs.backend == 'true'
@@ -467,7 +467,7 @@ jobs:
         if: needs.changes.outputs.backend == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Cache Bun dependencies
         if: needs.changes.outputs.backend == 'true'
@@ -476,9 +476,9 @@ jobs:
           path: |
             ~/.bun/install/cache
             frontend/node_modules
-          key: bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
+          key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: |
-            bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-
+            bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Set up uv
         if: needs.changes.outputs.backend == 'true'
@@ -565,7 +565,7 @@ jobs:
         if: needs.changes.outputs.backend == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Cache Bun dependencies
         if: needs.changes.outputs.backend == 'true'
@@ -574,9 +574,9 @@ jobs:
           path: |
             ~/.bun/install/cache
             frontend/node_modules
-          key: bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
+          key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: |
-            bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-
+            bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Set up uv
         if: needs.changes.outputs.backend == 'true'
@@ -663,7 +663,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -671,9 +671,9 @@ jobs:
           path: |
             ~/.bun/install/cache
             frontend/node_modules
-          key: bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
+          key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: |
-            bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-
+            bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
@@ -878,7 +878,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -886,9 +886,9 @@ jobs:
           path: |
             ~/.bun/install/cache
             frontend/node_modules
-          key: bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
+          key: bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/bun.lock') }}
           restore-keys: |
-            bun-1.4.5-${{ runner.os }}-${{ runner.arch }}-
+            bun-1.5.0-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Verify bun.nix is generated from bun.lock
         run: |

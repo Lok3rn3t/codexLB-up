@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.29.0
-FROM ghcr.io/astral-sh/uv:0.13.16 AS uv-bin
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv-bin
 
 FROM rust:1.100.1-slim-trixie AS rust-base
 RUN apt-get update --error-on=any \
@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked --package codex-lb-egress-worker --bin codex-lb-native-egress \
     && cp target/release/codex-lb-native-egress /tmp/codex-lb-native-egress
 
-FROM oven/bun:1.4.5-alpine AS bun-base
+FROM oven/bun:1.5.0-alpine AS bun-base
 RUN apk --no-cache upgrade
 
 FROM bun-base AS frontend-build

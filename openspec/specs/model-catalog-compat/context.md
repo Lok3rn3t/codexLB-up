@@ -2,6 +2,19 @@
 
 See the [catalog specification](spec.md) for the normative contracts.
 
+## Subscription transcription discovery
+
+Speech clients such as OpenWhispr can check a model ID before uploading
+audio. A 404 from `GET /v1/models/gpt-4o-transcribe` stopped that flow even
+when `POST /v1/audio/transcriptions` could accept the request.
+
+The OpenAI-compatible catalog supplies a fallback entry with
+`api_types: ["audio_transcriptions"]` independently of the generation
+registry. An existing visible registry or Model Source entry keeps its
+metadata. A key restricted to another model still receives a 404.
+Discovery does not change audio routing, grant access to an account, or
+add a generation model to the Codex picker.
+
 ## Cold-start discovery
 
 The metadata updater reads `codex-rs/models-manager/models.json` from the stable OpenAI Codex release. The generated snapshot records its source tag. It supplies public shell-model capabilities and plan lists before account discovery, including models added in newer releases. The compatibility entries for pinned older clients take precedence for overlapping IDs. The proxy obtains prompt templates and account entitlements through live discovery. The separate price catalog can include historical and API-only models.

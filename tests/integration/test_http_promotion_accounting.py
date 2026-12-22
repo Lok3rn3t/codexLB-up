@@ -126,6 +126,41 @@ async def test_promoted_oversized_payload_bypass_is_counted_and_pins_http(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/backend-api/codex/responses", "/v1/responses/"])
+async def test_native_oversized_upload_preserves_history_and_latest_screenshot(
+    async_client, promotion_transport, monkeypatch, path
+):
+    upstreams, raw_calls, dashboard = promotion_transport
+    dashboard.upstream_stream_transport = "auto"
+    monkeypatch.setattr(core_proxy_module, "MAX_SSE_EVENT_BYTES", 3 * 1024 * 1024)
+    history = _image_history(INLINE_PNG_URL, position=0)
+    history[-1]["content"] = [
+        {"type": "input_text", "text": "inspect the latest screenshot"},
+        {"type": "input_image", "image_url": INLINE_JPEG_URL},
+    ]
+    captured = []
+    raw = proxy_module.core_stream_responses
+
+    async def capture(payload, *args, **kwargs):
+        captured.append(payload.to_payload()["input"])
+        async for event in raw(payload, *args, **kwargs):
+            yield event
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", capture)
+    response = await async_client.post(
+        path,
+        headers={"user-agent": "codex_cli_rs/0.179.0", "session_id": "large-image-thread"},
+        json={"model": "gpt-5.4", "instructions": "x" * (1024 * 1024), "input": history, "stream": True},
+    )
+    assert response.status_code == 200 and "response.completed" in response.text
+    assert not upstreams
+    assert [call["upstream_transport"] for call in raw_calls] == ["http"]
+    assert len(captured) == 1
+    assert captured[0][0]["content"] == history[0]["content"]
+    assert captured[0][-1]["content"] == history[-1]["content"]
+
+
+@pytest.mark.asyncio
 async def test_promoted_image_bypass_is_counted_without_pinning_http(async_client, promotion_transport, monkeypatch):
     # An image outside the narrow bridge contract still follows the standard
     # raw upstream transport policy.

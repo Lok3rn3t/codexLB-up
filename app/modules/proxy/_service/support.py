@@ -46,6 +46,7 @@ from app.modules.proxy.affinity import _AffinityPolicy
 from app.modules.proxy.affinity_observation import AffinityObservation
 from app.modules.proxy.completed_outputs import CompletedOutputs, OutputPrefix
 from app.modules.proxy.helpers import _normalize_error_code, _parse_openai_error
+from app.modules.proxy.lite_handoff import LiteHandoffPrefix
 from app.modules.proxy.load_balancer import (
     AccountLease,
     AccountSelection,
@@ -1104,6 +1105,9 @@ class _WebSocketRequestState:
     # client-anchored delta does not, so its completion must not later prove an
     # anchorless replay.
     input_covers_anchor_context: bool = False
+    # The actual client input can include IDs omitted from a replacement dispatch.
+    lite_client_input: tuple[int, str] | None = None
+    lite_handoff: LiteHandoffPrefix | None = None
     # The durable lookup carried an anchor, but its owner was already stale,
     # ownerless, or lease-expired when this request arrived.  Such a request
     # must not be presented to the client as a retryable upstream timeout.
@@ -1602,6 +1606,20 @@ def _account_supports_service_tier(
     return account_plan_matches_allowed(account_plan, allowed_plans)
 
 
+@dataclass(frozen=True, slots=True)
+class _WebSocketLiteHistory:
+    base_count: int
+    item_count: int
+    digest: str
+
+
+@dataclass(frozen=True, slots=True)
+class _WebSocketQuotaRejection:
+    account_id: str
+    turn_fingerprint: str
+    input_fingerprint: str
+
+
 @dataclass(slots=True)
 class _WebSocketContinuityState:
     last_reasoning_turn: ReasoningTurn | None = None
@@ -1621,6 +1639,8 @@ class _WebSocketContinuityState:
     last_pending_tool_call_types: dict[str, str] = field(default_factory=dict)
     responses_lite_model: str | None = None
     responses_lite_response_id: str | None = None
+    lite_history: _WebSocketLiteHistory | None = None
+    quota_rejection: _WebSocketQuotaRejection | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1634,6 +1654,7 @@ class _WebSocketUpstreamControl:
     connection_id: str = field(default_factory=lambda: uuid4().hex)
     catalog_omission_quota_admission: CatalogOmissionQuotaAdmission | None = None
     completed_response_delivered: bool = False
+    empty_prewarm: tuple[str, str] | None = None
     reconnect_requested: bool = False
     retire_after_drain: bool = False
     suppress_downstream_event: bool = False
@@ -2114,14 +2135,10 @@ def _openai_error_envelope_from_response_failed_payload(
 
 # --- Upstream websocket transport health -----------------------------------
 #
-# Codex clients only switch to the HTTP transport when the websocket
-# handshake is rejected with HTTP 426 (codex-rs checks
-# ``StatusCode::UPGRADE_REQUIRED`` on connect; in-band error events never
-# trigger the transport fallback). This per-instance marker remembers a
-# recent connect-phase upstream websocket transport failure so the websocket
-# routes can deny the next handshake with 426 and the HTTP paths can pin the
-# upstream transport to HTTP until the websocket upstream proves healthy
-# again.
+# On an upstream connection failure, Codex can switch to HTTP when the
+# next handshake returns HTTP 426. This per-instance marker drives both
+# that denial and the temporary HTTP upstream pin. A negotiated upload
+# limit can also steer Codex to HTTP without recording an outage.
 
 UPSTREAM_WS_TRANSPORT_FAILURE_TTL_SECONDS = 60.0
 _upstream_ws_transport_failure_at: float | None = None

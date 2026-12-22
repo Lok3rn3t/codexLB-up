@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncIterator, Callable, Mapping
-from typing import cast
+from typing import Literal, cast
 
 from app.core.errors import ResponseFailedEvent
 from app.core.types import JsonValue
@@ -52,15 +52,19 @@ async def inject_sse_keepalives(
     *,
     keepalive_frame: str = SSE_KEEPALIVE_FRAME,
     on_keepalive: Callable[[], None] | None = None,
+    should_emit: Callable[[], bool] | None = None,
+    classify_frame: Callable[[str], Literal["comment", "event", "terminal"]] | None = None,
 ) -> AsyncIterator[str]:
-    """Wrap an SSE event iterator and emit comment heartbeats on idle gaps.
+    """Wrap an SSE event iterator and emit heartbeats on idle gaps.
 
     Comment frames (lines starting with ``:``) are mandated by the SSE spec to
     be ignored by parsers, so they are safe to inject between event blocks.
     They keep the TCP path warm so half-open sockets surface as write errors
     instead of hanging forever, and let aggressive intermediaries see traffic.
 
-    A non-positive ``interval_seconds`` disables injection entirely.
+    A non-positive ``interval_seconds`` disables injection entirely. An
+    optional classifier keeps comments from resetting a parsed-event idle
+    timer and stops the timer while relaying any frames after a terminal.
     """
     iterator = source.__aiter__()
     try:
@@ -73,11 +77,17 @@ async def inject_sse_keepalives(
             return await it.__anext__()
 
         pending: asyncio.Task[str] | None = None
+        comment_deadline: float | None = None
         try:
             while True:
                 if pending is None:
                     pending = asyncio.create_task(_next_chunk(iterator))
-                heartbeat_deadline = asyncio.timeout(interval_seconds)
+                heartbeat_deadline = (
+                    asyncio.timeout_at(comment_deadline)
+                    if comment_deadline is not None
+                    else asyncio.timeout(interval_seconds)
+                )
+                comment_deadline = None
                 try:
                     # Not ``wait_for(shield(pending))``: Python 3.14's shield
                     # leaks a done-callback onto ``pending`` at every keepalive
@@ -90,6 +100,8 @@ async def inject_sse_keepalives(
                     # of heartbeats from the same completed task.
                     if not heartbeat_deadline.expired():
                         raise
+                    if should_emit is not None and not should_emit():
+                        continue
                     if on_keepalive is not None:
                         on_keepalive()
                     yield keepalive_frame
@@ -99,6 +111,14 @@ async def inject_sse_keepalives(
                     break
                 pending = None
                 yield chunk
+                if classify_frame is not None:
+                    kind = classify_frame(chunk)
+                    if kind == "comment":
+                        comment_deadline = heartbeat_deadline.when()
+                    elif kind == "terminal":
+                        async for remaining in iterator:
+                            yield remaining
+                        return
         finally:
             if pending is not None and not pending.done():
                 pending.cancel()

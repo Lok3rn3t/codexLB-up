@@ -205,6 +205,7 @@ def _stream(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("native_python_helper")
 @pytest.mark.parametrize("response_kind", ["sse", "json", "error"])
 async def test_buffered_native_burst_preserves_responses_result(
     tmp_path: Path, routed: bool, response_kind: str, monkeypatch: pytest.MonkeyPatch

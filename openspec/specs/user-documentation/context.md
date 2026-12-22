@@ -77,37 +77,72 @@ README and sample env stay slim without losing content.
 
 ## OpenCode reasoning choices
 
-The bundled catalog serves several clients. Some entries depend on Codex
-orchestrating a task. Passing one of those mode names as a reasoning effort
-from OpenCode only changes the request field that the proxy forwards.
-The sample filters each model's choices to fixed efforts. For example,
-`codexlb/gpt-6.3-astra#max` sends `gpt-6.3-astra` with `reasoning.effort`
-set to `max`. A second entry would send the same request.
+[OpenCode 2.6.4](https://github.com/anomalyco/opencode/blob/v2.6.4/packages/core/src/plugin/provider/openai.ts#L249-L369)
+checks both the provider ID `openai` and the variant ID `persistent`. The old
+custom provider only sent the effort. With the native provider,
+`openai/gpt-6.3-astra-persistent#persistent` sends the bare model ID
+`gpt-6.3-astra`, effort `disabled`, session instructions, a deadline and time
+reminders. The client manages these instructions. The proxy applies its
+[reasoning policy](../responses-api-compat/spec.md) to the request.
 
-The separate Persistent entry for GPT-6.3 Astra sends `disabled` through
-the Responses adapter. The proxy recognizes that value for key policy and
-logging. OpenCode does not add the continuing instructions or time management
-that Codex uses in a long-running session. Keeping this shortcut separate
-prevents it from appearing among fixed levels on any base model.
+The `LB` suffix distinguishes the configured models from other entries in
+the built-in catalog. For example, **GPT-6.3 Astra LB** still sends
+`gpt-6.3-astra`. The example leaves transport selection to the provider.
+In loopback tests, OpenCode 2.6.4 used WebSocket on `/v1/responses` and
+retried over HTTP when the server rejected the upgrade with status 426.
+
+The two entries let OpenCode remember different variants. During a loopback
+test, switching only the variant in a running chat updated the instructions
+but left the old effort in subsequent requests. Switching entries via
+`/models` changed both and sent a cancellation when leaving Persistent.
+A new chat also picked up the selected effort.
+
+OpenCode 2.6.4 merges variants by ID. Its built-in variants used automatic
+summaries even when the base model requested detailed summaries. The
+explicit variants keep the detailed setting for all five fixed efforts.
+For example, `openai/gpt-6.3-astra#low` requests `low` with a detailed
+summary. Other built-in choices remain available. The Persistent profile
+keeps its automatic summary.
+
+A saved OpenAI credential took precedence over the environment in a test
+with synthetic keys. The guide uses separate XDG directories and
+`--standalone` to keep the provider override, credentials and picker state
+apart from the regular client. In this setup, only `CODEX_LB_API_KEY`
+reached the loopback server, even with `OPENAI_API_KEY` set. An inherited
+catalog entry does not imply that the proxy key can use that model.
 
 ## Client authentication and model discovery
 
-The Codex examples isolate the proxy key from the user's OpenAI sign-in.
-In a loopback test, Codex CLI 0.178.0 could send a saved synthetic OpenAI
-credential when the provider enabled OpenAI authentication without an
-environment key. With `requires_openai_auth = false`, the anonymous provider
-sent no credential and the protected provider sent only the proxy key.
-The client stopped before the network request when the required key was
-missing. This follows the [provider authentication guide](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
+The signed-in Codex example uses the `codex-lb` provider named `openai`.
+It selects `gpt-6-astra` with `xhigh` effort and requests the proxy's native
+catalog at `/backend-api/codex/models`. Selecting a model alone does not
+refresh the picker. Place the model settings before `[features]` and merge
+the discovery flag into any existing features table.
 
-With the optional native catalog URL and an environment key, the Codex app
-server returned all 12 entries served by the test proxy. An anonymous
-`OpenAI` provider with an explicit catalog URL returned an empty list.
-Keep that URL optional. Keep the named profile separate so ordinary traffic
-never carries its capability header.
+With `requires_openai_auth = true`, Codex can send a saved OpenAI credential
+to the provider, so the quick start targets a trusted loopback proxy. The
+[protected configuration](../../../docs/client-setup.md#with-api-key-auth)
+uses only `CODEX_LB_API_KEY` and disables OpenAI authentication. Both URLs
+use the same origin. For an anonymous connection, omit the explicit catalog
+URL as well as the key to avoid an empty picker in clients that require
+credentials for discovery. The separate named profile keeps its own proxy
+key and capability header. See the [provider authentication guide](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
 
-The [client guide](../../../docs/client-setup.md) also covers OpenCode 2.5.1,
-OpenClaw 2026.12.13, Hermes Agent 1.0.5 and openai-python 3.71.0. Local tests
+In a loopback test with synthetic credentials, the Codex CLI 0.179.0 app
+server loaded all 12 fixture models from the quick start, the download and
+the protected configuration. The first two sent the saved credential to
+the catalog endpoint. The protected provider sent only the proxy key.
+
+Model discovery and remote compaction use separate settings. In a manual
+compaction test with Codex CLI 0.179.0, the lowercase provider sent an
+ordinary summarization request by default. Adding
+`capabilities.remote_compaction = "v2"` to that provider made the last
+input item a `compaction_trigger` on the Responses WebSocket. Keep this
+[protocol choice](../responses-api-compat/spec.md#requirement-codex-compaction-triggers-are-bridged-into-compact-output)
+optional and independent of the model picker.
+
+The [client guide](../../../docs/client-setup.md) also covers OpenCode 2.6.4,
+OpenClaw 2026.12.13, Hermes Agent 1.0.5 and openai-python 3.74.1. Local tests
 used synthetic keys and simulated model replies. OpenClaw and Hermes map
 their Ultra setting to `max` on these custom endpoints. A named Hermes
 provider needs an explicit default in a new profile. Omitting its key can

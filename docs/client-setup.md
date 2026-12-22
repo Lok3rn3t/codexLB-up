@@ -12,7 +12,7 @@ The [Images API](#image-generation-and-edits) can serve `gpt-image-*` models
 even when the catalog omits them. See the
 [Images API example and troubleshooting notes](https://github.com/Lok3rn3t/codexLB-up/blob/f10cdd7b8cdef6a55fdd3a30ccd4d8b19fa15561/openspec/specs/images-api-compat/context.md#model-discovery-and-direct-api-example).
 
-The examples use GPT-6.3 Astra and related models from the fork's bundled
+The examples use GPT-6 Astra, GPT-6.3 Astra and other models from the fork's bundled
 catalog. For example, `gpt-6.3-astra` and `gpt-6.2-astra` default to 272,000
 input tokens. `gpt-6.2-sol` and `gpt-6.1-terra` default to 500,000. Check the
 [live context window](#opting-into-the-872k-context-window) before raising a limit.
@@ -20,41 +20,54 @@ input tokens. `gpt-6.2-sol` and `gpt-6.1-terra` default to 500,000. Check the
 | Client | Endpoint | Config |
 |--------|----------|--------|
 | [Codex CLI](#codex-cli-ide-extension) | `http://127.0.0.1:2455/backend-api/codex` | `~/.codex/config.toml` |
-| [OpenCode](#opencode) | `http://127.0.0.1:2455/v1` | `~/.config/opencode/opencode.json` |
+| [OpenCode](#opencode) | `http://127.0.0.1:2455/v1` | `~/.codexlb/config/opencode/opencode.json` |
 | [OpenClaw](#openclaw) | `http://127.0.0.1:2455/v1` | `~/.openclaw/openclaw.json` |
 | [Hermes Agent](#hermes-agent) | `http://127.0.0.1:2455/v1` | `~/.hermes/config.yaml` |
 | [OpenAI Python SDK](#openai-python-sdk) | `http://127.0.0.1:2455/v1` | Code |
+| [OpenWhispr and speech clients](#audio-transcription) | `http://127.0.0.1:2455/v1` | Model `gpt-4o-transcribe` |
 
 ## Codex CLI / IDE Extension
 
-`~/.codex/config.toml`:
+To use OpenAI sign-in with a trusted local proxy, add these settings to
+`~/.codex/config.toml`. Codex can send your saved OpenAI credential to the
+proxy. If the proxy requires its own key, use the
+[API key configuration](#with-api-key-auth).
 
 ```toml
-model = "gpt-6.3-astra"
+model = "gpt-6-astra"
 model_reasoning_effort = "xhigh"
 model_provider = "codex-lb"
 
+[features]
+api_key_model_discovery = true
+
 [model_providers.codex-lb]
-name = "OpenAI"
+name = "openai"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
+model_catalog_url = "http://127.0.0.1:2455/backend-api/codex/models"
 wire_api = "responses"
 supports_websockets = true
 supports_standalone_web_search = true # requires codex-lb >= 1.22.0
-# env_key = "CODEX_LB_API_KEY"  # Enable for a protected proxy
-requires_openai_auth = false
+requires_openai_auth = true # Use OpenAI sign-in with the Codex app
 ```
 
-For a protected proxy, uncomment `env_key` in the provider table. Leave
-`requires_openai_auth` off so the proxy does not receive a saved OpenAI
-credential. See [provider authentication](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
+Keep the three model settings above the first table. If `[features]` or
+`[model_providers.codex-lb]` already exists, update its entries in place.
+Use lowercase `openai` for the provider name, as shown in the
+[downloadable configuration](examples/codex/config.toml). Quit and reopen
+Codex to refresh the model picker.
 
-For live model discovery with a protected proxy and `env_key` configured
-in Codex CLI 0.178.0, you can add
-`model_catalog_url = "http://127.0.0.1:2455/backend-api/codex/models"`
-to the same provider table. Use the native Codex catalog on the same trusted
-server as `base_url`. This request uses the provider's credentials. Leave
-`model_catalog_url` unset on an anonymous local connection. The IDE can
-otherwise show an empty model list.
+The picker reads the native catalog from `model_catalog_url`. Keep both URLs
+on the same origin (scheme, host and port). For a remote proxy, use HTTPS
+and the [proxy key](#with-api-key-auth) for both requests. For anonymous
+local access, set `requires_openai_auth = false` and omit `model_catalog_url`
+and `env_key`. See [provider authentication](https://learn.chatgpt.com/docs/auth#alternative-model-providers).
+
+**Optional remote compaction.** With `name = "openai"`, Codex CLI 0.179.0
+[defaults to local compaction](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/model-provider/src/capabilities.rs#L45-L65).
+To request remote context compaction, add `capabilities.remote_compaction = "v2"`
+inside `[model_providers.codex-lb]`. [Protocol v2](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/model-provider-info/src/capabilities.rs#L27-L35)
+sends a `compaction_trigger` through the existing Responses endpoint.
 
 ### Ultra and Persistent on GPT-6.3 Astra
 
@@ -76,7 +89,7 @@ codex -m gpt-6.3-astra -c 'model_reasoning_effort="persistent"'
 ```
 
 To keep a selection, set `model = "gpt-6.3-astra"` and one `model_reasoning_effort` value
-above the provider table in your Codex configuration. Optional `service_tier = "fast"`
+above `[features]` and all other tables in your Codex configuration. Optional `service_tier = "fast"`
 requests priority processing independently of the effort. [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
 supports Fast. Check the current catalog for [Ultrafast eligibility](https://learn.chatgpt.com/docs/agent-configuration/speed).
 The service tier returned by the provider can differ from the one requested.
@@ -157,7 +170,7 @@ First add this opt-in provider to the same machine-local
 
 ```toml
 [model_providers.codex-lb-daybreak-blue]
-name = "OpenAI"
+name = "openai"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
 wire_api = "responses"
 env_key = "CODEX_LB_API_KEY"
@@ -236,10 +249,21 @@ this value is configured; there is no environment variable for it.
 
 `auto` is the default and uses native WebSockets for native Codex headers or models that prefer them.
 
+On Auto, compatible clients can send a large turn over HTTP before uploading
+an oversized WebSocket message. See [Large Codex requests](routing.md#large-codex-requests)
+for screenshot handling, HTTP 413 errors and reverse proxy checks.
+
+If Codex reconnects after a rate limit, keep the same thread and key.
+[Quota recovery](routing.md#codex-quota-recovery) explains when a complete
+conversation can move to another account. For `error decoding response body`,
+use the [stream diagnostics](routing.md#interrupted-codex-http-streams) to
+locate the interruption before resubmitting a tool action.
+
 If the [HTTP bridge refuses a retry](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/responses-api-compat/context.md#retry-refusals-in-native-codex-streams)
 during cooldown or after another turn has claimed recovery, respect the HTTP 503
-`Retry-After` delay in seconds. A stream that has already started signals
-`response.failed` with an SSE `retry` value in milliseconds. Check whether the
+`Retry-After` delay in seconds. After the stream starts, the proxy can send
+that delay in `response.error.headers["Retry-After"]` on `response.failed`
+and an SSE `retry` value in milliseconds. Check whether the
 original turn completed before resubmitting work with side effects.
 
 Note: Codex itself does not currently expose a stable documented
@@ -248,7 +272,15 @@ Note: Codex itself does not currently expose a stable documented
 HTTP fallback. Removed `responses_websockets` feature flags are not a
 fail-closed transport control.
 
-Upstream websocket handshakes automatically honor standard proxy environment variables when they are
+For a container that can only reach the internet through an outbound proxy,
+set `WSS_PROXY` alongside `HTTPS_PROXY` in the codex-lb environment. For
+example, both can point to `http://proxy:3128`. An HTTP Responses stream
+can open a secure upstream WebSocket. The aiohttp path looks up the proxy
+for the `wss` scheme and can attempt direct DNS resolution if that setting
+is missing. Keep lowercase variants consistent when both are present.
+See [outbound HTTP clients](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/outbound-http-clients).
+
+Direct upstream websocket handshakes automatically honor standard proxy environment variables when they are
 present. `wss://` handshakes check `wss_proxy`, `socks_proxy`, `https_proxy`, and `all_proxy`;
 plain `ws://` handshakes also check `ws_proxy` and `http_proxy`. Set
 `CODEX_LB_UPSTREAM_WEBSOCKET_TRUST_ENV=false` only when websocket handshakes must bypass those
@@ -257,14 +289,16 @@ environment proxies and connect directly.
 ### With API key auth
 
 When [API key auth](api-keys.md) is enabled, set `CODEX_LB_API_KEY` in the
-environment of the process starting Codex. Edit the existing provider
-table instead of declaring it twice. The key belongs to the proxy and is
-independent of your OpenAI sign-in.
+environment of the process starting Codex. Keep the model settings and
+`[features]` from the [first example](#codex-cli-ide-extension). Replace
+its provider table with the following one so Codex uses the proxy key for
+both the catalog and Responses requests.
 
 ```toml
 [model_providers.codex-lb]
-name = "OpenAI"
+name = "openai"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
+model_catalog_url = "http://127.0.0.1:2455/backend-api/codex/models"
 wire_api = "responses"
 env_key = "CODEX_LB_API_KEY"
 requires_openai_auth = false
@@ -323,182 +357,231 @@ codex-lb codex-sessions retag --from openai --to codex-lb --yes
 
 ## OpenCode
 
-[Download opencode.json](examples/opencode.json) or merge the `providers.codexlb`
-entry below into `~/.config/opencode/opencode.json`. Set `CODEX_LB_API_KEY` in the
-environment that starts OpenCode. Replace the loopback address if the proxy
-runs elsewhere. Keep your existing OpenAI login and other provider settings.
+[Download opencode.json](examples/opencode.json) for
+[OpenCode 2.6.4](https://github.com/anomalyco/opencode/releases/tag/v2.6.4).
+The built-in `openai` provider sends requests to `/v1/responses`. OpenCode
+chooses the transport. Version 2.6.4 tries WebSocket first and falls back
+to HTTP if the server returns `426 Upgrade Required`. The `LB` suffix
+identifies the configured entries in `/models` without changing model IDs.
 
-In [OpenCode 2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1),
-the custom [provider](https://opencode.ai/docs/providers/) needs a `package`
-to choose a protocol. Keep `@opencode/ai/providers/openai/responses` to use
-the [built-in Responses adapter](https://github.com/anomalyco/opencode/blob/v2.5.1/packages/ai/src/providers/openai/responses.ts).
-It sends `input`, `tools` and `reasoning` to `/v1/responses` on your configured
-server and reads the streamed reply. No separate install is required.
-Remove models your key cannot access. The output limit is a client setting.
+If you used the old `codexlb/*` example, select the new entries in
+`/models`. OpenCode checks the provider ID and the selected variant when it
+activates Persistent.
 
-Each base model offers five [reasoning efforts](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
-in the [variant selector](https://opencode.ai/docs/models/#variants).
-Choose `low`, `medium`, `high`, `xhigh` or `max`. Each variant keeps
-`reasoningSummary` set to `detailed`.
+!!! warning "Keep your direct OpenAI login separate"
+    This configuration sends **all** `openai/*` requests to codexLB. A saved
+    OpenAI or ChatGPT credential can take priority over `CODEX_LB_API_KEY`.
+    Use a separate configuration and data directory for the proxy. Keep
+    direct OpenAI sign-ins in your usual profile.
 
-Use the **Max** variant on **GPT-6.3 Astra** or choose the separate
-[Persistent profile](https://opencode.ai/docs/models/#aliases). Both model
-entries send `gpt-6.3-astra` and leave the service tier unchanged.
+### Start a separate OpenCode profile
 
-| Model in OpenCode | Sent as `reasoning.effort` |
-| --- | --- |
-| GPT-6.3 Astra · codexLB | `xhigh` by default, `max` when selected |
-| GPT-6.3 Astra Persistent · codexLB | `disabled` |
+Save the download as `~/.codexlb/config/opencode/opencode.json`. For a remote
+proxy, set `baseURL` to its trusted HTTPS endpoint ending in `/v1`. Open a
+fresh terminal and set `CODEX_LB_API_KEY` there if the proxy requires a key.
+Run the commands below in that terminal. Close it to return to your usual
+environment.
 
-The Persistent profile uses the value that [Codex sends for Persistent](#ultra-and-persistent-on-gpt-63-astra).
-OpenCode sends a single request setting. It does not start Codex's continuation
-loop or set a deadline. A restricted API key must [allow Persistent](api-keys.md#reasoning-effort-policies).
+=== "PowerShell"
 
-Select a model in `/models` or append `#` and the effort to its OpenCode name.
-These commands show the default, the Max variant and the Persistent profile.
+    ```powershell
+    $env:XDG_CONFIG_HOME = "$HOME/.codexlb/config"
+    $env:XDG_DATA_HOME = "$HOME/.codexlb/data"
+    $env:XDG_STATE_HOME = "$HOME/.codexlb/state"
+    opencode --standalone
+    ```
+
+=== "Bash / Zsh"
+
+    ```sh
+    export XDG_CONFIG_HOME="$HOME/.codexlb/config"
+    export XDG_DATA_HOME="$HOME/.codexlb/data"
+    export XDG_STATE_HOME="$HOME/.codexlb/state"
+    opencode --standalone
+    ```
+
+`--standalone` starts a private server for this invocation. The separate
+state directory keeps model preferences apart. If another file overrides
+the endpoint, check project settings and `OPENCODE_CONFIG` with
+`opencode debug config --standalone`. Keep that output private.
+
+### Choose a model in `/models`
+
+For each of the eight base models, choose `low`, `medium`, `high`, `xhigh`
+or `max` in `/variants` to set the reasoning effort and request a detailed
+summary. Choose `Default` to use the model's configured effort.
+
+OpenCode also keeps built-in variants such as `none` on some models and
+`persistent` on GPT-6.3 Astra. Use the separate Persistent entry below to
+keep its selection independent. Both Astra entries send `gpt-6.3-astra`.
+
+| Entry under codexLB | Select on first use | What OpenCode sends |
+| --- | --- | --- |
+| GPT-6.3 Astra LB | `xhigh` or `Default` | `xhigh` by default |
+| GPT-6.3 Astra LB | `max` | Fixed effort `max` |
+| GPT-6.3 Astra Persistent LB | `persistent` | Effort `disabled` plus session instructions, a deadline and time reminders |
+
+For **GPT-6.3 Astra Persistent LB**, change the initial selection from
+`Default` to **`persistent`**. Check for **· persistent** at the end of the
+line below the prompt. OpenCode remembers the variant for each entry.
+A restricted proxy key must
+[allow Persistent](api-keys.md#reasoning-effort-policies).
+
+To switch between ordinary and Persistent work in an existing chat, use
+`/models` to switch entries. In OpenCode 2.6.4, changing only `/variants`
+can update the session instructions while requests keep the previous effort.
+Use `/new` after a variant change to start a fresh chat with that effort.
+
+[OpenCode's Persistent mode](https://github.com/anomalyco/opencode/blob/v2.6.4/packages/core/src/plugin/provider/openai.ts#L249-L369)
+sets a 24-hour deadline in instructions. A task can finish earlier. To see
+reasoning summaries when the server provides them, open `/settings` → **Session**
+and set **Thinking** to **show** and **Verbosity** to **medium**.
+These options only control what the chat displays.
+
+### Run from the command line
+
+Use the same terminal with the directories set above. Include the variant
+after `#` to make the selection explicit.
 
 ```sh
-opencode run --model codexlb/gpt-6.3-astra "Reply with OK"
-opencode run --model "codexlb/gpt-6.3-astra#max" "Reply with OK"
-opencode run --model codexlb/gpt-6.3-astra-persistent "Reply with OK"
+opencode run --standalone --model "openai/gpt-6.3-astra#xhigh" "Reply with OK"
+opencode run --standalone --model "openai/gpt-6.3-astra#max" "Reply with OK"
+opencode run --standalone --model "openai/gpt-6.3-astra-persistent#persistent" "Reply with OK"
 ```
 
-If a remote proxy works directly but OpenCode reports `ECONNREFUSED`, check
-the paths in `opencode debug config` and the active address in
-`opencode api GET /api/provider`. A project file or `OPENCODE_CONFIG` can
-override the global address. Correct the override and run `opencode reload`.
-After changing environment variables, wait for active sessions to finish and run
-`opencode service restart` from a shell with the correct environment. Keep the
-command output private.
+The picker also lists other built-in models. Check `GET /v1/models` on your
+proxy for the models your key can use. The output limits below are client
+settings.
+
+### Example configuration
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
+  "model": "openai/gpt-6.3-astra",
   "providers": {
-    "codexlb": {
+    "openai": {
       "name": "codexLB",
-      "package": "@opencode/ai/providers/openai/responses",
       "env": ["CODEX_LB_API_KEY"],
       "settings": {
-        "baseURL": "http://127.0.0.1:2455/v1",
-        "apiKey": "{env:CODEX_LB_API_KEY}"
+        "baseURL": "http://127.0.0.1:2455/v1"
       },
       "models": {
         "gpt-6.3-astra": {
-          "name": "GPT-6.3 Astra · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6.3 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 },
           "variants": [
             { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
             { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          ],
+          "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.3-astra-persistent": {
           "modelID": "gpt-6.3-astra",
-          "name": "GPT-6.3 Astra Persistent · codexLB",
+          "name": "GPT-6.3 Astra Persistent LB",
           "capabilities": { "reasoning": { "supported": true } },
-          "settings": { "reasoningEffort": "disabled", "reasoningSummary": "detailed" },
+          "variants": [
+            {
+              "id": "persistent",
+              "settings": {
+                "reasoningEffort": "disabled",
+                "reasoningSummary": "auto",
+                "include": ["reasoning.encrypted_content"]
+              }
+            }
+          ],
           "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-astra": {
-          "name": "GPT-6.2 Astra · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6.2 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 },
           "variants": [
             { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
             { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          ],
+          "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6.2-sol": {
-          "name": "GPT-6.2 Sol · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6.2 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 500000, "output": 65536 },
           "variants": [
             { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
             { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          ],
+          "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6.1-sol": {
-          "name": "GPT-6.1 Sol · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6.1 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 500000, "output": 65536 },
           "variants": [
             { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
             { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          ],
+          "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6.1-terra": {
-          "name": "GPT-6.1 Terra · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6.1 Terra LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 500000, "output": 65536 },
           "variants": [
             { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
             { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          ],
+          "limit": { "context": 500000, "output": 65536 }
         },
         "gpt-6-sol": {
-          "name": "GPT-6 Sol · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6 Sol LB",
           "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 },
           "variants": [
             { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
             { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          ],
+          "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6-luna": {
-          "name": "GPT-6 Luna · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6 Luna LB",
           "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 },
           "variants": [
             { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
             { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          ],
+          "limit": { "context": 272000, "output": 65536 }
         },
         "gpt-6-astra": {
-          "name": "GPT-6 Astra · codexLB",
-          "capabilities": { "reasoning": { "supported": true } },
+          "name": "GPT-6 Astra LB",
           "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" },
-          "limit": { "context": 272000, "output": 65536 },
           "variants": [
             { "id": "low", "settings": { "reasoningEffort": "low", "reasoningSummary": "detailed" } },
             { "id": "medium", "settings": { "reasoningEffort": "medium", "reasoningSummary": "detailed" } },
             { "id": "high", "settings": { "reasoningEffort": "high", "reasoningSummary": "detailed" } },
             { "id": "xhigh", "settings": { "reasoningEffort": "xhigh", "reasoningSummary": "detailed" } },
             { "id": "max", "settings": { "reasoningEffort": "max", "reasoningSummary": "detailed" } }
-          ]
+          ],
+          "limit": { "context": 272000, "output": 65536 }
         }
       }
     }
-  },
-  "model": "codexlb/gpt-6.3-astra"
+  }
 }
 ```
 
@@ -629,9 +712,9 @@ For Codex task delegation and continuation, see [Ultra and Persistent](#ultra-an
 
 ## OpenAI Python SDK
 
-This example uses [openai-python 3.71.0](https://github.com/openai/openai-python/releases/tag/v3.71.0)
+This example uses [openai-python 3.74.1](https://github.com/openai/openai-python/releases/tag/v3.74.1)
 and the Responses API. In a dedicated Python environment, run
-`python -m pip install "openai==3.71.0"`. Set `CODEX_LB_API_KEY` before
+`python -m pip install "openai==3.74.1"`. Set `CODEX_LB_API_KEY` before
 starting Python. For a loopback proxy with authentication disabled,
 replace the `api_key` argument with `api_key="local"`.
 
@@ -652,6 +735,23 @@ response = client.responses.create(
 )
 print(response.output_text)
 ```
+
+## Audio transcription
+
+In OpenWhispr or another OpenAI-compatible speech client, set the base URL
+to `http://127.0.0.1:2455/v1` and select `gpt-4o-transcribe`. Clients that
+ask for a full upload URL use `http://127.0.0.1:2455/v1/audio/transcriptions`.
+Send the `model` and audio `file` as multipart form fields.
+
+To check discovery without uploading audio, request
+`GET /v1/models/gpt-4o-transcribe` with the same key. The built-in entry
+reports `api_types: ["audio_transcriptions"]`. A visible registry or Model
+Source entry with the same ID keeps its metadata. If the lookup returns
+`404 model_not_found`, check the key's allowed and enforced models.
+
+The subscription route accepts `gpt-4o-transcribe`. A different ID such as
+`gpt-transcribe` requires a separately configured audio Model Source.
+See [subscription transcription discovery](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/model-catalog-compat/context.md#subscription-transcription-discovery).
 
 ## Image generation and edits
 

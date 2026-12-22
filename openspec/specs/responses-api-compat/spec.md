@@ -841,7 +841,7 @@ and durable circuit state.
 
 - **GIVEN** a hard-affinity bridge key whose stored anchor upstream has rejected
 - **WHEN** a terminal failure frame opens the retry circuit on a poison-class detail
-- **THEN** the durable continuity anchor for that key is cleared with its alias rows
+- **THEN** the durable continuity anchor and its aliases are cleared except for registered local turn routing on the same non-retired account and API key
 - **AND** the clear runs after the terminal frame reaches the client, not before it
 
 #### Scenario: grouped poison strikes clear the durable anchor
@@ -4213,6 +4213,29 @@ After a request is classified as Responses Lite shaped, the service MUST preserv
 - **AND** non-image required content that cannot fit still returns
   `responses_compact_input_too_large`
 
+### Requirement: Retain text from answered oversized image messages during compaction
+
+When a historical user message alone exceeds the compact input budget and has a subsequent assistant reply, the service MUST try to retain that message's text in place by replacing only direct inline image parts with explicit omission notices before selecting compact history. The result MUST respect the wire budget, order, state anchors, tool pairs and replay checks. Normal generation, unanswered messages, state anchors and individually fitting messages MUST remain unchanged.
+
+#### Scenario: A full history arrives with a terminal compaction trigger
+
+- **WHEN** Codex sends a conversation with earlier text, an answered user message containing oversized inline images and a final `compaction_trigger`
+- **AND** the history fits once those inline image parts are replaced
+- **THEN** the compact request retains the surrounding conversation and the text in the image message in order
+- **AND** it carries one omission notice per replaced image and a single terminal trigger
+
+#### Scenario: The latest image is still awaiting a response
+
+- **WHEN** the last user message before compaction contains an oversized image without a later assistant reply
+- **THEN** the service preserves the existing required-item budget check
+- **AND** it returns `responses_compact_input_too_large` if that required input cannot fit
+
+#### Scenario: Non-image content and fitting images stay intact
+
+- **WHEN** an oversized answered message also contains literal text with a data URL, a file reference or a remote image
+- **THEN** the compact transformation leaves these parts unchanged
+- **AND** an individually fitting message in the same history keeps its inline images
+
 ### Requirement: Compact trimming preserves prioritised historical side effects
 
 The service MUST retain recognised historical side-effect tool calls as bounded
@@ -4477,7 +4500,7 @@ The server MUST accept client-to-proxy websocket messages on the Responses webso
 
 ### Requirement: Oversized response.create payloads are slimmed or rejected fail-fast before upstream send
 
-When the service prepares a Responses `response.create` request for the upstream websocket, it MUST measure the serialized outbound request size before sending it upstream. If the payload exceeds the upstream websocket budget, the service MUST first attempt to slim only the historical portion of `input` that precedes the most recent user turn: historical inline images MUST be replaced with textual omission notices, and oversized historical tool outputs MUST be replaced with textual omission notices that preserve the item in sequence. Historical slimming MUST cover tool-call output items of every supported type — `function_call_output`, `custom_tool_call_output`, and `apply_patch_call_output` — including inline images nested inside list- or mapping-valued `output` content parts, which MUST be replaced with the image omission notice while non-image parts, item order, `call_id`, and `status` fields are preserved. If the request still exceeds budget after slimming, the service MUST fail locally with status `400` — not `413` — carrying `error.code = "payload_too_large"`, `error.type = "invalid_request_error"`, and `error.param = "input"`, because the official Codex client treats `400` as a non-retryable invalid-request error surfaced immediately while `413` triggers five full-payload retries followed by a sticky session-wide websocket-to-HTTP transport downgrade.
+When the service prepares a Responses `response.create` request for the upstream websocket, it MUST measure the serialized outbound request size before sending it upstream. If the payload exceeds the upstream websocket budget, the service MUST first attempt to slim only the historical portion of `input` that precedes the most recent user turn: historical inline images MUST be replaced with textual omission notices, and oversized historical tool outputs MUST be replaced with textual omission notices that preserve the item in sequence. Historical slimming MUST cover tool-call output items of every supported type — `function_call_output`, `custom_tool_call_output`, and `apply_patch_call_output` — including inline images nested inside list- or mapping-valued `output` content parts, which MUST be replaced with the image omission notice while non-image parts, item order, `call_id`, and `status` fields are preserved. If the request still exceeds budget after slimming, the service MUST fail locally with status `400` carrying `error.code = "payload_too_large"`, `error.type = "invalid_request_error"`, and `error.param = "input"`. The proxy MUST NOT use HTTP 413 for this terminal WebSocket error because affected Codex clients retry the full payload.
 
 #### Scenario: Historical inline artifacts are slimmed and the latest user turn is preserved
 - **WHEN** a Responses request exceeds the upstream websocket budget because historical inline images or historical oversized tool outputs dominate the serialized `input`
@@ -7195,19 +7218,42 @@ on their dedicated WebSocket path.
 
 ### Requirement: Native Codex preserves upstream failure lifecycle
 
-For a native Codex HTTP/SSE Responses request, an upstream transport timeout or
-stream EOF without a terminal Responses event MUST terminate the downstream
-stream without synthesizing `response.failed`, `error`, or `[DONE]`. The proxy
-MUST still execute reservation, request-log, account-health, and owned-resource
-cleanup before propagating the termination. Non-native and OpenAI-compatible
-clients MUST retain the existing stable terminal-error shaping.
+For external native Codex subscription HTTP/SSE Responses, the proxy MUST
+finish a writable HTTP body on a recognized transport failure or missing
+Responses terminal. It MUST NOT synthesize a terminal event or `[DONE]`,
+expose internal markers or start another generation at the delivery boundary.
+It MUST preserve actual terminal events, cancellation, unrelated exceptions,
+settlement, accounting, resource cleanup and internal owner handoff.
+
+#### Scenario: An ambiguous transport failure precedes the first event
+
+- **WHEN** the startup probe encounters a transport interruption, a marked synthetic failure, empty EOF or a lone `[DONE]`
+- **THEN** the HTTP body finishes without a Responses terminal or a new HTTP rejection
+- **AND** the proxy closes the service stream without replaying the request
+
+#### Scenario: A startup rejection keeps its HTTP status
+
+- **WHEN** the native startup probe receives an HTTP 429 rejection with a safe retry hint
+- **THEN** the proxy returns the public JSON error with HTTP 429 and the retry hint
 
 #### Scenario: Native Codex sees a truncated SSE lifecycle
 
 - **GIVEN** a native Codex HTTP request has received a non-terminal SSE event
 - **WHEN** upstream closes without a terminal event
-- **THEN** downstream closes without a synthetic terminal event or `[DONE]`
+- **THEN** downstream HTTP framing finishes without a synthetic terminal event or `[DONE]`
 - **AND** proxy cleanup and failure accounting still complete
+
+#### Scenario: A known error arrives after the startup probe hands off
+
+- **GIVEN** the native response headers have already been sent
+- **WHEN** a transport exception or a marked synthetic failure reaches the body
+- **THEN** the client can read to HTTP EOF while the Responses terminal stays missing
+- **AND** no new generation is attached to that response
+
+#### Scenario: An upstream terminal has the same code as a transport failure
+
+- **WHEN** upstream sends a genuine `response.failed` event with `upstream_unavailable`
+- **THEN** the client receives the failure event with the upstream error
 
 #### Scenario: Non-native client keeps the terminal umbrella
 
@@ -7215,6 +7261,73 @@ clients MUST retain the existing stable terminal-error shaping.
   truncation
 - **WHEN** codex-lb normalizes the stream
 - **THEN** the client receives the existing terminal `response.failed` shape
+
+### Requirement: Direct native Codex HTTP streams keep the parsed event timer alive
+
+External native Codex subscription streams outside the HTTP bridge MUST emit
+`codex.keepalive` only after an idle interval on a committed body. The proxy
+MUST honor the request's effective `sse_keepalive_interval_seconds` and
+suppress generated frames when it is zero. It MUST preserve upstream
+deadlines, terminal events, cancellation, cleanup and failure handling.
+
+#### Scenario: A direct request waits for its first event
+
+- **GIVEN** the native HTTP response has started without a first event
+- **WHEN** the configured idle interval elapses
+- **THEN** a JSON `codex.keepalive` event reaches the client
+- **AND** no synthetic response ID, output, usage or completion is created
+
+#### Scenario: A direct request pauses between events
+
+- **WHEN** the upstream pauses after `response.created`
+- **THEN** the client receives liveness events during the gap
+- **AND** an upstream terminal stops further generated liveness events
+
+#### Scenario: The upstream sends comments more often than the idle interval
+
+- **WHEN** comment-only SSE frames arrive during an otherwise quiet native stream
+- **THEN** the proxy relays the comments without postponing the next data heartbeat
+
+#### Scenario: Smart admission chooses the bridge but delivery falls back to direct HTTP
+
+- **GIVEN** the routing policy admits a request to the bridge
+- **WHEN** the service bypasses it for a large request or switches to direct delivery after a safe pre-submit failure
+- **THEN** the direct timer applies after the probe even if the final transport choice came after HTTP commitment
+- **AND** no direct heartbeat is sent while the bridge owns delivery
+
+#### Scenario: Existing delivery policies retain control
+
+- **WHEN** the startup probe is active or the stream uses the HTTP bridge, an internal forward, an explicit SDK marker or a model source
+- **THEN** the direct native timer adds no frames to that path
+
+#### Scenario: A client leaves during an idle gap
+
+- **WHEN** the consumer disconnects during a pending read
+- **THEN** the outstanding read is drained and the upstream iterator is closed
+
+### Requirement: Native Codex reads retry advice after HTTP commitment
+
+For a native Codex stream, a proxy-generated `response.failed` with valid
+retry advice MUST expose it as `response.error.headers["Retry-After"]`.
+It MUST preserve the existing SSE retry field and the startup HTTP status
+and header behavior. The proxy MUST NOT copy arbitrary headers, alter SDK
+events or create a terminal for an ambiguous transport failure.
+
+#### Scenario: A cooldown blocks a committed continuation
+
+- **WHEN** the proxy refuses a committed native request with a 12 second cooldown
+- **THEN** the failure event contains `Retry-After` set to `12` and the SSE retry field remains `12000`
+
+#### Scenario: Retry advice is validated
+
+- **WHEN** an error carries an invalid retry header, including a line break or non-ASCII digits
+- **THEN** a valid delay in seconds is used if available
+- **AND** otherwise the generated error omits the headers field
+
+#### Scenario: Genuine upstream retry advice survives
+
+- **WHEN** an upstream failure already contains its own retry metadata
+- **THEN** the native stream preserves the upstream event without replacing that advice
 
 ### Requirement: Propagated upstream rate limits preserve Retry-After
 
@@ -7416,6 +7529,20 @@ After an HTTP bridge session's resource-close owner completes, removal of that e
 - **THEN** the finalization owner removes that exact detached generation after acquiring the lock
 - **AND** no other bridge generation is removed
 - **AND** caller cancellation propagates only after detached-capacity tracking is finalized
+
+### Requirement: Validate Responses passthrough depth against the Windows serializer budget
+
+On Windows, the proxy MUST reject a passthrough field deeper than 90 JSON containers during request validation. It MUST return the existing invalid-request error with the offending field name before dispatch. The Linux budget MUST remain 200 containers.
+
+#### Scenario: A nested Codex tool definition exceeds the Windows limit
+
+- **WHEN** a Windows proxy receives a native or compatible Responses request with a tool definition nested beyond 90 containers
+- **THEN** the request fails with HTTP 400 and `error.param = "tools"` before upstream dispatch
+
+#### Scenario: The local boundary is serializable
+
+- **WHEN** a request supplies supported input, messages, tools or a schema at the platform depth limit
+- **THEN** validation and serialization can complete without a serializer depth error
 
 ### Requirement: Passthrough Responses request fields are shape-checked, not deep-validated
 
@@ -8855,10 +8982,10 @@ retain the existing classify-penalize-failover behavior.
 
 ### Requirement: Websocket handshake denial steers Codex clients to HTTP during websocket outages
 
-Codex clients activate their session-scoped HTTP transport fallback only when
-the websocket handshake is rejected with HTTP 426 (`Upgrade Required`);
-in-band error events — regardless of embedded status — retry on the websocket
-transport. After a websocket connect failure carrying transport provenance,
+During a WebSocket outage, the proxy MUST steer clients to HTTP with a
+handshake denial. An in-band error cannot substitute for this denial.
+Negotiating a per-message upload limit MUST NOT mark the transport unhealthy.
+After a websocket connect failure carrying transport provenance,
 or after a websocket open consumes the request budget once the direct
 upstream connector itself has begun, the proxy MUST deny new Responses
 websocket handshakes with HTTP 426 for a bounded window (60 seconds), and
@@ -11133,6 +11260,185 @@ With deterministic failover enabled, an unanchored full resend rejected for rate
 - **AND** response-owned reasoning ciphertext and server item identifiers are not sent as portable references
 - **AND** the request can complete without returning to A
 
+### Requirement: Native Lite setup survives early quota handoff on direct HTTP
+
+A complete unanchored native Lite conversation rejected before output for rate limit or quota MUST be eligible for the existing deterministic direct HTTP handoff when its setup and retained transcript are portable. The service MUST retain declarations, instructions, eligible history and request controls. It MUST exclude the rejected account and keep the original retry budget and all hard ownership restrictions.
+
+#### Scenario: A native client resends the full conversation
+
+- **GIVEN** a developer tool bundle with portable declarations, consecutive initial developer text messages, a user request, retained assistant output and fresh input
+- **AND** the request includes Lite reasoning context and native turn correlation metadata
+- **WHEN** the first account rejects the request by HTTP status or an initial failure event
+- **THEN** an eligible second account receives the same instructions, declarations, reasoning controls and conversation without response item IDs
+- **AND** the client can receive one completed answer without resubmitting the turn
+
+#### Scenario: An inline image accompanies the follow-up
+
+- **WHEN** the validated full transcript includes inline images and the direct request is rejected before output
+- **THEN** the replacement receives the images in their original message positions
+
+#### Scenario: Completed local tools and response bookkeeping precede the answer
+
+- **WHEN** the full transcript contains a validated completed direct tool call and its matching output before a retained answer
+- **THEN** the handoff preserves the ordered call and output with their call identifier
+- **AND** response-owned reasoning bookkeeping and item IDs are omitted
+- **AND** an incomplete call or a tool result alone cannot establish a completed answer
+
+#### Scenario: The setup cannot be proven portable
+
+- **WHEN** a declaration carries a hosted reference, a nested namespace, an unsupported field or an invalid loading flag, or initial instructions or client controls are malformed
+- **THEN** this extension does not authorize a replacement dispatch
+
+#### Scenario: The request needs its owner
+
+- **WHEN** a request contains an explicit anchor, file handle, opaque compaction, orphan output or incomplete transcript, or the stream has already delivered output
+- **THEN** the new Lite check does not authorize a second account
+
+#### Scenario: Other replay policies remain independent
+
+- **WHEN** the client uses the SDK contract, deterministic failover is disabled or a request needs a durable prefix proof
+- **THEN** the new native direct HTTP setup check does not expand replay eligibility
+
+### Requirement: A verified native Lite WebSocket reconnect can leave a quota-rejected anchor behind
+
+The proxy MUST keep a client-anchored delta on its owner. After a confirmed pre-acceptance quota or rate rejection, an independently complete, portable native Lite resend on a new connection MUST be eligible for deterministic selection without proxy reattachment of the rejected response ID. Evidence MUST remain local to matching continuity and expire on replacement completion or anchor retirement.
+
+#### Scenario: The first request followed an empty prewarm
+
+- **GIVEN** a no-generation prewarm completed on the same socket without input, prior context, output or generated tokens
+- **AND** the first real request referenced that prewarm and completed with a recorded answer
+- **WHEN** its owner rejects a subsequent delta for quota before accepting it
+- **THEN** the proxy does not send the delta to another account
+- **AND** the empty prewarm does not grant general replay authority or register an owner
+
+#### Scenario: The client retries with its entire history
+
+- **GIVEN** the same key, thread, model and rejected turn on a new native connection
+- **WHEN** the unanchored Lite request exactly restates the completed input, terminal output and rejected follow-up and passes portability checks
+- **THEN** the proxy preserves the complete conversation and controls without attaching the old response ID
+- **AND** the rejected account is excluded from this selection
+
+#### Scenario: A later turn follows multiple client deltas
+
+- **GIVEN** the same socket completed more than one linked Lite request
+- **WHEN** the next delta is rejected and a complete client resend arrives
+- **THEN** the proof covers the initial input and each subsequent delta and output in order
+- **AND** the proxy omits response-owned item identifiers from the verified replacement input
+- **AND** the proof stores no message text, images or tool arguments
+
+#### Scenario: Incomplete evidence or hard ownership
+
+- **WHEN** the request is explicitly anchored, the model or turn changes, the history differs, the earlier anchor is unverified, or a hard ownership restriction applies
+- **THEN** this extension grants no cross-account handoff
+
+#### Scenario: Other failures and settings
+
+- **WHEN** output has started, the rejection is unrelated to quota or rate, or deterministic failover is disabled or single-account routing applies
+- **THEN** the proxy does not use this quota reconnect exception
+
+### Requirement: Native Lite handoff recognizes completed Code Mode calls
+
+Only the direct native Lite quota check MAY recognize a historical `functions.exec` custom call or `functions.wait` function call with a unique, matching portable declaration in the original tool bundle. Each call MUST be paired with its result before a completed answer. Local identity MUST retain the namespace until the existing wire serialization step.
+
+#### Scenario: A completed tool result belongs to an earlier question
+
+- **WHEN** Codex sends the full eligible transcript after a quota rejection on a later question
+- **THEN** the replacement receives the completed call with the original input, call ID, output and subsequent answer
+- **AND** the proxy does not issue a new invocation or change the declared tool bundle
+
+#### Scenario: The namespace is unsupported or ambiguous
+
+- **WHEN** a namespaced call is undeclared, has the wrong type, lacks a result, has conflicting declarations or refers to another namespace
+- **THEN** it cannot authorize this handoff
+- **AND** general replay and HTTP bridge classification remain unchanged
+
+### Requirement: Completed native Lite transcripts retain assistant progress
+
+Native Lite quota recovery MUST preserve historical assistant commentary and its phase in order when a subsequent completed answer closes the same exchange. Commentary MUST NOT count as a completed answer or permit an incomplete tool exchange to move between accounts.
+
+#### Scenario: The assistant reported progress before a completed tool exchange
+
+- **GIVEN** a full native Lite transcript containing a progress message, an ordered local tool call and result, a final answer and a new user message
+- **WHEN** a verified quota handoff occurs over direct HTTP or WebSocket
+- **THEN** the replacement receives the progress message, tool exchange and final answer in their original order with only response-owned bookkeeping removed
+
+#### Scenario: The next user message precedes the answer
+
+- **WHEN** a user message follows commentary without an intervening completed answer, even if a later exchange is complete
+- **THEN** native Lite quota recovery MUST NOT authorize a replacement
+
+### Requirement: An independent native HTTP resend can prove a WebSocket quota rejection
+
+The proxy MUST recognize a verified native Lite quota reconnect on the direct HTTP path when a client supplies its entire unanchored request there. The same complete input, output, rejected delta, model, turn, thread, process session, API key and portability checks MUST apply. The original anchored delta MUST stay with its owner.
+
+#### Scenario: Only the full reconnect exceeds the negotiated frame size
+
+- **GIVEN** a complete WebSocket turn followed by a delta rejected for quota before acceptance
+- **WHEN** the client reconnects and submits the exact full unanchored transcript over HTTP
+- **THEN** selection excludes the rejected account and requests soft thread reallocation
+- **AND** the replacement receives the full portable history without old response item IDs or reasoning bookkeeping
+- **AND** the proxy retires the matching local anchor at replacement dispatch without invalidating explicit owner lookups
+
+#### Scenario: The HTTP body cannot prove the rejected turn
+
+- **WHEN** the HTTP request has an explicit anchor or turn state, a mismatched identity, changed history, an unsupported control, a file reference or a WebSocket-only envelope
+- **THEN** the WebSocket rejection cannot authorize any change to the HTTP request or its account selection
+
+#### Scenario: Reconnect recovery is disabled
+
+- **WHEN** deterministic failover is disabled, single-account mode is active or the request uses the SDK contract
+- **THEN** this cross-transport recovery is unavailable
+
+### Requirement: Native Lite HTTP resends retain the transferred prefix
+
+After a verified native Lite quota handoff over HTTP or WebSocket, a direct native HTTP request dispatched to that replacement account MUST repeat the removal of response-owned bookkeeping from the exact original prefix when the full unanchored request remains portable and bounded local evidence matches. The proxy MUST preserve the newer suffix, retry budget and ownership restrictions and MUST retain only numeric metadata and digests in this cache.
+
+#### Scenario: An interrupted replacement is retried
+
+- **WHEN** the native client repeats the same full HTTP input after an interrupted replacement response with matching key, model, thread and session on the replacement account
+- **THEN** the upstream receives the same portable input as on the handoff
+- **AND** an echoed turn token remains the primary affinity key
+
+#### Scenario: A bypassed HTTP bridge issued a token before handoff
+
+- **WHEN** a full retry echoes the exact proxy-issued HTTP token and the same turn and input after direct dispatch, without a resolved owner
+- **THEN** the proxy MAY seed a new turn mapping from the thread preference
+- **AND** an existing owner, an unrecognized token, changed input or a mismatched turn cannot be overridden
+
+#### Scenario: A later turn adds output and new input
+
+- **WHEN** a complete native HTTP request extends the verified client prefix after an HTTP or WebSocket handoff
+- **THEN** only the original prefix loses old item IDs and reasoning
+- **AND** all new items, their IDs, reasoning, tool pairs and images remain intact
+
+#### Scenario: A larger turn switches transports after a WebSocket replacement
+
+- **WHEN** an eligible replacement takes over a verified WebSocket quota reconnect using soft thread locality
+- **THEN** selection MUST request reallocation of the exhausted thread preference for subsequent HTTP turns
+- **AND** the process default, other threads and any hard owner remain independent
+
+#### Scenario: The later HTTP turn is interrupted
+
+- **WHEN** that same account receives a matching extended input under a new proxy-issued HTTP token and the native client retries the exact turn
+- **THEN** both dispatches retain the new suffix and apply only the original prefix projection
+- **AND** the token cannot establish a match for a changed suffix or extend the evidence lifetime
+
+#### Scenario: A second handoff occurs
+
+- **WHEN** a later request proves a new quota handoff to another eligible account
+- **THEN** the new transfer uses the full original client view including the newer items
+- **AND** a subsequent matching retry on that account repeats that transfer's projection
+
+#### Scenario: Evidence does not apply
+
+- **WHEN** a prefix changes, request identities disagree, the selected account or key differs, or evidence has expired, been evicted or is absent
+- **THEN** the prior handoff cannot change the request
+
+#### Scenario: The request is outside the verified contract
+
+- **WHEN** a request is anchored, carries provider turn state, a file reference or opaque history, uses the SDK contract, or fails full Lite validation
+- **THEN** the prior handoff cannot alter the request or authorize any replay
+
 ### Requirement: Quota handoff never weakens hard context ownership
 
 Quota handoff SHALL retain explicit previous-response and conversation anchors, turn-state and file owners, single-account policy, and visible-output retry boundaries. Incomplete history, unsupported opaque state, or replay validation failure SHALL preserve the original failure rather than silently discard required context. Disabling deterministic failover SHALL prevent the new handoff for both HTTP and event-based quota errors.
@@ -11361,3 +11667,61 @@ The proxy SHALL expose POST alpha/search on /v1 and /backend-api/codex with and 
 
 - **WHEN** a client posts a search to /v1/alpha/search/
 - **THEN** the request reaches the same account selection and upstream path as /backend-api/codex/alpha/search without a redirect
+
+### Requirement: A same-account HTTP bridge reset retains local turn routing
+
+When a fenced durable continuity clear succeeds on the same non-null, non-retired account, the repository MUST retain only registered `turn_state` aliases matching the proxy's generated token format in the same key scope. It MUST clear the stored response, upstream turn state, input fingerprint, input count, pending calls and all other aliases. A retained routing token MUST NOT authorize cross-account replay or restore a discarded response.
+
+#### Scenario: The client returns after a rejected anchor is retired
+
+- **GIVEN** an owned bridge with registered local turn tokens and a rejected response
+- **WHEN** the owner clears continuity while keeping the same account
+- **THEN** both HTTP and WebSocket generated turn aliases still resolve to that account in their original API key scope
+- **AND** the rejected response, session header, malformed tokens and opaque upstream aliases no longer resolve through the alias table
+
+#### Scenario: Rebinding to a new account cannot transfer old tokens
+
+- **WHEN** a continuity clear changes the account, starts from a null account or finds a timestamp or scope marking retired continuity
+- **THEN** all prior aliases are deleted
+
+#### Scenario: A stale clear loses its fence
+
+- **WHEN** the API key scope, lease epoch, owner or either expected anchor does not match the clear request
+- **THEN** the clear reports failure and leaves the new anchors and aliases intact
+
+### Requirement: Responses upgrades advertise the automatic upload budget
+
+Both Responses WebSocket routes MUST send one `x-codex-websocket-max-message-bytes` header on accepted Auto handshakes without a required capability. Its decimal value MUST be the automatic routing threshold capped by a smaller configured server receive limit. The header MUST preserve the turn-state response and MUST NOT depend on a client-supplied limit.
+
+#### Scenario: A native Codex client can choose HTTP before uploading screenshots
+
+- **WHEN** an ordinary client upgrades on `/backend-api/codex/responses` or `/v1/responses` in Auto with the default receive limit
+- **THEN** the acceptance advertises 14680064 bytes alongside the generated or echoed turn state
+- **AND** negotiation does not dispatch a request, select an account or register a transport failure
+- **AND** an oversized full input resubmitted over HTTP can use the existing raw HTTP path with all inline image bytes intact
+
+#### Scenario: A lower server ceiling wins
+
+- **WHEN** the server has a WebSocket receive limit below the automatic routing threshold
+- **THEN** the advertised value is the lower limit without raising the server ceiling
+
+#### Scenario: Ineligible sessions do not receive an HTTP fallback hint
+
+- **WHEN** the operator pins WebSocket or the handshake carries a required capability
+- **THEN** the accepted upgrade omits the size hint
+- **AND** authentication denials and HTTP 426 transport denials remain unchanged and omit it
+
+### Requirement: Oversize errors identify the rejecting limit and a recovery path
+
+Responses size errors MUST preserve the existing status, code and input parameter where applicable. An HTTP body overflow MUST identify the effective path budget and suggest a smaller input or a text-only continuation. An unslimmable WebSocket input or required compact input containing inline hosted computer screenshots MUST identify that item type and give guidance that does not require another compaction. Diagnostics MUST NOT expose the image, prompt, file handle or call identifier.
+
+#### Scenario: The HTTP request fails before route execution
+
+- **WHEN** raw or decoded input exceeds the budget on a Responses or Responses compact route
+- **THEN** HTTP 413 reports the effective byte limit and recovery guidance without forwarding or parsing a larger body
+
+#### Scenario: A hosted screenshot cannot fit
+
+- **WHEN** an inline `computer_screenshot` inside a `computer_call_output` remains in oversized WebSocket input or required compact state
+- **THEN** the rejection names the screenshot type without replacing the screenshot or weakening the tool pairing rules
+- **AND** unrelated text-only errors do not blame screenshots

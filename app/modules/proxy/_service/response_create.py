@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -46,6 +46,7 @@ from app.modules.proxy._service.support import (
     _PENDING_TOOL_CALL_OUTPUT_ITEM_TYPES,
     _WebSocketRequestState,
 )
+from app.modules.proxy.continuity import fingerprint_input_items as _fingerprint_input_items  # noqa: F401
 
 logger = logging.getLogger("app.modules.proxy.service")
 T = TypeVar("T")
@@ -151,12 +152,6 @@ def _prune_response_create_dumps(dump_dir: Path, *, max_pairs: int) -> None:
                 stale_path.unlink(missing_ok=True)
             except OSError:
                 logger.warning("Failed to prune response.create dump path=%s", stale_path, exc_info=True)
-
-
-def _fingerprint_input_items(items: Sequence[JsonValue]) -> str:
-    """Return stable SHA-256 fingerprint for input list canonical JSON."""
-    canonical = json.dumps(list(items), ensure_ascii=True, separators=(",", ":"), sort_keys=True)
-    return sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _input_part_is_image(part: JsonValue) -> bool:
@@ -612,13 +607,23 @@ def _count_external_image_urls(payload: dict[str, JsonValue]) -> int:
     return count
 
 
+def _rejected_response_create_input(request_text: str) -> JsonValue:
+    """Inspect a possible screenshot only on rejection, before the diagnostic dump."""
+    if '"computer_screenshot"' not in request_text or "data:image/" not in request_text:
+        return None
+    try:
+        parsed = json.loads(request_text)
+    except (ValueError, RecursionError):
+        return None
+    return parsed.get("input") if is_json_mapping(parsed) else None
+
+
 def _enforce_response_create_size_limit(request_state: _WebSocketRequestState) -> None:
     request_text = request_state.request_text
     if not request_text:
         return
 
-    payload_bytes = request_text.encode("utf-8")
-    payload_size = len(payload_bytes)
+    payload_size = len(request_text.encode("utf-8"))
     warn_bytes = _upstream_response_create_warn_bytes()
     max_bytes = _upstream_response_create_max_bytes()
     if payload_size > warn_bytes:
@@ -636,7 +641,9 @@ def _enforce_response_create_size_limit(request_state: _WebSocketRequestState) -
     if payload_size <= max_bytes:
         return
 
-    payload = _response_create_too_large_error_envelope(payload_size, max_bytes)
+    payload = _response_create_too_large_error_envelope(
+        payload_size, max_bytes, input_value=_rejected_response_create_input(request_text)
+    )
     error = payload["error"]
     write_response_create_dump = _service_global_or("_write_response_create_dump", _write_response_create_dump)
     write_response_create_dump(
@@ -646,9 +653,7 @@ def _enforce_response_create_size_limit(request_state: _WebSocketRequestState) -
         error_message=error.get("message"),
         log_prefix="guarded",
     )
-    # 400, not 413: the Codex client surfaces 400 immediately as a non-retryable
-    # invalid request, while 413 burns five full-payload retries and then pins the
-    # session to HTTP transport.
+    # Keep the error terminal for clients that already uploaded the frame.
     raise ProxyResponseError(
         400,
         payload,

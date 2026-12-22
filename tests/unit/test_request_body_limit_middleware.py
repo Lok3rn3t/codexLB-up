@@ -287,7 +287,10 @@ async def test_root_path_responses_uses_route_budget_and_openai_envelope(monkeyp
 
     assert rejected[0]["status"] == 413
     assert _json_response_body(rejected)["error"] == {
-        "message": "Request body exceeds the maximum allowed size",
+        "message": (
+            "Request body exceeds the maximum allowed size (8 bytes). "
+            "Reduce attachments or start a new thread with a short text summary."
+        ),
         "type": "invalid_request_error",
         "code": "payload_too_large",
     }

@@ -39,7 +39,7 @@ Maintained fork of [Soju06/codex-lb](https://github.com/Soju06/codex-lb). See th
 
 ## Quick Start
 
-**Upgrading an existing installation?** Follow the [1.27.8 maintenance steps](docs/distribution.md#upgrading-to-1278).
+**Upgrading an existing installation?** Follow the [1.27.11 maintenance steps](docs/distribution.md#upgrading-to-12711).
 Back up your database and encryption key. Stop all writers before crossing the
 1.27.5 credit migration. Install releases manually. If you configured the
 [optional 1.27.7 service](docs/updates.md#retire-the-1277-service), retire it before upgrading.
@@ -69,31 +69,36 @@ see [Getting started](https://lok3rn3t.github.io/codexLB-up/getting-started/).
 ### Migrating from the original codex-lb
 
 For `codex-lb==1.25.0b9` (`ghcr.io/soju06/codex-lb:1.25.0-beta.9`),
-replace the application image with `ghcr.io/lok3rn3t/codexlb-up:1.27.8`.
+replace the application image with `ghcr.io/lok3rn3t/codexlb-up:1.27.11`.
 Drain requests and pending credit reservations. Stop all writers, then back up
 the database, encryption key and data directory. Keep the existing mounts,
 environment, ports and networks. Normal startup applies the schema updates.
-Follow the [maintenance steps](docs/distribution.md#upgrading-to-1278) and
+Follow the [maintenance steps](docs/distribution.md#upgrading-to-12711) and
 [Docker migration and rollback instructions](docs/distribution.md#upgrading-from-the-original-beta9)
 before changing the image. Older versions use incompatible credit units.
 
 ## Client Setup
 
-Point any OpenAI-compatible client at codex-lb. For Codex CLI, `~/.codex/config.toml`:
+For Codex with OpenAI sign-in, use the following `~/.codex/config.toml` settings
+only with a trusted local proxy. Codex can send your OpenAI credential to it.
+If the proxy requires a key, follow the [API key instructions](https://lok3rn3t.github.io/codexLB-up/client-setup/#with-api-key-auth).
 
 ```toml
-model = "gpt-6.3-astra"
+model = "gpt-6-astra"
 model_reasoning_effort = "xhigh"
 model_provider = "codex-lb"
 
+[features]
+api_key_model_discovery = true
+
 [model_providers.codex-lb]
-name = "OpenAI"
+name = "openai"
 base_url = "http://127.0.0.1:2455/backend-api/codex"
+model_catalog_url = "http://127.0.0.1:2455/backend-api/codex/models"
 wire_api = "responses"
 supports_websockets = true
 supports_standalone_web_search = true # requires codex-lb >= 1.22.0
-# env_key = "CODEX_LB_API_KEY"  # Enable for a protected proxy
-requires_openai_auth = false
+requires_openai_auth = true # Use OpenAI sign-in with the Codex app
 ```
 
 | Logo | Client | Endpoint | Guide |
@@ -377,6 +382,7 @@ Thanks to everyone who contributed to [Soju06/codex-lb](https://github.com/Soju0
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/drakeo338"><img src="https://avatars.githubusercontent.com/u/328244157?v=4&size=100" width="100px" height="100px" alt="Younes Beriane"/><br /><sub><b>Younes Beriane</b></sub></a><br /><a href="https://github.com/Soju06/codex-lb/commits?author=drakeo338" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/TheFoolThatDoesntBelongToThisEra"><img src="https://avatars.githubusercontent.com/u/252236154?v=4?s=100" width="100px;" alt="⃟"/><br /><sub><b>⃟</b></sub></a><br /><a href="https://github.com/Soju06/codex-lb/commits?author=TheFoolThatDoesntBelongToThisEra" title="Code">💻</a> <a href="https://github.com/Soju06/codex-lb/commits?author=TheFoolThatDoesntBelongToThisEra" title="Tests">⚠️</a> <a href="https://github.com/Soju06/codex-lb/commits?author=TheFoolThatDoesntBelongToThisEra" title="Documentation">📖</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/SantaDiegoKairos"><img src="https://avatars.githubusercontent.com/u/200135200?v=4&size=100" width="100px" height="100px" alt="SantaDiegoKairos"/><br /><sub><b>SantaDiegoKairos</b></sub></a><br /><a href="https://github.com/Lok3rn3t/codexLB-up/pull/10" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/zeroicey"><img src="https://avatars.githubusercontent.com/u/59323300?v=4&size=100" width="100px" height="100px" alt="happpy"/><br /><sub><b>happpy</b></sub></a><br /><a href="https://github.com/Soju06/codex-lb/pull/2853" title="Code">💻</a> <a href="https://github.com/Soju06/codex-lb/pull/2853" title="Tests">⚠️</a></td>
     </tr>
   </tbody>
 </table>

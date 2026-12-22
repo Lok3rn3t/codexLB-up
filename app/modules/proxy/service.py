@@ -432,9 +432,6 @@ from app.modules.proxy._service.response_create import (
     _enforce_response_create_size_limit as _enforce_response_create_size_limit,
 )
 from app.modules.proxy._service.response_create import (
-    _fingerprint_input_items as _fingerprint_input_items,
-)
-from app.modules.proxy._service.response_create import (
     _function_call_output_call_ids as _function_call_output_call_ids,
 )
 from app.modules.proxy._service.response_create import (
@@ -733,6 +730,7 @@ from app.modules.proxy.affinity import (
     _sticky_key_for_responses_request as _sticky_key_for_responses_request,
 )
 from app.modules.proxy.capability_routing import CapabilityRouter
+from app.modules.proxy.continuity import fingerprint_input_items as _fingerprint_input_items
 from app.modules.proxy.durable_bridge_coordinator import (
     DurableBridgeLookup as DurableBridgeLookup,
 )
@@ -756,6 +754,7 @@ from app.modules.proxy.http_bridge_forwarding import (
 from app.modules.proxy.http_bridge_forwarding import (
     OwnerForwardRelayFailure as OwnerForwardRelayFailure,
 )
+from app.modules.proxy.lite_handoff import LiteHandoffCache
 from app.modules.proxy.load_balancer import (
     AccountConcurrencyCaps,
     AccountLease,
@@ -957,6 +956,7 @@ class ProxyService(
         self._http_bridge_previous_response_index: dict[tuple[str, str | None], _HTTPBridgeSessionKey] = {}
         self._websocket_previous_response_account_index: dict[tuple[str, str | None, str | None], str] = {}
         self._websocket_continuity_index: dict[tuple[str, str | None], _WebSocketContinuityState] = {}
+        self._lite_handoffs = LiteHandoffCache(clock)
         self._background_cleanup_tasks: set[asyncio.Task[None]] = set()
         self._http_bridge_background_cleanup_failed = False
         self._stream_api_key_release_retry_semaphore = asyncio.Semaphore(_STREAM_API_KEY_RELEASE_RETRY_MAX_CONCURRENCY)

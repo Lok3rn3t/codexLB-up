@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.27.11](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.10...v1.27.11) (2026-12-22)
+
+
+### Bug Fixes
+
+* **proxy:** expose the subscription transcription model to speech clients ([53ef710](https://github.com/Lok3rn3t/codexLB-up/commit/53ef710ff15f9fbcbacdd927d5640dfdfbdeb1d8))
+* **proxy:** preserve Codex streams and context across quota handoffs ([3d6e3ca](https://github.com/Lok3rn3t/codexLB-up/commit/3d6e3ca70b43c0d7a7222610ca25d2931c3e8075))
+
+## [1.27.10](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.9...v1.27.10) (2026-12-21)
+
+
+### Bug Fixes
+
+* **proxy:** negotiate HTTP uploads for oversized Codex turns ([f45a36a](https://github.com/Lok3rn3t/codexLB-up/commit/f45a36ae932cb0d020d80dea23f9d9a4cc1a46bc))
+* **proxy:** retain scoped turn routing after same-account resets ([e109f82](https://github.com/Lok3rn3t/codexLB-up/commit/e109f823574a1a9951f8b078472f4bd11ffb8118))
+
+
+### Documentation
+
+* **codex:** use lowercase openai and enable model discovery for the app ([#77](https://github.com/Lok3rn3t/codexLB-up/issues/77)) ([6cd7f7d](https://github.com/Lok3rn3t/codexLB-up/commit/6cd7f7d6b08ee988d6ead7e2463873c98030f0e3))
+
+## [1.27.9](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.8...v1.27.9) (2026-12-19)
+
+
+### Bug Fixes
+
+* **proxy:** return HTTP bridge capacity after an interrupted submit ([#75](https://github.com/Lok3rn3t/codexLB-up/issues/75)) ([70a8814](https://github.com/Lok3rn3t/codexLB-up/commit/70a8814e4e497c560d11503de600995485b3ab37))
+
 ## [1.27.8](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.7...v1.27.8) (2026-12-16)
 
 

@@ -40,6 +40,7 @@ from app.modules.proxy.continuity import (
     HTTP_BRIDGE_ACCOUNT_NEUTRAL_REPLAY_KEY_PREFIX,
     HTTP_BRIDGE_ACCOUNT_NEUTRAL_REPLAY_KIND,
     HTTP_BRIDGE_ACCOUNT_NEUTRAL_REPLAY_REBINDABLE_KINDS,
+    SYNTHESIZED_TURN_STATE_PATTERN,
     is_http_bridge_account_neutral_replay,
 )
 from app.modules.proxy.durable_bridge_transcript_codec import (
@@ -1353,6 +1354,7 @@ class DurableBridgeRepository:
         self,
         *,
         session_id: str,
+        api_key_scope: str,
         instance_id: str,
         owner_epoch: int,
         account_id: str,
@@ -1372,8 +1374,10 @@ class DurableBridgeRepository:
 
         async with sqlite_writer_section():
             values: dict[str, object] = {"account_id": account_id}
+            keep_turn_scope: str | None = None
             conditions = [
                 HttpBridgeSessionRecord.id == session_id,
+                HttpBridgeSessionRecord.api_key_scope == api_key_scope,
                 HttpBridgeSessionRecord.owner_instance_id == instance_id,
                 HttpBridgeSessionRecord.owner_epoch == owner_epoch,
             ]
@@ -1395,9 +1399,36 @@ class DurableBridgeRepository:
                         conditions.append(HttpBridgeSessionRecord.latest_turn_state.is_(None))
                     else:
                         conditions.append(HttpBridgeSessionRecord.latest_turn_state == expected_latest_turn_state)
+                # Inspect the previous binding under the same lease and anchor
+                # fences. A concurrent account change must invalidate this clear.
+                binding = (
+                    await self._session.execute(
+                        select(
+                            HttpBridgeSessionRecord.account_id,
+                            HttpBridgeSessionRecord.continuity_abandoned_at,
+                            HttpBridgeSessionRecord.continuity_abandonment_scope,
+                        )
+                        .where(*conditions)
+                        .with_for_update()
+                    )
+                ).one_or_none()
+                if binding is None:
+                    await self._session.commit()
+                    return False
+                conditions.append(HttpBridgeSessionRecord.account_id == binding.account_id)
+                if binding.account_id == account_id and not _bridge_continuity_is_abandoned(
+                    binding.continuity_abandoned_at, binding.continuity_abandonment_scope
+                ):
+                    conditions.extend(
+                        (
+                            HttpBridgeSessionRecord.continuity_abandoned_at.is_(None),
+                            HttpBridgeSessionRecord.continuity_abandonment_scope.is_(None),
+                        )
+                    )
+                    keep_turn_scope = api_key_scope
             result = await self._session.execute(update(HttpBridgeSessionRecord).where(*conditions).values(**values))
             if clear_continuity and bool(getattr(result, "rowcount", 0)):
-                await self._clear_aliases_for_session(session_id)
+                await self._clear_aliases_for_session(session_id, keep_turn_scope=keep_turn_scope)
             await self._session.commit()
         return bool(getattr(result, "rowcount", 0))
 
@@ -4301,10 +4332,19 @@ class DurableBridgeRepository:
         result = await self._session.execute(statement)
         return result.scalar_one_or_none() is not None
 
-    async def _clear_aliases_for_session(self, session_id: str) -> None:
-        await self._session.execute(
-            delete(HttpBridgeSessionAlias).where(HttpBridgeSessionAlias.session_id == session_id)
-        )
+    async def _clear_aliases_for_session(self, session_id: str, *, keep_turn_scope: str | None = None) -> None:
+        statement = delete(HttpBridgeSessionAlias).where(HttpBridgeSessionAlias.session_id == session_id)
+        if keep_turn_scope is not None:
+            # Keep only pre-existing local routing tokens, never a response
+            # handle or upstream state. Filter in SQL to bound memory on long threads.
+            statement = statement.where(
+                ~and_(
+                    HttpBridgeSessionAlias.api_key_scope == keep_turn_scope,
+                    HttpBridgeSessionAlias.alias_kind == "turn_state",
+                    HttpBridgeSessionAlias.alias_value.regexp_match(SYNTHESIZED_TURN_STATE_PATTERN),
+                )
+            )
+        await self._session.execute(statement)
 
 
 async def missing_durable_bridge_tables(session: AsyncSession) -> tuple[str, ...]:

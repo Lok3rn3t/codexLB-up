@@ -158,7 +158,7 @@ OpenAI login to the probe:
 
 ```toml
 [model_providers.origin-probe]
-name = "OpenAI"
+name = "openai"
 base_url = "https://probe.example/v1"
 wire_api = "responses"
 env_key = "ORIGIN_PROBE_TOKEN"
