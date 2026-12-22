@@ -8771,8 +8771,8 @@ async def test_v1_responses_http_bridge_resumes_a_thread_whose_owner_was_retired
     async with service._http_bridge_lock:
         service._http_bridge_sessions.clear()
 
-    # The durable row is persisted off the request path, so wait for it rather
-    # than assuming it landed before the response returned.
+    # The closing socket releases the lease asynchronously and refreshes
+    # last_seen_at. Age the row only after that final write has committed.
     deadline = time.monotonic() + _TEST_SYNC_TIMEOUT_SECONDS
     owned_rows: list[HttpBridgeSessionRecord] = []
     while time.monotonic() < deadline:
@@ -8786,10 +8786,11 @@ async def test_v1_responses_http_bridge_resumes_a_thread_whose_owner_was_retired
                 .scalars()
                 .all()
             )
-        if owned_rows:
+        if owned_rows and all(row.owner_instance_id is None for row in owned_rows):
             break
         await asyncio.sleep(0.05)
     assert owned_rows, "the first turn did not persist a durable bridge row"
+    assert all(row.owner_instance_id is None for row in owned_rows), "the first turn still owns its bridge lease"
 
     # The owner goes unroutable and its rows age past the grace window, then
     # the scheduler's sweep retires the owner.
@@ -17655,6 +17656,7 @@ async def test_native_codex_receives_bridge_retry_refusal(
     events = [json.loads(line[6:]) for line in result.text.splitlines() if line.startswith("data: {")]
     failures = [event for event in events if event.get("type") == "response.failed"]
     assert len(failures) == 1
+    assert failures[0]["response"]["error"]["headers"] == {"Retry-After": "12"}
     assert failures[0]["response"]["error"]["code"] == "upstream_request_timeout"
     assert result.text.rstrip().endswith("data: [DONE]")
     assert "_codex_lb_synthetic_transport_failure" not in result.text
@@ -19168,6 +19170,64 @@ async def promotion_transport(async_client, app_instance, monkeypatch):
     yield upstreams, raw_calls, dashboard
     proxy_support.clear_upstream_websocket_transport_failure()
     await get_proxy_service_for_app(app_instance).drain_persistence_tasks(timeout_seconds=5.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bypass", ["size", "late_fallback", "pending_bridge"])
+async def test_native_heartbeat_follows_delivery_after_smart_admission(
+    async_client, promotion_transport, monkeypatch, bypass: str
+) -> None:
+    from app.modules.proxy import api as proxy_api_module
+
+    upstreams, raw_calls, dashboard = promotion_transport
+    dashboard.sse_keepalive_interval_seconds = 0.01
+    emitted: list[str] = []
+    monkeypatch.setattr(proxy_api_module, "_record_stream_keepalive", emitted.append)
+    if bypass == "size":
+        # Exercise the real size gate with a small payload.
+        monkeypatch.setattr(http_bridge_streaming_module, "_ws_transport_payload_budget_bytes", lambda: 1)
+    else:
+        monkeypatch.setattr(proxy_api_module, "_wait_for_first_stream_probe", AsyncMock(return_value=False))
+
+        async def pending_bridge(self, *args, **kwargs):
+            await asyncio.sleep(0.06)
+            assert not emitted
+            if bypass == "pending_bridge":
+                yield 'data: {"type":"response.completed","response":{"id":"resp_bridge","output":[]}}\n\n'
+                return
+            error = proxy_module.ProxyResponseError(
+                503, {"error": {"code": "upstream_request_timeout", "message": "Cooldown"}}
+            )
+            setattr(error, http_bridge_streaming_module._HTTP_BRIDGE_PRE_SUBMIT_FAILURE_ATTR, True)
+            setattr(error, http_bridge_streaming_module._HTTP_BRIDGE_COOLDOWN_SUPPRESSION_ATTR, True)
+            raise error
+
+        monkeypatch.setattr(proxy_module.ProxyService, "_stream_via_http_bridge", pending_bridge)
+
+    async def raw(payload, *args, **kwargs):
+        raw_calls.append(kwargs)
+        yield 'data: {"type":"response.created","response":{"id":"resp_direct"}}\n\n'
+        await asyncio.sleep(0.06)
+        yield 'data: {"type":"response.completed","response":{"id":"resp_direct","output":[]}}\n\n'
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", raw)
+    result = await async_client.post(
+        "/backend-api/codex/responses",
+        json={"model": "gpt-5.4", "instructions": "Test", "stream": True, "input": _promotion_history()},
+        headers={"originator": "codex_exec"},
+    )
+    assert result.status_code == 200
+    assert not upstreams
+    kinds = [json.loads(line[6:])["type"] for line in result.text.splitlines() if line.startswith("data: {")]
+    if bypass == "pending_bridge":
+        assert not raw_calls
+        assert kinds == ["response.completed"]
+    else:
+        assert len(raw_calls) == 1
+        assert [kind for kind in kinds if kind != "codex.keepalive"] == ["response.created", "response.completed"]
+        assert kinds[-1] == "response.completed"
+        assert "codex.keepalive" in kinds[kinds.index("response.created") + 1 :]
+        assert emitted == ["responses"] * kinds.count("codex.keepalive")
 
 
 def _promotion_history(first="task"):

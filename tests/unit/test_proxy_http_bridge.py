@@ -9556,6 +9556,7 @@ def test_http_bridge_request_text_replaces_client_installation_id() -> None:
         {},
         api_key=None,
         api_key_reservation=None,
+        request_id="req-installation-replace",
     )
     request_state.fresh_upstream_request_text = json.dumps(
         {
@@ -9665,6 +9666,7 @@ def _prepare_stamp_fixture(
         {"x-codex-turn-metadata": '{"installation_id":"client-installation","turn_id":"payload-turn"}'},
         api_key=None,
         api_key_reservation=None,
+        request_id="req-installation-stamp",
     )
 
 

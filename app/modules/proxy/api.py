@@ -102,6 +102,7 @@ from app.core.crypto import TokenEncryptor
 from app.core.errors import (
     HTTP_BRIDGE_EVENTLESS_TIMEOUT_CODE,
     PREVIOUS_RESPONSE_STREAM_INCOMPLETE_MESSAGE,
+    SYNTHETIC_TRANSPORT_FAILURE_CODES,
     SYNTHETIC_TRANSPORT_FAILURE_MARKER,
     OpenAIErrorEnvelope,
     OpenAIErrorParam,
@@ -372,6 +373,7 @@ from app.modules.proxy.source_dispatch import (
     SourceDispatch,
     SourceStreamingResponse,
     open_with_disconnect_watch,
+    relayed_terminal_kind,
     settlement_stream,
 )
 from app.modules.proxy.types import (
@@ -6831,6 +6833,10 @@ async def _stream_responses(
     capacity_ready_event = _CapacityStartupReadyEvent(clock=turn_clock)
     payload.stream = True
 
+    native_http = preserve_native_failure_lifecycle and not forwarded_request
+    # Smart admission can precede a size bypass or a safe pre-submit fallback.
+    direct_stream_started = asyncio.Event() if native_http and bridge_active else None
+
     def build_response_stream() -> AsyncIterator[str]:
         if prefer_http_bridge:
             return context.service.stream_http_responses(
@@ -6852,6 +6858,7 @@ async def _stream_responses(
                 client_ip=client_ip,
                 enforce_openai_sdk_contract=enforce_openai_sdk_contract,
                 http_bridge_active=bridge_active,
+                direct_stream_started=direct_stream_started,
                 capacity_startup_wait_event=capacity_wait_event,
                 capacity_startup_ready_event=capacity_ready_event,
             )
@@ -6868,7 +6875,7 @@ async def _stream_responses(
             enforce_openai_sdk_contract=enforce_openai_sdk_contract,
         )
 
-    stream = build_response_stream()
+    upstream_stream = build_response_stream()
     startup_handoff_tasks: list[asyncio.Task[str]] = []
     capacity_wait_token = _bind_propagated_capacity_startup_wait(capacity_wait_event)
     capacity_ready_token = _bind_propagated_capacity_startup_ready(capacity_ready_event)
@@ -6884,7 +6891,7 @@ async def _stream_responses(
     try:
         try:
             stream, startup_error = await _probe_stream_startup_error(
-                stream,
+                upstream_stream,
                 convert_event_errors=bridge_active and enforce_openai_sdk_contract,
                 timeout_seconds=(
                     _HTTP_BRIDGE_STARTUP_ERROR_PROBE_SECONDS
@@ -6915,26 +6922,15 @@ async def _stream_responses(
             await reservation_cleanup.release(action="responses startup")
         raise
     if startup_error is not None:
-        startup_error_code = (
-            _startup_error_details(startup_error)[0] if isinstance(startup_error, ProxyResponseError) else None
-        )
-        native_transport_startup_failure = (
+        if (
             preserve_native_failure_lifecycle
             and isinstance(startup_error, ProxyResponseError)
-            and startup_error_code
-            in {"stream_incomplete", "stream_idle_timeout", "upstream_request_timeout", "upstream_unavailable"}
-            # A refusal the proxy raised itself before any upstream frame left
-            # the process is not a transport failure, so it keeps the ordinary
-            # error response instead of being replayed into the committed body
-            # as a terminated stream (issue #2364).
-            and not startup_error.local_pre_dispatch_refusal
-        )
-        if native_transport_startup_failure:
-            assert isinstance(startup_error, ProxyResponseError)
-
-            # Native Codex clients own the transport failure lifecycle: replay
-            # the startup error inside the stream so the terminal event shape
-            # matches a failure observed after the probe.
+            and _is_stream_transport_failure(startup_error)
+        ):
+            # A missing first event does not prove the POST was rejected.
+            # Keep recovery on Codex's stream retry path. A new HTTP 5xx
+            # would also trigger its request retries. Internal forwards
+            # still need the HTTP 200 acknowledgement of ownership.
             async def _raise_startup_error() -> AsyncIterator[str]:
                 raise startup_error
                 yield ""  # pragma: no cover
@@ -6979,19 +6975,27 @@ async def _stream_responses(
             request_id=get_request_id(),
             route_family="responses",
         )
-    if not preserve_native_failure_lifecycle:
+    # Once a bridge has yielded a frame, it owns the timer. A pending
+    # startup read can still switch to direct delivery after commitment.
+    may_stream_direct = native_http and (
+        direct_stream_started is None or direct_stream_started.is_set() or bool(startup_handoff_tasks)
+    )
+    if may_stream_direct or not preserve_native_failure_lifecycle:
         stream = inject_sse_keepalives(
             stream,
             with_dashboard_overrides(get_settings()).sse_keepalive_interval_seconds,
             keepalive_frame=keepalive_frame,
             on_keepalive=lambda: _record_stream_keepalive("responses"),
+            should_emit=direct_stream_started.is_set if direct_stream_started is not None else None,
+            classify_frame=_native_sse_frame_kind if native_http else None,
         )
     # Outermost so a client close after the initial heartbeat still closes
     # the service stream, including when the startup probe already completed.
     stream = _guard_responses_startup_handoff(
         stream,
         startup_task=startup_handoff_tasks[0] if startup_handoff_tasks else None,
-        streams_to_close=(service_stream,),
+        streams_to_close=(upstream_stream, service_stream, stream) if native_http else (service_stream,),
+        native_http=native_http,
         reservation_cleanup=reservation_cleanup,
         responses_service_cleanup_ready_event=responses_service_cleanup_ready_event,
         responses_owner_forward_dispatched_event=responses_owner_forward_dispatched_event,
@@ -7025,7 +7029,7 @@ def _owner_forward_local_refusal_headers(
     the body cannot express the difference between a refusal the owner raised
     before any upstream frame was sent and a transport failure it observed —
     both are `stream_incomplete`. Without this marker the origin's own native
-    Codex transport-failure lifecycle aborts the committed body, which is
+    Codex transport-failure lifecycle would suppress the refusal, which is
     issue #2364 one hop further out. Only forwarded requests carry it: the
     header belongs to the internal bridge contract, not to the public API.
     """
@@ -7910,6 +7914,11 @@ async def _wait_for_first_stream_probe(
         raise
 
 
+def _is_stream_transport_failure(error: ProxyResponseError) -> bool:
+    code, _ = _startup_error_details(error)
+    return not error.local_pre_dispatch_refusal and code in SYNTHETIC_TRANSPORT_FAILURE_CODES
+
+
 async def _probe_stream_startup_error(
     stream: AsyncIterator[str],
     *,
@@ -8426,6 +8435,12 @@ async def _prepend_initial_sse_heartbeat(
         await _close_responses_stream_best_effort(stream, action="initial heartbeat")
 
 
+def _native_sse_frame_kind(block: str) -> Literal["comment", "event", "terminal"]:
+    if _looks_like_sse_comment_block(block):
+        return "comment"
+    return "terminal" if relayed_terminal_kind(block) is not None else "event"
+
+
 def _record_stream_keepalive(surface: str) -> None:
     if PROMETHEUS_AVAILABLE and stream_keepalive_sent_total is not None:
         stream_keepalive_sent_total.labels(surface=surface).inc()
@@ -8440,10 +8455,18 @@ async def _guard_responses_startup_handoff(
     responses_service_cleanup_ready_event: asyncio.Event,
     responses_owner_forward_dispatched_event: asyncio.Event,
     responses_owner_forward_rejected_event: asyncio.Event,
+    native_http: bool = False,
 ) -> AsyncIterator[str]:
+    interrupted = False
     try:
         async for line in stream:
             yield line
+    except ProxyResponseError as exc:
+        if not native_http or not _is_stream_transport_failure(exc):
+            raise
+        # A missing Responses terminal already tells Codex to recover. Let
+        # Starlette finish HTTP framing so the client can read that EOF.
+        interrupted = True
     finally:
         with anyio.CancelScope(shield=True):
             release_candidate = startup_task is None
@@ -8464,7 +8487,7 @@ async def _guard_responses_startup_handoff(
                     stream_to_close,
                     action=f"startup wrapper {stream_index}",
                 )
-            if release_candidate and _responses_origin_may_release_reservation(
+            if (interrupted or release_candidate) and _responses_origin_may_release_reservation(
                 service_cleanup_ready_event=responses_service_cleanup_ready_event,
                 owner_forward_dispatched_event=responses_owner_forward_dispatched_event,
                 owner_forward_rejected_event=responses_owner_forward_rejected_event,
@@ -8532,24 +8555,11 @@ async def _stream_response_error_events(
         async for line in stream:
             yield line
     except ProxyResponseError as exc:
-        error_code = exc.payload.get("error", {}).get("code") if isinstance(exc.payload, dict) else None
-        # A refusal the proxy raised before any upstream frame was sent shares
-        # its public code with the upstream transport failures below, but it is
-        # not one: it keeps the terminal event so a native Codex client is not
-        # left with a committed body that ends without one (issue #2364).
-        local_refusal = exc.local_pre_dispatch_refusal
+        # A pre-dispatch refusal keeps its terminal event even when its
+        # public code matches a transport failure (issue #2364).
+        transport_failure = _is_stream_transport_failure(exc)
         await release_owned_reservation()
-        if (
-            preserve_native_failure_lifecycle
-            and not local_refusal
-            and error_code
-            in {
-                "stream_incomplete",
-                "stream_idle_timeout",
-                "upstream_request_timeout",
-                "upstream_unavailable",
-            }
-        ):
+        if preserve_native_failure_lifecycle and transport_failure:
             raise
         response_id = None
         if isinstance(exc.payload, dict):
@@ -8564,11 +8574,7 @@ async def _stream_response_error_events(
         error = envelope.error
         retry_hint = ""
         if exc.retry_after_seconds is not None and exc.retry_after_seconds > 0:
-            # Preserve the HTTP Retry-After signal when a streaming response
-            # has already started and the exception must be represented as an
-            # SSE event.  The SSE retry field is milliseconds, while the
-            # exception stores seconds.  Clients that do not implement the
-            # directive safely ignore the extra comment line.
+            # The EventSource retry field is measured in milliseconds.
             retry_hint = f"retry: {max(1, math.ceil(exc.retry_after_seconds * 1000))}\n"
         failed_event = response_failed_event(
             error.code if error and error.code else "upstream_error",
@@ -8577,17 +8583,25 @@ async def _stream_response_error_events(
             response_id=response_id,
             error_param=error.param_state if error else None,
         )
-        if not local_refusal and error_code in {
-            "stream_incomplete",
-            "stream_idle_timeout",
-            "upstream_request_timeout",
-            "upstream_unavailable",
-        }:
-            # Marking a local refusal as a synthetic transport failure would
-            # only move the abort one layer out: the native normalizer converts
-            # a marked terminal straight back into a terminated stream.
+        if preserve_native_failure_lifecycle:
+            # Codex reads retry advice from the error after HTTP commitment.
+            retry_after = _proxy_retry_after_header(exc)
+            if retry_after is not None:
+                failed_event["response"]["error"]["headers"] = {"Retry-After": retry_after}
+        if transport_failure:
             failed_event = synthetic_transport_failure_event(failed_event)
         yield retry_hint + format_sse_event(failed_event)
+
+
+def _proxy_retry_after_header(error: ProxyResponseError) -> str | None:
+    value = _safe_retry_after_header(
+        {"Retry-After": error.retry_after_header} if error.retry_after_header is not None else None
+    )
+    if value is not None:
+        return value
+    if error.retry_after_seconds is not None and error.retry_after_seconds > 0:
+        return str(error.retry_after_seconds)
+    return None
 
 
 def _stream_startup_error_response(
@@ -8603,13 +8617,9 @@ def _stream_startup_error_response(
             default_status=error.status_code,
         )
         startup_headers = dict(headers)
-        retry_after_header = _safe_retry_after_header(
-            {"Retry-After": error.retry_after_header} if error.retry_after_header is not None else None
-        )
+        retry_after_header = _proxy_retry_after_header(error)
         if retry_after_header is not None:
             startup_headers.setdefault("Retry-After", retry_after_header)
-        elif error.retry_after_seconds is not None and error.retry_after_seconds > 0:
-            startup_headers.setdefault("Retry-After", str(error.retry_after_seconds))
         return _logged_error_json_response(
             request,
             status_code,
@@ -9577,9 +9587,8 @@ async def _normalize_public_responses_stream(
         # event was not valid JSON) as a failure.
         return
     if preserve_native_failure_lifecycle:
-        # First-party Codex owns transport-failure interpretation. Preserve a
-        # missing terminal by aborting the body instead of manufacturing one
-        # on the LB boundary or completing a successful empty HTTP stream.
+        # Signal an incomplete lifecycle to the delivery boundary. Only the
+        # external native HTTP route converts this signal into a clean EOF.
         raise ProxyResponseError(
             502,
             openai_error("stream_incomplete", "Native upstream stream ended before a terminal event"),

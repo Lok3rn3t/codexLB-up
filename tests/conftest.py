@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,25 @@ from app.db.session import engine  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.modules.auth_providers.seed import seed_default_auth_providers  # noqa: E402
 from app.modules.dashboard_roles.seed import seed_preset_dashboard_roles  # noqa: E402
+
+
+@pytest.fixture
+def native_python_helper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the native protocol's temporary Python workers on Windows."""
+    if os.name != "nt":
+        return
+    spawn = asyncio.create_subprocess_exec
+
+    async def run_fixture(program: str, *args: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        helper = Path(program)
+        if helper.parent == tmp_path and helper.is_file():
+            with helper.open("rb") as script:
+                python_script = script.readline(64).rstrip() == b"#!/usr/bin/env python3"
+            if python_script:
+                return await spawn(sys.executable, program, *args, **kwargs)
+        return await spawn(program, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", run_fixture)
 
 
 class _NoopScheduler:

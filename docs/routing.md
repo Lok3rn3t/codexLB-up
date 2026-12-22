@@ -156,6 +156,17 @@ Codex may log a fallback warning and temporarily use HTTP for later turns.
 Small requests can still use WebSocket. Explicit WebSocket routing and
 WebSocket-only capabilities omit this hint.
 
+Deep tool schemas have a separate nesting limit. The proxy accepts up to
+90 JSON container levels per passthrough field on Windows and 200 on
+Linux. If HTTP 400 names `tools`, check the depth of the tool parameters.
+
+Remote compaction has a separate input budget. If a single user message
+exceeds that budget and an assistant has already replied, the proxy can
+replace its inline images with omission notices in the compact request.
+The surrounding text stays available for the summary when it fits. The
+summary cannot recover visual details from an omitted image. Resend the
+relevant crop if a later step needs those details.
+
 If a large turn still fails, identify where it stopped.
 
 - **WebSocket `payload_too_large`**. Reconnect after upgrading and verify the
@@ -172,6 +183,91 @@ If a large turn still fails, identify where it stopped.
   must remain paired with its call. Use a smaller image for new work. If
   the existing thread cannot compact, continue in a new thread with a short
   text summary, file paths and the outstanding steps.
+
+See the [Responses API specification](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat).
+
+## Codex quota recovery
+
+Keep deterministic failover enabled and allow at least two eligible accounts
+for the same model. Single-account routing cannot switch owners. Soft thread
+affinity can move when a quota or rate rejection occurs before output.
+
+- **Direct HTTP.** A supported Codex Lite request can carry tool declarations,
+  developer instructions, previous answers, complete local tool exchanges,
+  inline images and a new user message. The proxy validates the full request
+  before sending it to another account. The client can finish the turn in
+  one HTTP request.
+- **Direct WebSocket.** Codex often sends only the latest message with
+  `previous_response_id`. That message stays on the original account. Codex
+  may show one reconnect and resend the entire conversation without that ID.
+  If the proxy verifies the history, answer and rejected input, it can select
+  another account without attaching the exhausted owner's response ID.
+  The same check applies if the full resend is too large for WebSocket and
+  Codex sends it over direct HTTP.
+
+For example, after a successful code review on A, the follow-up "Show the
+second fix" needs the review. B receives the review and the follow-up
+together. The proxy omits upstream item IDs and historical reasoning
+bookkeeping. It retains tool call IDs needed to match completed results.
+Progress updates can travel with a completed answer. A progress update
+alone cannot establish that the turn finished. The proxy checks historical
+Code Mode calls against the original declarations and keeps their results
+in order. This handoff does not invoke the tools again.
+
+A later HTTP retry or follow-up can still include A's old item IDs. For up
+to one hour the same proxy instance can recognize the exact transferred
+part of the conversation on B and omit A's bookkeeping again. B's newer
+items stay intact. The cache holds up to 4,096 entries identified by
+digests of the API key scope, model, thread and process session. It stores
+no extra copies of messages or screenshots.
+
+Keep the same thread and API key when retrying. The WebSocket check uses
+in-memory fingerprints on the proxy instance. A restart, a different replica
+or a missing output can prevent verification. An uploaded file, a stored
+conversation, an explicit turn state or opaque compacted history can still
+require the original account. If the owner is unavailable, preserve the
+thread and retry when the owner is eligible. The proxy does not replay a
+partially visible answer on another account.
+
+See the [Responses API specification](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat).
+
+## Interrupted Codex HTTP streams
+
+An HTTP 200 starts a stream. Codex still needs a terminal Responses event.
+If the upstream connection drops, the proxy finishes the HTTP body without
+claiming the turn completed. Codex may show `Reconnecting...` and retry.
+A startup rejection such as HTTP 429 keeps its status and any valid
+`Retry-After` header. Once streaming has started, a proxy-generated
+`response.failed` can carry that delay in
+`response.error.headers["Retry-After"]`. For example, `"12"` asks Codex to
+wait 12 seconds before retrying an eligible failure.
+
+On direct HTTP, including large turns that bypass the WebSocket bridge,
+the proxy sends `codex.keepalive` during idle gaps after the startup check.
+Codex counts parsed events, so comment lines alone cannot prevent a timeout.
+The bridge manages its own progress events.
+
+Check `sse_keepalive_interval_seconds` in the dashboard. The default is 10
+seconds. A dashboard value overrides the environment, and zero disables
+generated idle events. Use an interval shorter than the client and reverse
+proxy idle timeouts. Heartbeats stop at the terminal event and leave the
+upstream request deadline unchanged.
+
+If a turn keeps failing, match the response's `x-request-id` with
+`request_id` in the `responses_stream_terminal_delivery` server log and
+`request_logs.archive_request_id` in the database. Check each attempt
+separately.
+
+- `exception_before_terminal` means a body exception reached the HTTP writer.
+  Check the `exc` field and the server traceback. On v1.27.10 an upstream
+  interruption can appear here as `ProxyResponseError`.
+- `ended_without_terminal` means the HTTP writer finished without a terminal
+  event. Check the request log for an upstream error such as `stream_incomplete`.
+- `cancelled_before_terminal` or `terminal_after_disconnect` can indicate a
+  cancellation or lost client connection. Check client and reverse proxy logs.
+- `terminal_written` means the server handed a terminal event to its writer.
+  A client reporting `error decoding response body` can still have lost the
+  connection later. Check intermediary resets and timeouts.
 
 See the [Responses API specification](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat).
 

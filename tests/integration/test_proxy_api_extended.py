@@ -3673,7 +3673,7 @@ async def test_source_responses_normalize_error_still_settles_reservation(monkey
 
 
 @pytest.mark.asyncio
-async def test_backend_desktop_openai_shape_preserves_native_event_order(
+async def test_backend_desktop_idle_gap_keeps_native_event_order(
     async_client,
     monkeypatch,
 ):
@@ -3689,10 +3689,8 @@ async def test_backend_desktop_openai_shape_preserves_native_event_order(
     )
 
     event_types = [event.get("type") for event in _sse_data_events(lines)]
-    assert event_types[0] == "codex.rate_limits"
-    assert "codex.keepalive" not in event_types
-    assert "response.created" not in event_types
-    assert "response.completed" in event_types
+    assert event_types[0] == "codex.keepalive"
+    assert [kind for kind in event_types if kind != "codex.keepalive"] == ["codex.rate_limits", "response.completed"]
 
 
 @pytest.mark.asyncio
@@ -3805,6 +3803,79 @@ async def test_compact_responses_passes_client_ip_to_service(monkeypatch):
 
     assert response.status_code == 200
     assert seen_client_ip == ["203.0.113.8"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["direct", "disabled", "bridge", "disconnect", "terminal_error"])
+async def test_native_http_idle_frames_follow_dashboard_and_stop_at_terminal(
+    async_client, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    interval = 0 if mode == "disabled" else 0.01
+    updated = await async_client.put("/api/settings", json={"sseKeepaliveIntervalSeconds": interval})
+    assert updated.status_code == 200
+    monkeypatch.setattr(proxy_api_module, "_http_bridge_active_for_request", AsyncMock(return_value=mode == "bridge"))
+    closed = asyncio.Event()
+    released = asyncio.Event()
+    written: list[str] = []
+    original = proxy_api_module.DeliveryTracedStreamingResponse.stream_response
+
+    async def observe(self, send):
+        async def capture(message):
+            body = message.get("body", b"").decode()
+            if body:
+                written.append(body)
+            await send(message)
+            if body == CODEX_KEEPALIVE_FRAME:
+                released.set()
+
+        await original(self, capture)
+
+    async def stream(*args, **kwargs):
+        try:
+            yield _sse_event({"type": "response.created", "response": {"id": "resp_idle"}})
+            if mode in {"disabled", "bridge"}:
+                await asyncio.sleep(0.04)
+            else:
+                await asyncio.wait_for(released.wait(), timeout=1)
+            if mode == "disconnect":
+                await asyncio.Event().wait()
+            if mode == "terminal_error":
+                yield _sse_event({"type": "response.failed", "response": {"error": {"message": "Rejected"}}})
+            else:
+                yield _sse_event({"type": "response.completed", "response": {"id": "resp_idle", "output": []}})
+            # A slow settlement must not restart the idle timer.
+            await asyncio.sleep(0.04)
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(proxy_module.ProxyService, "stream_http_responses", stream)
+    monkeypatch.setattr(proxy_api_module.DeliveryTracedStreamingResponse, "stream_response", observe)
+    request = async_client.post(
+        "/backend-api/codex/responses/",
+        json={"model": "gpt-5.1", "instructions": "hi", "input": "hello", "stream": True},
+        headers={"originator": "codex_exec"},
+    )
+    if mode == "disconnect":
+        async with asyncio.timeout(3), asyncio.TaskGroup() as group:
+            task = group.create_task(request)
+            await released.wait()
+            task.cancel()
+        assert task.cancelled()
+        assert closed.is_set()
+        return
+
+    response = await request
+    assert response.status_code == 200
+    assert closed.is_set()
+    assert written[0].startswith("event: response.created")
+    assert written[-1].strip() == "data: [DONE]"
+    terminal = "response.failed" if mode == "terminal_error" else "response.completed"
+    assert terminal in written[-2]
+    if mode in {"disabled", "bridge"}:
+        assert CODEX_KEEPALIVE_FRAME not in written
+    else:
+        assert len(written) >= 4
+        assert all(block == CODEX_KEEPALIVE_FRAME for block in written[1:-2])
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from app.modules.proxy.lite_handoff import LiteHandoffCache
+
 
 class _StreamingServiceProtocol(Protocol):
     _acquire_account_response_create_lease_or_overload: Any
@@ -12,6 +14,7 @@ class _StreamingServiceProtocol(Protocol):
     _get_work_admission: Any
     _handle_stream_error: Any
     _load_balancer: Any
+    _lite_handoffs: LiteHandoffCache
     _maybe_touch_api_key_reservation: Any
     _raise_for_unsupported_input_image_references: Any
     _release_unsettled_stream_api_key_usage: Any

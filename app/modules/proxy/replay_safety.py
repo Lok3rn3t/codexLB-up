@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from typing import cast
 from urllib.parse import urlsplit
 
-from app.core.openai.requests import extract_input_file_ids
+from app.core.clients.proxy import _is_native_codex_originator
+from app.core.openai.requests import extract_input_file_ids, strip_replayed_tool_call_namespaces_from_payload
 from app.core.types import JsonValue
 
 _TOOL_CALL_TYPE_BY_OUTPUT_TYPE = {
@@ -119,6 +120,7 @@ _ACCOUNT_NEUTRAL_APPLY_PATCH_OPERATION_FIELDS = {
     "delete_file": frozenset({"path", "type"}),
     "update_file": frozenset({"diff", "path", "type"}),
 }
+_CODEX_CORRELATION_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 _ACCOUNT_NEUTRAL_REASONING_CONFIG_FIELDS = frozenset({"effort", "summary"})
 _ACCOUNT_NEUTRAL_CLIENT_METADATA_FIELDS = frozenset(
     {
@@ -439,6 +441,146 @@ def responses_input_suffix_retains_prior_output(
             continue
         return False
     return retained_output_seen and fresh_followup_seen and not pending_suffix_calls
+
+
+def project_native_lite_quota_replay(payload: Mapping[str, JsonValue]) -> list[JsonValue] | None:
+    """Validate a full native Lite transcript after a pre-output quota rejection.
+
+    The leading tool declarations and initial instructions belong to this
+    complete request. They cannot establish a stored prefix or authorize a
+    retry of a tool call. Only the validation view omits checked controls.
+    """
+    input_value = payload.get("input")
+    reasoning = payload.get("reasoning")
+    metadata = payload.get("client_metadata")
+    if (
+        not isinstance(input_value, list)
+        or not input_value
+        or "tools" in payload
+        or not isinstance(reasoning, dict)
+        or reasoning.get("context") != "all_turns"
+        or not isinstance(metadata, dict)
+    ):
+        return None
+    originator = metadata.get("originator")
+    if not isinstance(originator, str) or not _is_native_codex_originator(originator):
+        return None
+    if not {"session_id", "thread_id", "turn_id"} <= metadata.keys():
+        return None
+    ids = {"session_id", "thread_id", "turn_id", "root_turn_id", "parent_turn_id"}
+    for key in ids.intersection(metadata):
+        value = metadata[key]
+        if not isinstance(value, str) or not _CODEX_CORRELATION_ID.fullmatch(value):
+            return None
+
+    setup = _native_lite_quota_setup(input_value)
+    if setup is None:
+        return None
+    first_user, prefix = setup
+    transcript = project_responses_input_retaining_prior_output(input_value[first_user:])
+    if transcript is None:
+        return None
+    checked = dict(payload)
+    checked["input"] = transcript.input_items
+    # Only the validation copy can omit a namespace already verified against
+    # the original bundle. Keep it for local fingerprints and deduplication.
+    strip_replayed_tool_call_namespaces_from_payload(checked)
+    checked["reasoning"] = {key: value for key, value in reasoning.items() if key != "context"}
+    checked["client_metadata"] = {
+        key: value for key, value in metadata.items() if key != "originator" and key not in ids
+    }
+    if not responses_payload_is_account_neutral_fresh_replay(checked):
+        return None
+    return [*prefix, *transcript.input_items]
+
+
+def _declared_code_mode_calls(tools: list[JsonValue]) -> set[tuple[str, str]]:
+    """Recognize unambiguous local Code Mode names in a validated Lite bundle."""
+    declarations: dict[str, tuple[JsonValue, JsonValue] | None] = {}
+    for group in tools:
+        if not isinstance(group, dict):
+            continue
+        grouped = group.get("type") == "namespace"
+        children = group.get("tools") if grouped else [group]
+        if not isinstance(children, list):
+            continue
+        namespace = group.get("name") if grouped else None
+        for tool in children:
+            if isinstance(tool, dict) and isinstance(name := tool.get("name"), str) and name in ("exec", "wait"):
+                # Namespace metadata is local-only. Two declarations with the
+                # same wire name would be ambiguous after normal serialization.
+                declarations[name] = None if name in declarations else (namespace, tool.get("type"))
+    return {
+        (call, name)
+        for name, kind, call in (("exec", "custom", "custom_tool_call"), ("wait", "function", "function_call"))
+        if declarations.get(name) == ("functions", kind)
+    }
+
+
+def _native_lite_quota_setup(items: list[JsonValue]) -> tuple[int, list[JsonValue]] | None:
+    """Validate the original Lite prefix before projecting response-owned items."""
+    prefix: list[JsonValue] = []
+    awaiting_answer = False
+    declared_calls: set[tuple[str, str]] = set()
+    for index, item in enumerate(items):
+        if not isinstance(item, dict) or ("id" in item and not _is_nonblank_string(item["id"])):
+            return None
+        kind = item.get("type")
+        if index == 0:
+            tools = item.get("tools")
+            if (
+                kind != "additional_tools"
+                or item.get("role") != "developer"
+                or set(item) - {"id", "role", "tools", "type"}
+                or not isinstance(tools, list)
+                or not tools
+                or not _tool_search_output_tools_are_account_neutral(tools)
+            ):
+                return None
+            declared_calls = _declared_code_mode_calls(tools)
+        elif item.get("role") == "developer":
+            content = item.get("content")
+            if (
+                index != len(prefix)
+                or kind != "message"
+                or set(item) - {"id", "role", "content", "type"}
+                or not isinstance(content, list)
+                or not all(isinstance(part, dict) and part.get("type") == "input_text" for part in content)
+                or not _message_has_valid_account_neutral_content(item)
+            ):
+                return None
+        else:
+            if index == len(prefix) and (kind != "message" or item.get("role") != "user"):
+                return None
+            if "namespace" in item:
+                name = item.get("name")
+                if (
+                    item["namespace"] != "functions"
+                    or not isinstance(kind, str)
+                    or not isinstance(name, str)
+                    or (kind, name) not in declared_calls
+                    or not _is_nonblank_string(item.get("call_id"))
+                ):
+                    return None
+            if kind == "message":
+                # A progress update belongs to the transcript, but only a
+                # subsequent answer may close that exchange before fresh input.
+                if item.get("role") == "assistant":
+                    awaiting_answer = item.get("phase") == "commentary"
+                elif item.get("role") != "user" or item.get("phase") is not None or awaiting_answer:
+                    return None
+            elif kind == "reasoning":
+                if set(item) - {"id", "type", "status", "summary", "encrypted_content"}:
+                    return None
+            elif not _is_one_of(kind, _TOOL_CALL_TYPES) and not _is_one_of(kind, _TOOL_CALL_TYPE_BY_OUTPUT_TYPE):
+                return None
+            if item.get("status") not in (None, "completed"):
+                return None
+            continue
+        prefix.append({key: value for key, value in item.items() if key != "id"})
+    if len(prefix) < 2 or awaiting_answer:
+        return None
+    return len(prefix), prefix
 
 
 def project_responses_input_retaining_prior_output(
