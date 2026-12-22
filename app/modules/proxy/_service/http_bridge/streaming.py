@@ -940,6 +940,7 @@ class _HTTPBridgeStreamingMixin:
         client_ip: str | None = None,
         enforce_openai_sdk_contract: bool = True,
         http_bridge_active: bool | None = None,
+        direct_stream_started: asyncio.Event | None = None,
         capacity_startup_wait_event: asyncio.Event | None = None,
         capacity_startup_ready_event: asyncio.Event | None = None,
     ) -> AsyncIterator[str]:
@@ -966,6 +967,7 @@ class _HTTPBridgeStreamingMixin:
             client_ip=client_ip,
             enforce_openai_sdk_contract=enforce_openai_sdk_contract,
             http_bridge_active=http_bridge_active,
+            direct_stream_started=direct_stream_started,
             capacity_startup_wait_event=capacity_startup_wait_event,
             capacity_startup_ready_event=capacity_startup_ready_event,
         )
@@ -992,6 +994,7 @@ class _HTTPBridgeStreamingMixin:
         client_ip: str | None = None,
         enforce_openai_sdk_contract: bool = True,
         http_bridge_active: bool | None = None,
+        direct_stream_started: asyncio.Event | None = None,
         capacity_startup_wait_event: asyncio.Event | None = None,
         capacity_startup_ready_event: asyncio.Event | None = None,
     ) -> AsyncIterator[str]:
@@ -1082,6 +1085,8 @@ class _HTTPBridgeStreamingMixin:
                 runtime_config = dataclasses.replace(runtime_config, enabled=False)
             force_upstream_stream_transport = "http"
         if not runtime_config.enabled:
+            if direct_stream_started is not None:
+                direct_stream_started.set()
             stream_with_retry = cast(Callable[..., AsyncIterator[str]], self._stream_with_retry)
             async for line in stream_with_retry(
                 payload,
@@ -1096,6 +1101,7 @@ class _HTTPBridgeStreamingMixin:
                 rewritten_file_account_id=rewritten_file_account_id,
                 file_account_resolution_complete=True,
                 upstream_stream_transport_override=force_upstream_stream_transport,
+                issued_turn_state=downstream_turn_state if not forwarded_request else None,
                 client_ip=client_ip,
                 enforce_openai_sdk_contract=enforce_openai_sdk_contract,
             ):
@@ -1263,6 +1269,8 @@ class _HTTPBridgeStreamingMixin:
                     )
         if not bridge_transport_unavailable:
             return
+        if direct_stream_started is not None:
+            direct_stream_started.set()
         logger.warning(
             "stream_responses http bridge upstream unavailable; retrying over http upstream transport request_id=%s",
             request_id,
@@ -1281,6 +1289,7 @@ class _HTTPBridgeStreamingMixin:
             rewritten_file_account_id=rewritten_file_account_id,
             file_account_resolution_complete=True,
             upstream_stream_transport_override="http",
+            issued_turn_state=downstream_turn_state if not forwarded_request else None,
             client_ip=client_ip,
             enforce_openai_sdk_contract=enforce_openai_sdk_contract,
         ):

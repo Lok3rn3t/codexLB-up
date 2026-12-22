@@ -2,7 +2,7 @@
 
 ### Requirement: OpenAI-compatible catalog advertises built-in audio transcription
 
-`GET /v1/models` and `GET /v1/models/{model_id}` SHALL expose the built-in `gpt-4o-transcribe` when the key's model visibility policy permits it, independently of Codex model-registry refresh. They SHALL preserve an existing visible entry with the same ID and emit the ID only once. The built-in entry SHALL advertise `api_types: ["audio_transcriptions"]`. The service MUST NOT add it to the Codex-native catalog or advertise `gpt-transcribe` as a built-in model.
+OpenAI-compatible list and lookup MUST expose `gpt-4o-transcribe` when key policy permits it, even before a registry refresh. They MUST preserve any visible entry with that ID exactly once. The built-in entry MUST declare `api_types: ["audio_transcriptions"]` and MUST stay out of Codex-native discovery. The proxy MUST NOT advertise `gpt-transcribe` as a built-in model.
 
 #### Scenario: An audio client discovers the subscription model
 

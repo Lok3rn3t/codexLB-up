@@ -1978,6 +1978,66 @@ def test_compact_trimming_elides_data_url_inside_string_tool_output():
     assert "data:image/png;base64" not in output
 
 
+def test_compact_retains_answered_image_text_only_on_the_compact_wire():
+    text = {"type": "input_text", "text": "Compare with data:image/png;base64,AAAA"}
+    remote = {"type": "input_image", "image_url": "https://example.com/reference.png"}
+    file = {"type": "input_file", "file_id": "file-example"}
+    small = {"type": "input_image", "image_url": "data:image/png;base64,AAAA"}
+    large = {"type": "input_image", "image_url": "data:image/png;base64," + "A" * 410_000}
+    pinned = {**small, "file_id": "file-pinned"}
+    items = [
+        {"role": "user", "content": [small]},
+        {"role": "assistant", "content": [{"type": "output_text", "text": "Reference received."}]},
+        {"role": "user", "content": [text, large, remote, file, large, pinned]},
+        {"role": "assistant", "content": [{"type": "output_text", "text": "Both diagrams agree."}]},
+    ]
+    payload = {"model": "gpt-5.6-sol", "instructions": "", "input": items}
+    request = ResponsesCompactRequest.model_validate(payload)
+    original = deepcopy(request.input)
+    compact = request.to_payload()["input"]
+
+    assert isinstance(compact, list)
+    assert compact[:2] == items[:2] and compact[-1] == items[-1]
+    message = compact[2]
+    assert isinstance(message, dict)
+    parts = message["content"]
+    assert isinstance(parts, list)
+    assert parts[0] == text and parts[2:4] == [remote, file] and parts[5] == pinned
+    for index in (1, 4):
+        part = parts[index]
+        assert isinstance(part, dict) and part["type"] == "input_text"
+        assert "Omitted inline image bytes" in str(part["text"])
+    assert _estimated_json_tokens(compact) <= _MAX_COMPACT_UPSTREAM_ESTIMATED_TOKENS
+    assert request.input == original
+    assert request.to_payload()["input"] == compact
+    assert ResponsesRequest.model_validate(payload).to_payload()["input"] == items
+
+
+@pytest.mark.parametrize("reply", [{"status": "in_progress"}, {"phase": "commentary"}, {"content": ""}])
+def test_compact_does_not_treat_progress_as_an_answer_to_an_image(reply):
+    items = [
+        {"role": "user", "content": [{"type": "input_image", "image_url": "data:image/png;base64," + "A" * 410_000}]},
+        {"role": "assistant", "content": "Checking.", **reply},
+    ]
+    request = ResponsesCompactRequest.model_validate({"model": "gpt-5.6-sol", "instructions": "", "input": items})
+    compact = request.to_payload()["input"]
+    assert "Omitted inline image bytes" not in json.dumps(compact)
+
+
+@pytest.mark.parametrize("trigger", [False, True])
+def test_compact_does_not_elide_an_unanswered_oversized_user_image(trigger):
+    items = [
+        {"role": "assistant", "content": "Show me the screenshot."},
+        {"role": "user", "content": [{"type": "input_image", "image_url": "data:image/png;base64," + "A" * 410_000}]},
+    ]
+    if trigger:
+        items.append({"type": "compaction_trigger"})
+    request = ResponsesCompactRequest.model_validate({"model": "gpt-5.6-sol", "instructions": "", "input": items})
+    with pytest.raises(ClientPayloadError) as exc:
+        request.to_payload()
+    assert exc.value.code == "responses_compact_input_too_large"
+
+
 def test_compact_trimming_keeps_latest_unobserved_user_inline_image():
     latest_image = {
         "type": "input_image",

@@ -654,8 +654,8 @@ def _safe_retry_after_header(headers: Mapping[str, object] | None) -> str | None
                 break
     if not isinstance(value, str):
         return None
-    normalized = value.strip()
-    if not normalized or len(normalized) > 128 or "\r" in normalized or "\n" in normalized:
+    normalized = value.strip(" \t")
+    if not normalized or len(normalized) > 128 or not normalized.isascii() or not normalized.isprintable():
         return None
     if normalized.isdecimal():
         return normalized

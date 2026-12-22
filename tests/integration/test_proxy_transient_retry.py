@@ -37,6 +37,7 @@ from app.modules.proxy._service import observability as proxy_observability_modu
 from app.modules.proxy.account_cache import get_account_selection_cache
 from app.modules.usage import updater as usage_updater_module
 from app.modules.usage.repository import UsageRepository
+from tests.fixtures.native_lite import native_lite_code_mode_turn, native_lite_turn
 
 pytestmark = pytest.mark.integration
 
@@ -1273,6 +1274,221 @@ async def test_stream_first_event_429_with_owner_state_transparently_fails_over(
         "message",
     ]
     assert all(isinstance(item, dict) and "id" not in item for item in second_input)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delivery", ["status", "sse", "completed_progress", "code_mode"])
+async def test_native_lite_quota_handoff_keeps_context_without_client_retry(async_client, monkeypatch, delivery):
+    await _import_account(async_client, "acc_lite_a", "lite-a@example.com")
+    await _import_account(async_client, "acc_lite_b", "lite-b@example.com")
+    seen = []
+
+    async def send(payload, headers, access_token, account_id, **kwargs):
+        if delivery == "code_mode":
+            assert payload.input[4]["namespace"] == payload.input[6]["namespace"] == "functions"
+        seen.append((account_id, payload.to_payload()))
+        if len(seen) == 1:
+            error = openai_error("usage_limit_reached", "Usage limit reached")
+            if delivery in ("status", "code_mode"):
+                raise ProxyResponseError(429, error, failure_phase="status")
+            yield _sse_event({"type": "response.failed", "response": error})
+            return
+        yield _success_sse_event("resp_lite_retry")
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", send)
+    data = native_lite_code_mode_turn() if delivery == "code_mode" else native_lite_turn()
+    if delivery == "completed_progress":
+        answer = data["input"][-2]
+        answer["phase"] = "final_answer"
+        data["input"].insert(-2, {**answer, "phase": "commentary", "id": "msg_progress"})
+    result = await async_client.post("/backend-api/codex/responses", headers={"originator": "codex_exec"}, json=data)
+    assert result.status_code == 200
+    assert len(seen) == 2 and seen[0][0] != seen[1][0]
+    expected = seen[0][1]
+    for item in expected["input"]:
+        item.pop("id", None)
+    assert seen[1][1] == expected
+    assert "response.failed" not in result.text
+    assert result.text.count("resp_lite_retry") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["same", "expired_owner", "sdk", "changed"])
+async def test_lite_handoff_prefix_is_scoped_to_the_replacement_dispatch(async_client, monkeypatch, mode):
+    from app.modules.proxy._service.http_bridge import streaming as bridge_streaming
+    from tests.integration.test_http_responses_bridge import _install_bridge_settings
+
+    _install_bridge_settings(monkeypatch, enabled=True)
+    monkeypatch.setattr(bridge_streaming, "_ws_transport_payload_budget_bytes", lambda: 1)
+    for index in range(3 if mode == "expired_owner" else 2):
+        await _import_account(async_client, f"acc_lite_{index}", f"lite-{index}@example.com")
+    seen = []
+
+    async def send(payload, headers, access_token, account_id, **kwargs):
+        seen.append((account_id, payload.to_payload()["input"]))
+        if len(seen) == 1 or (mode == "expired_owner" and len(seen) == 4):
+            raise ProxyResponseError(429, openai_error("usage_limit_reached", "Limit reached"), failure_phase="status")
+        yield _success_sse_event(f"resp_lite_{len(seen)}")
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", send)
+    path = "/backend-api/codex/responses"
+    data = native_lite_turn()
+    metadata = data["client_metadata"]
+    headers = {"originator": "codex_exec", "thread-id": metadata["thread_id"], "session_id": metadata["session_id"]}
+    old = {"type": "reasoning", "id": "rs_first", "summary": [], "encrypted_content": "old"}
+    data["input"].insert(4, old)
+    first = await async_client.post(path, headers=headers, json=data)
+    assert first.status_code == 200
+    assert len(seen) == 2 and seen[0][0] != seen[1][0]
+    assert old in seen[0][1] and old not in seen[1][1]
+
+    token = first.headers["x-codex-turn-state"]
+    assert token.startswith("http_turn_")
+    retry_headers = {**headers, "x-codex-turn-state": token}
+    retry = await async_client.post(path, headers=retry_headers, json=data)
+    assert retry.status_code == 200
+    assert len(seen) == 3 and seen[2] == seen[1]
+    metadata["turn_id"] = "12345678-1234-4000-8000-012345678909"
+    suffix = [
+        {**old, "id": "rs_second", "encrypted_content": "fresh"},
+        {**data["input"][-2], "id": "msg_second_answer"},
+        {**data["input"][-1], "id": "msg_third_user"},
+    ]
+    data["input"].extend(suffix)
+    if mode == "sdk":
+        headers["x-stainless-lang"] = "python"
+    if mode == "changed":
+        data["input"][1]["content"][0]["text"] = "Revised instructions"
+    later = await async_client.post(path, headers=headers, json=data)
+    assert later.status_code == 200
+    assert seen[3][0] == seen[1][0]
+    assert seen[3][1] == (data["input"] if mode in {"changed", "sdk"} else [*seen[1][1], *suffix])
+    if mode == "expired_owner":
+        assert len(seen) == 5 and len({owner for owner, _ in seen}) == 3
+        assert all("id" not in item and item["type"] != "reasoning" for item in seen[4][1])
+        assert (await async_client.post(path, headers=headers, json=data)).status_code == 200
+        assert len(seen) == 6 and seen[5] == seen[4]
+    else:
+        assert len(seen) == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    ["full", "sdk", "wrong_turn", "wrong_key", "changed", "other_session", "envelope", "timing", "disabled", "token"],
+)
+async def test_http_retry_of_quota_rejected_websocket_delta(async_client, monkeypatch, case):
+    from app.dependencies import get_proxy_service_for_app
+    from app.modules.proxy._service.websocket.quota_reconnect import completed_lite_history, record_quota_rejection
+
+    for name in ("original", "replacement"):
+        await _import_account(async_client, f"acc_{name}", f"{name}@example.com")
+    owner = generate_unique_account_id("acc_original", "original@example.com")
+    data = native_lite_turn()
+    metadata = data["client_metadata"]
+    headers = {"originator": "codex_exec", "thread-id": metadata["thread_id"], "session-id": metadata["session_id"]}
+    service = get_proxy_service_for_app(async_client._transport.app)
+    state = service._websocket_continuity_state_for_request(headers, api_key=None, codex_session_affinity=True)
+    upstream = proxy_module._WebSocketUpstreamControl()
+    items = data["input"]
+    request = proxy_module._WebSocketRequestState(
+        request_id="req_original",
+        model=data["model"],
+        responses_lite_model=data["model"],
+        service_tier=None,
+        reasoning_effort="xhigh",
+        api_key_reservation=None,
+        started_at=0.0,
+        lite_client_input=(4, proxy_module._fingerprint_input_items(items[:4])),
+    )
+    state.lite_history = completed_lite_history(state, request, upstream, items[4:5])
+    state.last_completed_connection_id = upstream.connection_id
+    proxy_module._record_websocket_continuity_completion(state, request_state=request, response_id="resp_owner")
+    request.previous_response_id = "resp_owner"
+    request.preferred_account_id = owner
+    request.lite_client_input = (1, proxy_module._fingerprint_input_items(items[-1:]))
+    request.request_text = json.dumps({"client_metadata": metadata})
+    record_quota_rejection(
+        state, request, connection_id=upstream.connection_id, account_id=owner, code="usage_limit_reached"
+    )
+    assert state.quota_rejection is not None
+    if case == "sdk":
+        headers["x-stainless-lang"] = "python"
+    if case == "wrong_turn":
+        metadata["turn_id"] = metadata["session_id"]
+    if case == "wrong_key":
+        service._websocket_continuity_index = {
+            (k, "key_other"): value for (k, _), value in service._websocket_continuity_index.items()
+        }
+    if case == "changed":
+        items[-2]["content"][0]["text"] = "Rewritten"
+    if case == "other_session":
+        headers["session-id"] = metadata["turn_id"]
+    if case == "envelope":
+        data["type"] = "response.create"
+    if case == "timing":
+        metadata["x-codex-ws-stream-request-start-ms"] = "1700000000001"
+    if case == "disabled":
+        setting = await async_client.put("/api/settings", json={"deterministicFailoverEnabled": False})
+        assert setting.status_code == 200
+    if case == "token":
+        headers["x-codex-turn-state"] = "http_turn_" + "5" * 32
+    seen = []
+    selections = []
+    select_owner = service._select_account_with_budget_compatible
+
+    async def select(*args, **kwargs):
+        selections.append(set(kwargs["exclude_account_ids"]))
+        return await select_owner(*args, **kwargs)
+
+    async def send(payload, headers, access_token, account_id, **kwargs):
+        seen.append((account_id, payload.to_payload()["input"]))
+        yield _success_sse_event("resp_replacement")
+
+    monkeypatch.setattr(service, "_select_account_with_budget_compatible", select)
+    monkeypatch.setattr(proxy_module, "core_stream_responses", send)
+    response = await async_client.post("/backend-api/codex/responses", headers=headers, json=data)
+    assert response.status_code == 200 and "resp_replacement" in response.text
+    assert len(seen) == 1
+    if case == "full":
+        assert selections == [{owner}]
+        assert seen[0][0] == "acc_replacement"
+        assert seen[0][1] == [{key: value for key, value in item.items() if key != "id"} for item in items]
+        assert state.quota_rejection is None and state.last_completed_response_id is None
+    else:
+        assert selections == [set()]
+        assert seen[0][1] == items
+        assert state.quota_rejection is not None and state.last_completed_response_id == "resp_owner"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["disabled", "sdk", "visible", "opaque"])
+async def test_native_lite_handoff_keeps_retry_boundaries(async_client, monkeypatch, mode):
+    await _import_account(async_client, "acc_limit_a", "limit-a@example.com")
+    await _import_account(async_client, "acc_limit_b", "limit-b@example.com")
+    data = native_lite_turn()
+    headers = {"originator": "codex_exec"}
+    if mode == "disabled":
+        settings = await async_client.put("/api/settings", json={"deterministicFailoverEnabled": False})
+        assert settings.status_code == 200
+    if mode == "sdk":
+        headers["x-stainless-lang"] = "python"
+    if mode == "opaque":
+        data["input"].insert(4, {"type": "compaction", "encrypted_content": "private"})
+    attempts = []
+
+    async def send(payload, headers, access_token, account_id, **kwargs):
+        attempts.append(account_id)
+        if mode == "visible":
+            yield _sse_event({"type": "response.created", "response": {"id": "resp_started"}})
+            yield _sse_event({"type": "response.output_text.delta", "delta": "Visible"})
+        yield _sse_event({"type": "response.failed", "response": openai_error("usage_limit_reached", "Busy")})
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", send)
+    result = await async_client.post("/backend-api/codex/responses", headers=headers, json=data)
+    assert len(attempts) == 1
+    assert "usage_limit_reached" in result.text
+    assert "response.completed" not in result.text
 
 
 @pytest.mark.asyncio

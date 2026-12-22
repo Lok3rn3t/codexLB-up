@@ -57,6 +57,7 @@ class OpenAIErrorDetail(TypedDict, total=False):
     type: str
     code: str
     param: JsonValue
+    headers: dict[str, str]
     plan_type: str
     resets_at: int | float
     resets_in_seconds: int | float

@@ -526,6 +526,12 @@ A refresh MUST synchronize changed package and toolchain pins with their generat
 - **THEN** frozen installs use the checked-in resolutions
 - **AND** container publication still checks both supported architectures and upgrade compatibility
 
+#### Scenario: Refreshing the native egress worker
+
+- **WHEN** a release updates the native worker dependency graph
+- **THEN** a locked build retains the configured native trust roots, proxy support and WebSocket compression
+- **AND** building and testing the workspace with the pinned Rust toolchain leaves `Cargo.lock` unchanged
+
 ### Requirement: PostgreSQL upgrade helper updates preserve supported platforms
 
 The opt-in Compose PostgreSQL upgrade service MUST pin the selected PostgreSQL major by a verified image index digest. An image refresh MUST preserve the supported Linux amd64 and arm64 targets and keep the existing database volume layout intact.

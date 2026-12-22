@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from hashlib import sha256
 from typing import Protocol
 
 from app.core.clients.proxy import ProxyResponseError
 from app.core.errors import openai_error
+from app.core.types import JsonValue
 
 # Shared by Python routing and the SQLite/PostgreSQL alias cleanup predicate.
 # Require the entire token, including the lowercase uuid4().hex suffix.
@@ -35,6 +37,12 @@ _HTTP_BRIDGE_SESSION_AFFINITY_HEADERS = frozenset(
     }
 )
 logger = logging.getLogger("app.modules.proxy.continuity")
+
+
+def fingerprint_input_items(items: Sequence[JsonValue]) -> str:
+    """Return stable SHA-256 fingerprint for input list canonical JSON."""
+    canonical = json.dumps(list(items), ensure_ascii=True, separators=(",", ":"), sort_keys=True)
+    return sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def make_http_bridge_account_neutral_replay_key(nonce: str) -> tuple[str, str]:

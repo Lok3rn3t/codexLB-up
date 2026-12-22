@@ -465,6 +465,13 @@ from app.modules.proxy._service.websocket.helpers import (
     _wrapped_websocket_error_event,
 )
 from app.modules.proxy._service.websocket.protocol import _WebSocketServiceProtocol
+from app.modules.proxy._service.websocket.quota_reconnect import (
+    completed_lite_history,
+    empty_prewarm_anchor,
+    native_lite_reconnect_allowed,
+    project_quota_reconnect,
+    record_quota_rejection,
+)
 from app.modules.proxy.account_cache import get_routing_availability_cache, is_account_routing_unavailable
 from app.modules.proxy.account_eligibility import account_access_token_expires_at, reauth_account_is_routing_blocked
 from app.modules.proxy.affinity import (
@@ -508,6 +515,7 @@ from app.modules.proxy.http_bridge_forwarding import (
 from app.modules.proxy.http_bridge_forwarding import (
     OwnerForwardRelayFailure as OwnerForwardRelayFailure,
 )
+from app.modules.proxy.lite_handoff import transferred_prefix
 from app.modules.proxy.load_balancer import (
     AccountLease,
     _effective_model_service_tier,
@@ -1544,12 +1552,18 @@ class _WebSocketMixin:
         settings = await _facade().get_settings_cache().get()
         # C2-3 resilience toggles: bound for this connection's task; every
         # upstream connect rebinds from a fresh snapshot.
-        bind_resilience_toggles(settings, startup_settings=runtime_settings)
+        resilience = bind_resilience_toggles(settings, startup_settings=runtime_settings)
         prefer_earlier_reset = settings.prefer_earlier_reset_accounts
         sticky_threads_enabled = settings.sticky_threads_enabled
         openai_cache_affinity_max_age_seconds = settings.openai_cache_affinity_max_age_seconds
         tier_policy = service_tier_policy_from_settings(settings)
         routing_strategy = _facade()._routing_strategy(settings)
+        allow_quota_reconnect = (
+            codex_session_affinity
+            and resilience.deterministic_failover_enabled
+            and routing_strategy != "single_account"
+            and native_lite_reconnect_allowed(headers)
+        )
         pending_requests: deque[_WebSocketRequestState] = deque()
         pending_lock = anyio.Lock()
         client_send_lock = anyio.Lock()
@@ -1894,6 +1908,7 @@ class _WebSocketMixin:
                                     **tier_policy,
                                     api_key=api_key,
                                     continuity_state=continuity_state,
+                                    allow_quota_reconnect=allow_quota_reconnect,
                                     upstream_connection_id=upstream_control.connection_id
                                     if upstream_control is not None and not upstream_control.reconnect_requested
                                     else None,
@@ -1938,6 +1953,7 @@ class _WebSocketMixin:
                                         **tier_policy,
                                         api_key=api_key,
                                         continuity_state=continuity_state,
+                                        allow_quota_reconnect=allow_quota_reconnect,
                                         upstream_connection_id=upstream_control.connection_id
                                         if upstream_control is not None and not upstream_control.reconnect_requested
                                         else None,
@@ -2905,6 +2921,8 @@ class _WebSocketMixin:
                                         error_type="server_error",
                                     ),
                                 )
+                            if request_state.lite_handoff is not None:
+                                proxy._lite_handoffs.remember(request_state.lite_handoff, account.id)
                             request_state.response_create_sent_at = clock.monotonic()
                         with _websocket_archive_request_context(archive_request_id):
                             await upstream.send_text(text_data)
@@ -3280,6 +3298,7 @@ class _WebSocketMixin:
         prohibit_ultrafast_mode: bool = False,
         continuity_state: "_WebSocketContinuityState | None" = None,
         upstream_connection_id: str | None = None,
+        allow_quota_reconnect: bool = False,
         useragent: str | None = None,
         useragent_group: str | None = None,
         conversation_id: str | None = None,
@@ -3435,6 +3454,32 @@ class _WebSocketMixin:
                 api_key_id=refreshed_api_key.id if refreshed_api_key is not None else None,
                 upstream_connection_id=upstream_connection_id,
             )
+        quota_rejection = None
+        quota_reconnect_input = None
+        lite_handoff = None
+        if (
+            allow_quota_reconnect
+            and not goal_restart_full_resend
+            and upstream_connection_id is None
+            and continuity_state is not None
+            and continuity_state.quota_rejection is not None
+            and rewritten_file_account_id is None
+            and not capability_intent.required_capabilities
+        ):
+            fresh_input = project_quota_reconnect(continuity_state, responses_payload, headers)
+            if fresh_input is not None:
+                quota_rejection = continuity_state.quota_rejection
+                client_items = cast(list[JsonValue], responses_payload.input)
+                quota_reconnect_input = (len(client_items), _facade()._fingerprint_input_items(client_items))
+                lite_handoff = transferred_prefix(
+                    responses_payload,
+                    headers,
+                    api_key_id=refreshed_api_key.id if refreshed_api_key is not None else None,
+                    projected_count=len(fresh_input),
+                    fingerprint=quota_reconnect_input[1],
+                )
+                responses_payload = responses_payload.model_copy(update={"input": fresh_input})
+                session_anchor = None
         if session_anchor is not None:
             # Keep the coverage of this selected completion across admission
             # awaits, which can let another turn update shared continuity.
@@ -3523,6 +3568,12 @@ class _WebSocketMixin:
         request_state.raw_source_model = raw_source_model
         request_state.source_route_excluded = source_route_excluded
         request_state.responses_lite_model = next_responses_lite_model
+        if quota_rejection is not None:
+            request_state.excluded_account_ids.add(quota_rejection.account_id)
+            request_state.lite_client_input = quota_reconnect_input
+            request_state.lite_handoff = lite_handoff
+        elif allow_quota_reconnect and next_responses_lite_model and request_state.input_full_fingerprint:
+            request_state.lite_client_input = (request_state.input_item_count, request_state.input_full_fingerprint)
         request_state.expose_stale_previous_response_classifier = codex_session_affinity
         request_state.require_security_work_authorized = capability_route.require_security_work_authorized
         request_state.durable_capability_lineage_required = capability_route.require_security_work_authorized
@@ -3621,6 +3672,9 @@ class _WebSocketMixin:
             api_key=api_key,
             synthesized_turn_state=synthesized_turn_state,
         )
+        if quota_rejection is not None and affinity_policy.codex_session_source == "thread_header":
+            # A later oversized turn can immediately leave this socket for HTTP.
+            affinity_policy = replace(affinity_policy, reallocate_sticky=True)
         affinity_observation = AffinityObservation.from_policy(
             affinity_policy,
             synthesized_turn_state=synthesized_turn_state,
@@ -6068,16 +6122,27 @@ class _WebSocketMixin:
         )
         if (
             not accepted_lifecycle_replay
+            and retry_error_code is not None
             and retry_error_code in _facade()._WEBSOCKET_TRANSPARENT_REPLAY_ERROR_CODES
             and request_state.previous_response_id is not None
             and request_state.preferred_account_id is not None
             and not retry_safe_previous_response_not_found
             and not retry_safe_owner_replay
         ):
-            await proxy._handle_stream_error(
-                account,
-                {"message": _websocket_event_error_message(event_type, payload) or "Upstream error"},
-                retry_error_code,
+            if codex_session_affinity and continuity_state is not None:
+                record_quota_rejection(
+                    continuity_state,
+                    request_state,
+                    connection_id=upstream_control.connection_id,
+                    account_id=account.id,
+                    code=retry_error_code,
+                )
+            await _record_or_defer_websocket_accepted_replay_health(
+                proxy,
+                request_state,
+                account=account,
+                error_message=_websocket_event_error_message(event_type, payload),
+                error_code=retry_error_code,
             )
             event, payload, event_type, downstream_text = _rewrite_websocket_previous_response_owner_unavailable_event(
                 request_state=request_state,
@@ -6254,15 +6319,23 @@ class _WebSocketMixin:
             and completed_usage is not None
             and completed_usage.output_tokens == 0
         )
-        if event_type == "response.completed" and continuity_state is not None and not completed_empty_prewarm:
-            continuity_state.last_completed_connection_id = upstream_control.connection_id
+        if event_type == "response.completed" and continuity_state is not None:
             completed_response = payload.get("response") if payload is not None else None
-            _record_websocket_continuity_completion(
-                continuity_state,
-                request_state=request_state,
-                response_id=response_id,
-                output=completed_response.get("output") if isinstance(completed_response, dict) else None,
-            )
+            output = completed_response.get("output") if isinstance(completed_response, dict) else None
+            if completed_empty_prewarm:
+                upstream_control.empty_prewarm = empty_prewarm_anchor(request_state, response_id, output)
+            else:
+                continuity_state.lite_history = completed_lite_history(
+                    continuity_state, request_state, upstream_control, output
+                )
+                continuity_state.last_completed_connection_id = upstream_control.connection_id
+                _record_websocket_continuity_completion(
+                    continuity_state,
+                    request_state=request_state,
+                    response_id=response_id,
+                    output=output,
+                )
+                upstream_control.empty_prewarm = None
 
         if request_state is not None and event_type in {"response.failed", "error"}:
             if event_type == "error":

@@ -676,18 +676,18 @@ async def _record_or_defer_websocket_accepted_replay_health(
     error_message: str | None,
     error_code: str,
 ) -> None:
-    """Penalize the account an accepted replay leaves, now or after settlement.
+    """Apply a replay or owner rejection penalty once settlement permits it.
 
-    The accepted request keeps its API-key reservation open across the
-    re-send, and account health must not be written while a reservation is
-    unsettled (api-keys spec settlement-ordering invariant; bridge parity with
+    A failed owner-bound request can still hold a reservation, just as an
+    accepted replay does across a resend. Account health must not be
+    written while a reservation is unsettled (api-keys spec settlement-ordering invariant; bridge parity with
     ``_handle_or_defer_precreated_stream_health``). A keyed request queues the
     classified penalty on its state; ``_finalize_websocket_request_state`` and
     ``_release_websocket_request_state_reservation`` drain it once the
     reservation settles or is released. Unkeyed requests write immediately.
     ``account_health_error_handled`` is deliberately not set: the staged
-    terminal is never finalized on this surface, so a later terminal belongs to
-    the replacement attempt and earns its own penalty.
+    replay terminal is suppressed and a later terminal belongs to the
+    replacement attempt. A rejected owner instead surfaces a neutral error.
     """
     error: UpstreamError = {"message": error_message or "Upstream error"}
     if request_state.api_key_reservation is not None:
@@ -712,6 +712,8 @@ def _prepare_websocket_request_state_for_account_switch(
 def _retire_websocket_continuity_anchor(continuity_state: _WebSocketContinuityState) -> None:
     """Drop the completed-response anchor and the state that only exists for it."""
     continuity_state.last_completed_response_id = None
+    continuity_state.lite_history = None
+    continuity_state.quota_rejection = None
     continuity_state.last_reasoning_turn = None
     continuity_state.last_reasoning_model = None
     continuity_state.last_completed_connection_id = None
@@ -893,6 +895,7 @@ def _record_websocket_continuity_completion(
     # is cleared rather than left stale when the completed turn cannot
     # provide one.
     continuity_state.last_completed_response_id = response_id
+    continuity_state.quota_rejection = None
     continuity_state.output_prefix = request_state.completed_outputs.finish(response_id, output)
     continuity_state.last_reasoning_turn = request_state.reasoning_turn
     continuity_state.last_reasoning_model = request_state.model

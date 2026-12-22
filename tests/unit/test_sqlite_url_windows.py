@@ -110,7 +110,7 @@ class TestSqlitePathFromUrlWindows:
         path = sqlite_db_path_from_url(url)
 
         assert path is not None
-        assert str(path) == "C:/Users/me/.codex-lb/store.db"
+        assert path.as_posix() == "C:/Users/me/.codex-lb/store.db"
         assert normalize_sqlite_url(url) == "sqlite:///C:/Users/me/.codex-lb/store.db"
 
     def test_decodes_lowercase_encoded_drive_with_unescaped_separators(self) -> None:
@@ -119,7 +119,7 @@ class TestSqlitePathFromUrlWindows:
         path = sqlite_db_path_from_url(url)
 
         assert path is not None
-        assert str(path) == "c:/Users/me/.codex-lb/store.db"
+        assert path.as_posix() == "c:/Users/me/.codex-lb/store.db"
         assert normalize_sqlite_url(url) == "sqlite:///c:/Users/me/.codex-lb/store.db"
 
     def test_preserves_literal_percent_sequences_from_data_dir_defaults(self) -> None:
@@ -128,7 +128,7 @@ class TestSqlitePathFromUrlWindows:
         path = sqlite_db_path_from_url(url)
 
         assert path is not None
-        assert str(path) == "/var/lib/codex%20lb/store.db"
+        assert path.as_posix() == "/var/lib/codex%20lb/store.db"
         assert normalize_sqlite_url(url) == url
 
     def test_normalize_preserves_query_and_fragment(self) -> None:
@@ -213,7 +213,7 @@ class TestSqlitePathFromUrlWindows:
         path = sqlite_db_path_from_url(url)
 
         assert path is not None
-        assert str(path) == "c:/cache.db"
+        assert path.as_posix() == "c:/cache.db"
         assert normalize_sqlite_url(url) == "sqlite+aiosqlite:///c:/cache.db"
 
 

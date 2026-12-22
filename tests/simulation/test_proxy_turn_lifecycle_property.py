@@ -63,7 +63,7 @@ callbacks.
 The canaries at the bottom plant production-shaped bugs (a detach that
 releases ownership it does not hold, an abort path that never settles, a
 dropped reservation release, a post-settlement retry that reacquires, and a
-lease release that re-shields a pending task) and assert that the checker
+lease release that leaves cleanup callbacks on a pending task) and assert that the checker
 rejects each one by the invariant it violates. A checker that cannot catch a
 planted bug proves nothing.
 """
@@ -93,7 +93,7 @@ from tests.simulation.test_anyio_lock_cancelled_waiter import (
     ANYIO_LOCK_RELEASE_SKIPS_CANCELLED_WAITERS,
     ANYIO_LOCK_WEDGE_REASON,
 )
-from tests.simulation.virtual_time import ABANDONED_SHIELD_ORACLE_SUPPORTED, VirtualClock, VirtualScheduler
+from tests.simulation.virtual_time import VirtualClock, VirtualScheduler, cancelled_shield_retains_callback
 
 pytestmark = pytest.mark.unit
 
@@ -792,22 +792,28 @@ class _RetryReacquiresAfterSettlementBridgeTurn(_ProductionBridgeTurn):
 
 
 class _ReshieldingLeaseReleaseBridgeTurn(_ProductionBridgeTurn):
-    """Toy turn whose account lease release re-shields a pending task.
+    """Exercise real shield cancellation during account lease release."""
 
-    Each abandoned ``asyncio.shield`` attempt leaves one done callback behind
-    on the still-pending inner task (Python 3.14), the growth pattern behind
-    the 2026-08-30 event-loop livelock. The functional outcome is unaffected,
-    so only the abandoned-shield oracle sampled by the scheduler can reject it,
-    and only on an interpreter where the residue exists.
-    """
+    def _abandon_shield(self, inner: asyncio.Task[None]) -> None:
+        asyncio.shield(inner).cancel()
 
     async def _release_account_create_lease(self, lease: object) -> None:
         assert lease == "account-create-lease"
         inner = self.scheduler.create_task(self.scheduler.sleep(self.latency.account_lease_release))
         for _ in range(3):
-            asyncio.shield(inner).cancel()
+            self._abandon_shield(inner)
         await inner
         self.account_releases += 1
+
+
+class _LeakingShieldLeaseReleaseBridgeTurn(_ReshieldingLeaseReleaseBridgeTurn):
+    """Plant the historical cleanup callback even when asyncio removes it correctly."""
+
+    def _abandon_shield(self, inner: asyncio.Task[None]) -> None:
+        def _clear_awaited_by_callback(_task: asyncio.Task[None]) -> None:
+            pass
+
+        inner.add_done_callback(_clear_awaited_by_callback)
 
 
 def _schedule_for_seed(seed: int) -> Schedule:
@@ -1046,24 +1052,17 @@ async def test_bridge_turn_lifecycle_checker_catches_retry_reacquisition_canary(
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(
-    not ABANDONED_SHIELD_ORACLE_SUPPORTED,
-    reason="asyncio.shield leaves no callback residue before CPython 3.14; the oracle cannot see this canary",
-)
-async def test_bridge_turn_lifecycle_checker_catches_reshielded_release_canary() -> None:
+async def test_bridge_turn_lifecycle_checker_catches_leaked_shield_callback() -> None:
     with pytest.raises(AssertionError, match=r"^violated=abandoned_shields "):
-        await _check_schedules(_ReshieldingLeaseReleaseBridgeTurn)
+        await _check_schedules(_LeakingShieldLeaseReleaseBridgeTurn)
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(ABANDONED_SHIELD_ORACLE_SUPPORTED, reason="on CPython 3.14+ the canary is caught (test above)")
-async def test_bridge_turn_lifecycle_reshielded_release_canary_is_invisible_before_python_3_14() -> None:
-    """Documents the CI blind spot: on 3.13 the leak shape has no observable residue.
-
-    The functional invariants still hold for this canary, so the checker
-    accepts it; the production image runs 3.14, where the sibling test proves
-    the oracle rejects it.
-    """
+async def test_bridge_turn_lifecycle_matches_real_shield_cleanup() -> None:
+    if await cancelled_shield_retains_callback():
+        with pytest.raises(AssertionError, match=r"^violated=abandoned_shields "):
+            await _check_schedules(_ReshieldingLeaseReleaseBridgeTurn)
+        return
 
     snapshots = await _check_schedules(_ReshieldingLeaseReleaseBridgeTurn)
 

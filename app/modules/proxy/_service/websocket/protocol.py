@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from app.core.clock import Clock, Scheduler
+from app.modules.proxy.lite_handoff import LiteHandoffCache
 
 
 class _WebSocketServiceProtocol(Protocol):
@@ -34,6 +35,7 @@ class _WebSocketServiceProtocol(Protocol):
     _handle_stream_error: Any
     _handle_websocket_connect_error: Any
     _load_balancer: Any
+    _lite_handoffs: LiteHandoffCache
     _maybe_touch_request_state_api_key_reservation: Any
     _next_websocket_receive_timeout: Any
     _open_upstream_websocket: Any

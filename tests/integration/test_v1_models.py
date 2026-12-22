@@ -223,10 +223,41 @@ async def test_subscription_transcription_is_discoverable_only_in_openai_catalog
 
 
 @pytest.mark.asyncio
+async def test_subscription_transcription_is_available_without_generation_models(async_client, monkeypatch):
+    monkeypatch.setattr(get_model_registry(), "get_models_with_fallback", lambda: {})
+    response = await async_client.get("/v1/models")
+    assert response.status_code == 200
+    [entry] = response.json()["data"]
+    assert entry["id"] == "gpt-4o-transcribe"
+    assert entry["api_types"] == ["audio_transcriptions"]
+    detail = await async_client.get("/v1/models/gpt-4o-transcribe?client_version=0.178.0")
+    assert detail.status_code == 200
+    assert detail.json() == entry
+    unsupported = await async_client.get("/v1/models/gpt-transcribe")
+    assert unsupported.status_code == 404
+    assert unsupported.json()["error"]["code"] == "model_not_found"
+
+
+@pytest.mark.asyncio
+async def test_subscription_transcription_preserves_visible_registry_model(async_client):
+    model_id = "gpt-4o-transcribe"
+    await get_model_registry().update({"plus": [_make_upstream_model(model_id)]})
+    response = await async_client.get("/v1/models")
+    assert response.status_code == 200
+    [entry] = [item for item in response.json()["data"] if item["id"] == model_id]
+    assert entry["metadata"]["context_window"] == 272000
+    assert entry["api_types"] == ["chat_completions"]
+    detail = await async_client.get(f"/v1/models/{model_id}")
+    assert detail.status_code == 200
+    assert detail.json() == entry
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("allowed_models", "enforced_model", "visible"),
     [
         (["gpt-4o-transcribe"], None, True),
+        (["gpt-4o-transcribe", "gpt-5.2"], "gpt-4o-transcribe", True),
         (["gpt-5.2"], None, False),
         (["gpt-4o-transcribe", "gpt-5.2"], "gpt-5.2", False),
     ],

@@ -132,6 +132,27 @@ async def test_inject_sse_keepalives_emits_pings_on_idle_gap():
 
 
 @pytest.mark.asyncio
+async def test_parsed_event_timer_survives_comments_and_stops_at_terminal():
+    async def source() -> AsyncIterator[str]:
+        yield SSE_KEEPALIVE_FRAME
+        yield "terminal"
+        await asyncio.sleep(0.04)
+        yield "tail"
+
+    stream = inject_sse_keepalives(
+        source(),
+        0.01,
+        keepalive_frame=CODEX_KEEPALIVE_FRAME,
+        classify_frame=lambda frame: "comment" if frame.startswith(":") else "terminal",
+    )
+    assert await anext(stream) == SSE_KEEPALIVE_FRAME
+    # Time spent delivering a comment does not restart the parsed-event timer.
+    await asyncio.sleep(0.04)
+    assert await anext(stream) == CODEX_KEEPALIVE_FRAME
+    assert [block async for block in stream] == ["terminal", "tail"]
+
+
+@pytest.mark.asyncio
 async def test_inject_sse_keepalives_cancels_idle_source_when_downstream_closes():
     source_cancelled = asyncio.Event()
 

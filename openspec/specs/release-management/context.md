@@ -166,3 +166,32 @@ See the [scope, verification limits and upgrade steps](releases/1.27.10.md).
 Large Codex turns can use HTTP before uploading a WebSocket frame. The
 bridge keeps local routing after a same-account response reset. No new
 database migration is required from 1.27.9.
+
+## Stable 1.27.11 publication
+
+See the [release decision, verification and upgrade steps](releases/1.27.11.md).
+The release covers Codex stream interruptions, recovery after a quota
+rejection and model discovery for subscription transcription. It keeps
+the dependency versions and database schema of 1.27.10.
+
+## Windows socket cleanup
+
+During a loopback cancellation test the Windows event loop could wait
+indefinitely for a closed connection. Workers built with Tokio 1.54.2 and
+1.55.0 reproduced the issue on CPython 3.13.17 and 3.13.18. A reset during socket shutdown
+interrupted the event loop callback before it detached the transport from
+its server. The wait occurred during local server shutdown.
+
+The [CPython 3.14.11 proactor](https://github.com/python/cpython/blob/v3.14.11/Lib/asyncio/proactor_events.py)
+handles this connection error before detaching the transport. Repeating the
+same scenario 100 times per worker on that interpreter passed. See
+[Windows troubleshooting](../../../docs/troubleshooting.md#streaming).
+Python 3.13 remains the project minimum. The Linux images use 3.14.11.
+
+The manual [Windows startup workflow](../../../.github/workflows/windows-startup.yml)
+checks both Python series with frozen dependencies. It exercises SQLite
+paths, memory monitoring, worker communication and application startup.
+The cancellation experiment uses a separate loopback server and native worker.
+
+The [December dependency review](../../changes/archive/2026-12-22-refresh-frozen-release-dependencies/dependency-review.md)
+lists the worker versions, compatible package updates and image checks.

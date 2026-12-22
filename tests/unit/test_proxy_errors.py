@@ -6,6 +6,7 @@ import pytest
 from starlette.requests import Request
 
 from app.core.clients.proxy import ProxyResponseError, _error_event_from_response, _error_payload_from_response
+from app.core.utils.sse import parse_sse_data_json
 from app.modules.proxy.api import _logged_error_json_response, _stream_response_error_events
 
 pytestmark = pytest.mark.unit
@@ -74,6 +75,55 @@ async def test_stream_proxy_error_preserves_retry_after_as_sse_retry_hint():
 
     assert len(events) == 1
     assert events[0].startswith("retry: 2000\n")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("header", "seconds", "expected"),
+    [
+        (" 2 ", 3, "2"),
+        ("0", 0, "0"),
+        ("Wed, 21 Oct 2026 07:28:00 GMT", None, "Wed, 21 Oct 2026 07:28:00 GMT"),
+        ("3\r\nX-Injected: bad", 4, "4"),
+        ("invalid", None, None),
+        ("1" * 129, None, None),
+        ("\u0661", 6, "6"),
+        ("5\n", None, None),
+        (None, None, None),
+        (None, 5, "5"),
+    ],
+)
+@pytest.mark.parametrize("native", [False, True])
+async def test_stream_retry_hint_matches_native_codex_error_parser(
+    header: str | None, seconds: int | None, expected: str | None, native: bool
+) -> None:
+    async def stream():
+        raise ProxyResponseError(
+            429,
+            {"error": {"code": "rate_limit_exceeded", "message": "Wait", "type": "rate_limit_error"}},
+            retry_after_header=header,
+            retry_after_seconds=seconds,
+        )
+        yield ""  # pragma: no cover
+
+    blocks = [
+        block
+        async for block in _stream_response_error_events(
+            stream(), owns_reservation=False, reservation=None, preserve_native_failure_lifecycle=native
+        )
+    ]
+    assert len(blocks) == 1
+    assert "X-Injected" not in blocks[0]
+    payload = parse_sse_data_json(blocks[0])
+    assert payload is not None and payload["type"] == "response.failed"
+    response = payload["response"]
+    assert isinstance(response, dict)
+    error = response["error"]
+    assert isinstance(error, dict)
+    if native and expected is not None:
+        assert error["headers"] == {"Retry-After": expected}
+    else:
+        assert "headers" not in error
 
 
 def _payload_error_code(payload) -> str | None:

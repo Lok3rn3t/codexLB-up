@@ -114,7 +114,7 @@ def test_native_egress_lockfile_pins_compatible_release_versions() -> None:
         ("tokio-rustls", "0.26.6"),
         ("hyper-rustls", "0.27.11"),
         ("aws-lc-rs", "1.20.0"),
-        ("tokio", "1.54.2"),
+        ("tokio", "1.55.0"),
     ):
         assert f'name = "{name}"\nversion = "{version}"' in lockfile
 
