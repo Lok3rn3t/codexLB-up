@@ -4274,9 +4274,6 @@ async def _build_v1_model_items(
     models = registry.get_models_with_fallback()
     source_models = await _list_enabled_source_catalog_models(api_key)
 
-    if not models and not source_models:
-        return []
-
     items: list[ModelListItem] = []
     seen_slugs: set[str] = set()
     for slug, model in models.items():
@@ -4308,6 +4305,17 @@ async def _build_v1_model_items(
             )
         )
         seen_slugs.add(model.slug)
+    if _TRANSCRIPTION_MODEL not in seen_slugs and (allowed_models is None or _TRANSCRIPTION_MODEL in allowed_models):
+        items.append(
+            ModelListItem.model_validate(
+                {
+                    "id": _TRANSCRIPTION_MODEL,
+                    "created": 0,
+                    "owned_by": "codex-lb",
+                    "api_types": ["audio_transcriptions"],
+                }
+            )
+        )
     return items
 
 

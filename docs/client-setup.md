@@ -8,6 +8,12 @@ out of configuration files and shell history.
 
 Model availability is discovered from the upstream Codex model catalog and can vary by account plan, workspace, rollout, and upstream deprecation state. Prefer the live `GET /v1/models` or `GET /backend-api/codex/models` response over a copied static table when configuring clients or API-key model allowlists.
 
+For an OpenAI-compatible speech client, use `gpt-4o-transcribe` with
+`POST /v1/audio/transcriptions`. The OpenAI-compatible model list and lookup
+advertise that built-in subscription route as `audio_transcriptions` when the
+key can see the model. An existing visible entry with the same ID keeps its
+metadata. See [subscription transcription discovery](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/model-catalog-compat/context.md#subscription-transcription-discovery).
+
 The [Images API](#image-generation-and-edits) can serve `gpt-image-*` models
 even when the catalog omits them. See the
 [Images API example and troubleshooting notes](https://github.com/Lok3rn3t/codexLB-up/blob/f10cdd7b8cdef6a55fdd3a30ccd4d8b19fa15561/openspec/specs/images-api-compat/context.md#model-discovery-and-direct-api-example).
