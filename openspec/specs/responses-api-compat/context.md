@@ -318,7 +318,7 @@ when upstream reports a different actual tier.
 
 ## Failure Modes
 
-- **Stream ends without terminal event:** Emit `response.failed` with `stream_incomplete`.
+- **Stream ends without a terminal event.** The compatibility route can emit `response.failed` with `stream_incomplete`. For [interrupted native HTTP streams](#interrupted-native-http-streams) the external writer ends the HTTP body and leaves the missing terminal event observable to Codex.
 - **Upstream error / no accounts:** Non-streaming responses return an OpenAI error envelope with 5xx status.
 - **Compact upstream transport/client failure:** Retry only inside `/codex/responses/compact` when the failure is safely retryable; otherwise return an explicit upstream error without surrogate fallback.
 - **HTTP bridge session closes or expires:** The next compatible HTTP `/v1/responses` or `/backend-api/codex/responses` request recreates a fresh upstream websocket bridge session; continuity is guaranteed only within the lifetime of one active bridged session.
