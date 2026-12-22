@@ -8,8 +8,12 @@ permissions:
 
 jobs:
   test-windows-startup:
-    name: Windows startup regression
+    name: Windows startup regression (Python ${{ matrix.python }})
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
 
     steps:
       - name: Checkout repository
@@ -20,15 +24,20 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python }}
           enable-cache: true
           prune-cache: true
 
       - name: Install dependencies
         run: uv sync --dev --frozen
 
-      - name: Run memory monitor regression tests
-        run: uv run pytest tests/unit/test_memory_monitor.py
+      - name: Check memory monitoring, SQLite paths and native worker communication
+        run: >-
+          uv run --frozen pytest
+          tests/unit/test_memory_monitor.py
+          tests/unit/test_sqlite_url_windows.py
+          tests/unit/test_native_egress.py
+          --timeout=90
 
       - name: Smoke import application startup path
-        run: uv run python -c "from app.main import create_app; app = create_app(); assert app is not None"
+        run: uv run --frozen python -c "from app.main import create_app; app = create_app(); assert app is not None"
