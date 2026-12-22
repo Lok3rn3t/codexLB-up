@@ -31,10 +31,10 @@ If a traceback shows `WinError 10054` in `_ProactorBasePipeTransport._call_conne
 and shutdown stalls, use CPython 3.14.11 or a newer compatible patch release.
 Stop the old process and keep the same application version, data directory,
 encryption key and configuration. For example, a Windows installation of
-1.27.11 using uv can start with
-`uvx --python 3.14.11 --from "codexLB-up==1.27.11" codex-lb`.
+1.27.12 using uv can start with
+`uvx --python 3.14.11 --from "codexLB-up==1.27.12" codex-lb`.
 If you also change the application version, follow the
-[upgrade guide](distribution.md#upgrading-to-12711) first.
+[upgrade guide](distribution.md#upgrading-to-12712) first.
 The interpreter change addresses [Windows socket cleanup](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/release-management/context.md#windows-socket-cleanup).
 It cannot repair a lost network connection.
 

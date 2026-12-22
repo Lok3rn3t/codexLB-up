@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.12](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.11...v1.27.12) (2026-12-22)
+
+
+### Bug Fixes
+
+* **proxy:** scope transcription discovery to eligible accounts and sources ([#82](https://github.com/Lok3rn3t/codexLB-up/issues/82)) ([965370e](https://github.com/Lok3rn3t/codexLB-up/commit/965370eb41bbe7747bdfdf24db2bb2cefdcab38d))
+
 ## [1.27.11](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.10...v1.27.11) (2026-12-22)
 
 
