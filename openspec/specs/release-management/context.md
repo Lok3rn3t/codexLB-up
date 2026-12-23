@@ -195,3 +195,10 @@ The cancellation experiment uses a separate loopback server and native worker.
 
 The [December dependency review](../../changes/archive/2026-12-22-refresh-frozen-release-dependencies/dependency-review.md)
 lists the worker versions, compatible package updates and image checks.
+
+## Stable 1.27.12 publication
+
+See the [release decision, verification and upgrade steps](releases/1.27.12.md).
+The catalog checks active accounts in the caller's scope and retains
+explicitly assigned audio sources. This version includes the December
+dependency refresh and keeps the database schema from 1.27.11.

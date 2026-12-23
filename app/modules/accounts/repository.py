@@ -251,6 +251,14 @@ class AccountsRepository:
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
+    async def has_active_account(self, account_ids: list[str] | None = None) -> bool:
+        if account_ids == []:
+            return False
+        stmt = select(Account.id).where(Account.status == AccountStatus.ACTIVE, Account.delete_requested_at.is_(None))
+        if account_ids is not None:
+            stmt = stmt.where(Account.id.in_(account_ids))
+        return await self._session.scalar(stmt.limit(1)) is not None
+
     async def list_request_usage_summary_by_account(
         self,
         account_ids: list[str] | None = None,

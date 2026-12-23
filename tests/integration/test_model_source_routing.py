@@ -173,6 +173,78 @@ async def test_source_audio_transcription_routes_multipart_and_settles_usage(
 
 
 @pytest.mark.asyncio
+async def test_assigned_audio_source_keeps_subscription_id_discoverable_without_oauth(async_client, source_upstream):
+    await _enable_api_key_auth(async_client)
+    model = "gpt-4o-transcribe"
+    calls: list[str] = []
+
+    async def transcribe(request: web.Request) -> web.Response:
+        calls.append(request.path)
+        await request.read()
+        return web.json_response({"text": "from source"})
+
+    source_id = await _create_model_source(
+        async_client,
+        name="shared-audio",
+        model=model,
+        base_url=await source_upstream(transcribe),
+        supports_audio_transcriptions=True,
+    )
+    created = await async_client.post(
+        "/api/api-keys/",
+        json={"name": "assigned", "assignedSourceIds": [source_id], "allowedModels": [model]},
+    )
+    assert created.status_code == 200
+    headers = {"Authorization": f"Bearer {created.json()['key']}"}
+    listed = await async_client.get("/v1/models", headers=headers)
+    detail = await async_client.get(f"/v1/models/{model}", headers=headers)
+    assert listed.status_code == detail.status_code == 200
+    assert listed.json()["data"] == [detail.json()]
+    assert detail.json()["metadata"]["context_window"] == 8192
+    assert calls == []
+
+    upload = await async_client.post(
+        "/v1/audio/transcriptions",
+        headers=headers,
+        data={"model": model},
+        files={"file": ("sample.wav", b"sample", "audio/wav")},
+    )
+    assert upload.status_code == 200
+    assert upload.json()["text"] == "from source"
+    assert calls == ["/v1/audio/transcriptions"]
+
+    await _disable_source_model(async_client, source_id, model)
+    assert (await async_client.get("/v1/models", headers=headers)).json()["data"] == []
+    assert (await async_client.get(f"/v1/models/{model}", headers=headers)).status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["unassigned", "chat_only", "model_denied"])
+async def test_shared_transcription_id_requires_an_eligible_source_without_oauth(async_client, case: str):
+    await _enable_api_key_auth(async_client)
+    model = "gpt-4o-transcribe"
+    source_id = await _create_model_source(
+        async_client,
+        name="shared-audio",
+        model=model,
+        base_url="https://shared-audio.example.invalid/v1",
+        supports_audio_transcriptions=case != "chat_only",
+    )
+    policy = {"name": "restricted", "allowedModels": ["gpt-5.2" if case == "model_denied" else model]}
+    if case != "unassigned":
+        policy["assignedSourceIds"] = [source_id]
+    created = await async_client.post("/api/api-keys/", json=policy)
+    assert created.status_code == 200
+    headers = {"Authorization": f"Bearer {created.json()['key']}"}
+    listed = await async_client.get("/v1/models", headers=headers)
+    assert listed.status_code == 200
+    assert all(item["id"] != model for item in listed.json()["data"])
+    detail = await async_client.get(f"/v1/models/{model}", headers=headers)
+    assert detail.status_code == 404
+    assert detail.json()["error"]["code"] == "model_not_found"
+
+
+@pytest.mark.asyncio
 async def test_source_audio_transcription_cancellation_releases_reservation(
     async_client,
     source_upstream,

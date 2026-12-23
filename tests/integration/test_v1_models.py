@@ -5,10 +5,15 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from sqlalchemy import update
 
 from app.core.openai.model_registry import ModelRegistryExport, ReasoningLevel, UpstreamModel, get_model_registry
 from app.core.types import JsonValue
+from app.core.utils.time import utcnow
+from app.db.models import Account
+from app.db.session import SessionLocal
 from app.modules.proxy import api as proxy_api
+from tests.integration.compact_test_helpers import _make_auth_json
 
 pytestmark = pytest.mark.integration
 
@@ -198,9 +203,19 @@ async def test_v1_models_list(async_client):
         assert item["supports_vision"] is True
 
 
+async def _import_catalog_account(async_client, account_id: str = "catalog-account") -> str:
+    auth_json = _make_auth_json(account_id, f"{account_id}@example.com")
+    response = await async_client.post(
+        "/api/accounts/import", files={"auth_json": ("auth.json", json.dumps(auth_json), "application/json")}
+    )
+    assert response.status_code == 200
+    return response.json()["accountId"]
+
+
 @pytest.mark.asyncio
 async def test_subscription_transcription_is_discoverable_only_in_openai_catalog(async_client):
     await _populate_test_registry()
+    await _import_catalog_account(async_client)
     model_id = "gpt-4o-transcribe"
     for path in ("/v1/models", "/v1/models/"):
         response = await async_client.get(path)
@@ -225,6 +240,7 @@ async def test_subscription_transcription_is_discoverable_only_in_openai_catalog
 @pytest.mark.asyncio
 async def test_subscription_transcription_is_available_without_generation_models(async_client, monkeypatch):
     monkeypatch.setattr(get_model_registry(), "get_models_with_fallback", lambda: {})
+    await _import_catalog_account(async_client)
     response = await async_client.get("/v1/models")
     assert response.status_code == 200
     [entry] = response.json()["data"]
@@ -242,6 +258,8 @@ async def test_subscription_transcription_is_available_without_generation_models
 async def test_subscription_transcription_preserves_visible_registry_model(async_client):
     model_id = "gpt-4o-transcribe"
     await get_model_registry().update({"plus": [_make_upstream_model(model_id)]})
+    assert (await async_client.get(f"/v1/models/{model_id}")).status_code == 404
+    await _import_catalog_account(async_client)
     response = await async_client.get("/v1/models")
     assert response.status_code == 200
     [entry] = [item for item in response.json()["data"] if item["id"] == model_id]
@@ -266,6 +284,7 @@ async def test_subscription_transcription_catalog_respects_key_model_policy(
     async_client, allowed_models, enforced_model, visible
 ):
     await _populate_test_registry()
+    await _import_catalog_account(async_client)
     settings = await async_client.put(
         "/api/settings",
         json={
@@ -297,8 +316,56 @@ async def test_subscription_transcription_catalog_respects_key_model_policy(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("account_state", ["active", "paused", "pending_deletion", "no_assignment"])
+async def test_subscription_transcription_catalog_respects_account_scope(async_client, account_state):
+    await _import_catalog_account(async_client, "outside-scope")
+    assigned_id = await _import_catalog_account(async_client, "within-scope")
+    settings = await async_client.put(
+        "/api/settings",
+        json={
+            "stickyThreadsEnabled": False,
+            "preferEarlierResetAccounts": False,
+            "totpRequiredOnLogin": False,
+            "apiKeyAuthEnabled": True,
+        },
+    )
+    assert settings.status_code == 200
+    created = await async_client.post(
+        "/api/api-keys/",
+        json={"name": "scoped-audio", "allowedModels": ["gpt-4o-transcribe"], "assignedAccountIds": [assigned_id]},
+    )
+    assert created.status_code == 200
+    key = created.json()
+
+    if account_state == "paused":
+        paused = await async_client.post(f"/api/accounts/{assigned_id}/pause")
+        assert paused.status_code == 200
+    elif account_state == "pending_deletion":
+        async with SessionLocal() as session:
+            await session.execute(update(Account).where(Account.id == assigned_id).values(delete_requested_at=utcnow()))
+            await session.commit()
+    elif account_state == "no_assignment":
+        deleted = await async_client.delete(f"/api/accounts/{assigned_id}")
+        assert deleted.status_code == 200
+
+    headers = {"Authorization": f"Bearer {key['key']}"}
+    response = await async_client.get("/v1/models", headers=headers)
+    assert response.status_code == 200
+    detail = await async_client.get("/v1/models/gpt-4o-transcribe", headers=headers)
+    if account_state == "active":
+        assert detail.status_code == 200
+        assert response.json()["data"] == [detail.json()]
+    else:
+        assert response.json()["data"] == []
+        assert detail.status_code == 404
+        assert detail.json()["error"]["code"] == "model_not_found"
+
+
+@pytest.mark.asyncio
 async def test_subscription_transcription_catalog_preserves_existing_entry(async_client):
     await _create_model_source(async_client, name="shared-id", model="gpt-4o-transcribe")
+    assert (await async_client.get("/v1/models/gpt-4o-transcribe")).status_code == 404
+    await _import_catalog_account(async_client)
     response = await async_client.get("/v1/models")
     assert response.status_code == 200
     [item] = [model for model in response.json()["data"] if model["id"] == "gpt-4o-transcribe"]
@@ -370,7 +437,7 @@ async def test_v1_models_uses_bootstrap_models_when_registry_not_populated(async
     payload = resp.json()
     assert payload["object"] == "list"
     ids = {item["id"] for item in payload["data"]}
-    assert ids == BOOTSTRAP_MODEL_SLUGS | {"gpt-4o-transcribe"}
+    assert ids == BOOTSTRAP_MODEL_SLUGS
     assert "gpt-5.5-pro" not in ids
 
     # The raised GPT-5.6 ceiling is a Codex-native field. /v1 input budgets
@@ -1676,8 +1743,7 @@ async def test_model_sets_are_consistent_across_api_endpoints(async_client):
     assert "gpt-hidden" not in v1_ids
     assert "gpt-hidden" not in codex_slugs
     assert "gpt-shell-only" not in v1_ids
-    assert dashboard_ids == codex_data_ids
-    assert v1_ids == dashboard_ids | {"gpt-4o-transcribe"}
+    assert dashboard_ids == v1_ids == codex_data_ids
     assert dashboard_ids.issubset(codex_slugs)
 
 
