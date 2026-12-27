@@ -5513,6 +5513,7 @@ async def _source_responses_response(
                 owner,
                 _wrap_source_responses_public_stream(
                     stream.body,
+                    request_model=payload.model,
                     enforce_openai_sdk_contract=enforce_openai_sdk_contract,
                     native_codex_heartbeat=native_codex_heartbeat,
                     preserve_native_failure_lifecycle=preserve_native_failure_lifecycle,
@@ -6374,6 +6375,7 @@ async def _iter_source_sse_event_blocks(
 async def _wrap_source_responses_public_stream(
     stream: AsyncIterable[bytes | str | memoryview[int]],
     *,
+    request_model: str | None = None,
     enforce_openai_sdk_contract: bool = True,
     native_codex_heartbeat: bool = False,
     preserve_native_failure_lifecycle: bool = False,
@@ -6394,6 +6396,7 @@ async def _wrap_source_responses_public_stream(
     event_blocks = _iter_source_sse_event_blocks(stream)
     normalized = _normalize_public_responses_stream(
         event_blocks,
+        request_model=request_model,
         enforce_openai_sdk_contract=enforce_openai_sdk_contract,
         forward_unparseable_data=True,
         preserve_native_failure_lifecycle=preserve_native_failure_lifecycle,
@@ -6983,6 +6986,7 @@ async def _stream_responses(
             responses_owner_forward_rejected_event=responses_owner_forward_rejected_event,
             preserve_native_failure_lifecycle=preserve_native_failure_lifecycle,
         ),
+        request_model=payload.model,
         enforce_openai_sdk_contract=enforce_openai_sdk_contract,
         preserve_native_failure_lifecycle=preserve_native_failure_lifecycle,
     )
@@ -9338,6 +9342,7 @@ def _merge_collected_output_items(
 async def _normalize_public_responses_stream(
     stream: AsyncIterator[str],
     *,
+    request_model: str | None = None,
     enforce_openai_sdk_contract: bool = True,
     forward_unparseable_data: bool = False,
     preserve_native_failure_lifecycle: bool = False,
@@ -9346,6 +9351,7 @@ async def _normalize_public_responses_stream(
 
     Args:
         stream: the upstream SSE event blocks (post-error-conversion).
+        request_model: the fallback for public failures before a provider identifies the model.
         enforce_openai_sdk_contract: when True (the default, used for /v1),
             apply OpenAI Responses SSE contract enforcement: drop events
             outside response.* and error, backfill terminal output from streamed
@@ -9383,6 +9389,7 @@ async def _normalize_public_responses_stream(
     # we synthesize a ``response.created`` snapshot from the terminal event's
     # ``response`` envelope so the SDK parser can complete the stream.
     created_emitted = False
+    failure_model = request_model if enforce_openai_sdk_contract else None
     # Anonymous pre-created events cannot be made SDK-safe until a response
     # envelope arrives: the public OpenAI SDK requires response.created first.
     # Buffer them temporarily. Once an envelope arrives, replay only lightweight
@@ -9466,6 +9473,12 @@ async def _normalize_public_responses_stream(
                 yield event_block
             continue
         parsed_payload = payload
+        if enforce_openai_sdk_contract:
+            # Error normalization can replace the original response envelope.
+            response = payload.get("response")
+            observed_model = response.get("model") if is_json_mapping(response) else None
+            if isinstance(observed_model, str) and observed_model.strip():
+                failure_model = observed_model
         if payload.get(SYNTHETIC_TRANSPORT_FAILURE_MARKER) is True:
             payload = dict(payload)
             payload.pop(SYNTHETIC_TRANSPORT_FAILURE_MARKER, None)
@@ -9502,6 +9515,8 @@ async def _normalize_public_responses_stream(
         if normalized_payload is None:
             continue
         event_type = classify_event_type(normalized_payload)
+        if enforce_openai_sdk_contract and event_type == "response.failed":
+            normalized_payload = _public_failure_with_model(normalized_payload, failure_model)
         synthetic_created = None
         if (
             enforce_openai_sdk_contract
@@ -9546,6 +9561,7 @@ async def _normalize_public_responses_stream(
                         error_kind,
                         include_created=True,
                         sequence_number=next_sequence_number,
+                        model=failure_model,
                     ):
                         yield formatted_payload
                     return
@@ -9557,6 +9573,7 @@ async def _normalize_public_responses_stream(
                         normalized_payload,
                         include_created=True,
                         sequence_number=next_sequence_number,
+                        model=failure_model,
                     ):
                         yield formatted_payload
                     return
@@ -9565,6 +9582,7 @@ async def _normalize_public_responses_stream(
                     error_kind,
                     include_created=True,
                     sequence_number=next_sequence_number,
+                    model=failure_model,
                 ):
                     yield formatted_payload
                 return
@@ -9574,6 +9592,7 @@ async def _normalize_public_responses_stream(
                 normalized_payload,
                 include_created=not created_emitted,
                 sequence_number=next_sequence_number,
+                model=failure_model,
             ):
                 yield formatted_payload
             return
@@ -9623,6 +9642,7 @@ async def _normalize_public_responses_stream(
         error_kind,
         include_created=include_created,
         sequence_number=next_sequence_number if enforce_openai_sdk_contract else None,
+        model=failure_model,
     ):
         yield formatted_payload
 
@@ -9635,11 +9655,23 @@ def _should_buffer_public_pre_created_event(event_type: str) -> bool:
     )
 
 
+def _public_failure_with_model(payload: dict[str, JsonValue], model: str | None) -> dict[str, JsonValue]:
+    """Fill only a missing model so strict clients can decode the terminal error."""
+    response = payload.get("response")
+    if not model or not is_json_mapping(response):
+        return payload
+    reported = response.get("model")
+    if isinstance(reported, str) and reported.strip():
+        return payload
+    return {**payload, "response": {**response, "model": model}}
+
+
 def _public_response_failed_event_blocks(
     error_kind: str,
     *,
     include_created: bool,
     sequence_number: int | None,
+    model: str | None,
 ) -> list[str]:
     failed_payload = cast(
         dict[str, JsonValue],
@@ -9649,6 +9681,7 @@ def _public_response_failed_event_blocks(
             response_id=f"resp_{error_kind}",
         ),
     )
+    failed_payload = _public_failure_with_model(failed_payload, model)
     if sequence_number is not None:
         failed_payload["sequence_number"] = sequence_number + int(include_created)
     blocks: list[str] = []
@@ -9667,6 +9700,7 @@ def _public_response_failed_event_blocks_from_error(
     *,
     include_created: bool,
     sequence_number: int,
+    model: str | None,
 ) -> list[str]:
     envelope = _parse_event_error_envelope(payload)
     error = envelope.error
@@ -9693,6 +9727,7 @@ def _public_response_failed_event_blocks_from_error(
             error_param=error.param_state,
         ),
     )
+    failed_payload = _public_failure_with_model(failed_payload, model)
     failed_payload["sequence_number"] = sequence_number + int(include_created)
     blocks: list[str] = []
     if include_created:

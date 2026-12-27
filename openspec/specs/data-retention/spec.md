@@ -2,8 +2,10 @@
 
 ## Purpose
 
-Define opt-in retention of request logs and usage history — dashboard-first configuration, safety floors, and pruning invariants — so aged rows can be deleted without losing lifetime totals, latest-known usage, or unfolded data.
+Define independent policies for database history, bridge recovery data and local conversation archive files. Preserve lifetime totals, latest-known usage, unfolded data and active writes.
+
 ## Requirements
+
 ### Requirement: Request-log pruning never deletes unfolded rows
 
 Request-log pruning MUST gate on every usage-rollup watermark — the lifetime `folded_through`, the time-axis `hourly_folded_through`, the conversation satellite's `conversation_folded_through`, and the report history's `reports_folded_through` — combined as their minimum. Pruning MUST run only while the combined fold is current (the minimum watermark within two fold lags of now) and MUST delete only rows with `requested_at` older than the retention cutoff AND at least one fold lag below the minimum watermark, so concurrent summary readers holding a slightly older watermark can never lose rows from a just-folded window and no rollup is ever robbed of raw it has not folded. When no rollup watermark exists, or any fold is catching up (initial backfill, stalled scheduler), request-log pruning MUST be skipped.
@@ -68,9 +70,9 @@ Usage-history pruning MUST delete only rows older than the retention cutoff and 
 - **WHEN** the retention job runs
 - **THEN** the row with the newest `recorded_at` MUST remain
 
-### Requirement: Retention runs leader-gated in bounded batches
+### Requirement: Database retention runs leader-gated in bounded batches
 
-The retention job MUST run on at most one instance at a time and MUST delete
+The database retention job MUST run on at most one instance at a time and MUST delete
 in bounded batches, each committed in its own transaction, so a large backlog
 never holds one long transaction. The scheduler MUST re-evaluate the
 effective retention configuration on every tick through the runtime-settings
@@ -122,9 +124,9 @@ When the effective request-log retention value is `0`, the Settings data retenti
 - **WHEN** an operator views the data retention card
 - **THEN** the disabled-state information and presets are not shown
 
-### Requirement: Retention is dashboard-configured, opt-in and validated
+### Requirement: Request-log and usage-history retention is dashboard-configured, opt-in and validated
 
-Retention MUST be disabled by default. Retention windows are resolved per
+Request-log and usage-history retention MUST be disabled by default. These windows are resolved per
 source from the dashboard runtime settings only: a non-NULL
 `dashboard_settings.request_log_retention_days` /
 `dashboard_settings.usage_history_retention_days` value MUST apply; when the
@@ -257,3 +259,78 @@ and mirror the check before submitting.
 - **THEN** the stored value returns to NULL and the effective value falls back
   to the environment alias, or the code default when the alias is unset
 
+### Requirement: Dashboard controls automatic conversation archive cleanup
+
+The settings API SHALL resolve `conversationArchiveRetentionDays` (0 through 3650, default 14) and `conversationArchiveMaxMib` (0 through 1048576, default 0) independently as dashboard integers with provenance. Zero SHALL disable the respective rule. An omitted update field MUST preserve its value, null MUST restore the default, and invalid values MUST be rejected atomically. Recording changes MUST NOT modify these limits or trigger deletion.
+
+#### Scenario: Reject invalid limits
+
+- **WHEN** an update includes a negative, fractional or out-of-range value
+- **THEN** the server leaves both limits unchanged
+
+### Requirement: Archive policy preview before applying changes
+
+The dashboard SHALL allow editing the limits and require confirmation of a destructive policy change with a read-only estimate for the serving replica. Preview MUST require the existing conversations read permission. Changing either limit MUST require both dashboard write access and conversations read permission.
+
+#### Scenario: Saving a policy
+
+- **WHEN** a user cancels a preview
+- **THEN** the policy and files remain unchanged
+
+#### Scenario: Operator lacks archive access
+
+- **WHEN** an operator without permission to read conversations requests a preview or a limit change
+- **THEN** both operations are forbidden and unrelated dashboard edits remain available
+
+### Requirement: Archive cleanup applies to existing files
+
+The first scheduled pass MUST apply the effective policy to existing files.
+
+#### Scenario: Existing installation upgrades
+
+- **GIVEN** archive files predate the upgrade and no policy has been saved
+- **WHEN** the replica sweeps its archive
+- **THEN** fully elapsed buckets at least 14 days old are removed even if recording is off
+- **AND** newer files survive regardless of size
+
+#### Scenario: Operator opts out
+
+- **WHEN** both limits are explicitly set to zero
+- **THEN** subsequent ticks skip archive cleanup without a restart
+- **AND** clearing only the age override restores 14 days
+
+#### Scenario: Policy preview
+
+- **WHEN** an administrator previews a proposed policy
+- **THEN** the API returns aggregate file counts and bytes without reading bodies, deleting files or changing settings
+- **AND** a guest cannot access the preview
+
+### Requirement: Archive retention operates on complete local files
+
+Every replica MUST check the policy once per minute while running, separately from leader-only database retention. File I/O MUST run off the request event loop.
+
+#### Scenario: Idle replica
+- **WHEN** recording is off and no requests arrive
+- **THEN** the background loop still checks for eligible files
+
+### Requirement: Safe selection of closed archive files
+
+Only direct, regular, single-link files with a valid UTC hourly or legacy daily JSONL name, optionally gzip-compressed, SHALL be eligible. A pass MUST remove expired files first and then the oldest eligible files until within the configured stored-byte budget or no eligible files remain. The current bucket counts toward the budget but MUST be protected.
+
+#### Scenario: Interrupted sweep
+- **WHEN** a file vanishes or a deletion fails
+- **THEN** later ticks and archive lookups continue
+- **AND** future buckets, queued or writing files, changed files, symlinks, recovery files, nested files and unrelated data survive
+
+#### Scenario: Size pressure during a turn
+
+- **GIVEN** the active file alone exceeds the budget
+- **WHEN** a replica without the database lease runs a pass
+- **THEN** eligible closed files are removed oldest first and the active file remains
+- **AND** database records and session recovery data are unchanged
+
+#### Scenario: Offline preview
+
+- **WHEN** the offline helper runs with a directory and limits
+- **THEN** it reports the expected removal count and bytes without deleting files unless explicitly invoked with `--apply`
+- **AND** repeating the same applied pass without intervening changes removes nothing

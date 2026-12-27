@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import delete, func, select
 
+from app.core.config.inheritable import resolve_inheritable
 from app.core.config.settings_cache import get_settings_cache
+from app.core.conversation_archive import review_archive
+from app.core.retention.archive import DEFAULT_RETENTION_DAYS, ArchiveLimits
 from app.core.utils.time import utcnow
 from app.db.models import AccountUsageRollupState, AdditionalUsageHistory, RequestLog, UsageHistory
 from app.db.session import get_background_session, sqlite_writer_section
@@ -18,6 +22,26 @@ logger = logging.getLogger(__name__)
 # Rows deleted per transaction; a large backlog drains across many short
 # transactions instead of holding one long one.
 BATCH_SIZE = 10_000
+
+
+async def run_archive_retention_pass() -> None:
+    """Apply only this replica's file policy. A failed settings read must skip deletion."""
+    dashboard = await get_settings_cache().get()
+    limits = ArchiveLimits(
+        days=resolve_inheritable(dashboard.conversation_archive_retention_days, None, DEFAULT_RETENTION_DAYS).value,
+        max_mib=resolve_inheritable(dashboard.conversation_archive_max_mib, None, 0).value,
+    )
+    if not limits.days and not limits.max_mib:
+        return
+    report = await asyncio.to_thread(review_archive, limits, apply=True)
+    if report.removed_files or report.errors:
+        logger.log(
+            logging.WARNING if report.errors else logging.INFO,
+            "Conversation archive cleanup removed_files=%d removed_bytes=%d errors=%d",
+            report.removed_files,
+            report.removed_bytes,
+            report.errors,
+        )
 
 
 @dataclass(frozen=True, slots=True)

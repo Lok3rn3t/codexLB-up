@@ -67,7 +67,7 @@ the quota-warmup revision. A forward merge joins them without changing their
 operations. An upgrade from one parent applies the other parent normally;
 downgrading only the merge restores both parent stamps while preserving both
 schemas and their data. This is not a rollback to a build that knows only one
-branch. See the [repair context](../../changes/merge-overflow-transport-migration-heads/context.md).
+branch. See the [repair context](../../changes/archive/2026-09-09-merge-overflow-transport-migration-heads/context.md).
 
 ## Example
 
@@ -78,6 +78,12 @@ Branch A and B each create migration revisions in parallel. After merge, CI dete
 Revision `20261213_030000_index_visible_request_sources` adds a partial index on `request_logs (model_source_id, status)` where `deleted_at IS NULL`. Visible history can be small compared with a deleted cohort. For example, if the last subscription account was deleted, a lookup for a remaining pool row should stop without visiting thousands of old pool rows. The index also supports the next-source probes.
 
 Build this transactional index as part of the credit migration maintenance window. Allow time and disk space for the index build, especially on large histories. Downgrading just this revision drops the index and preserves request history.
+
+## Archive limits and SQLite backups
+
+Revision `20261227_000000_add_conversation_archive_retention` follows the account date and quota revision. Both new dashboard columns start at NULL. The migration preserves the recording switch and performs no file I/O on the archive. The running service applies [the independent cleanup policy](../data-retention/context.md#local-conversation-archives) to existing files. A downgrade drops the overrides and cannot restore deleted files.
+
+SQLite backup rotation compares the numeric suffix within each timestamp. For example, sequence 10 follows sequence 9. Rotation keeps the path just returned to the caller even if the system clock moved backward.
 
 ## Account dates and quota reserves
 

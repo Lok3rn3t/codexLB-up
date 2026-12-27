@@ -6,6 +6,16 @@ This capability implements OpenAI-compatible behavior for `POST /v1/responses`, 
 
 See `openspec/specs/responses-api-compat/spec.md` for normative requirements.
 
+## Admission before dispatch
+
+The local per-account gate can refuse a request before the provider sees it. Only a refusal raised by that gate proves the request was unsent. For example, if A has no free slots, a fresh HTTP turn can use eligible B without dropping its history. An existing file owner still wins. A provider error with the same text or code provides no such proof.
+
+An HTTP bridge preserving an incompatible pending handoff returns a local 503 before enqueue. In the direct WebSocket path the reader can finish while a second turn is waiting for admission. An authorized replay of the first turn must go first. The second turn waits with its existing reservation and heartbeat until creation releases the gate. Closing the session cancels outstanding admission and releases unsent work. The [routing guide](../../../docs/routing.md#codex-quota-recovery) describes the client-visible outcomes.
+
+## Model identity on public stream failures
+
+Some strict clients parse a model before reading the error. A failure that arrives before `response.created` can therefore hide `no_accounts` or a provider error. The public normalizer uses the effective request model until the provider supplies one. It remembers the latest reported value before replacing or masking a response envelope. For example, a stream opened under an alias can report a concrete model in `response.in_progress`. A later failure retains that model. The same handling applies to source-routed streams. Native Codex frames, unparseable source data and accounting keep their original behavior.
+
 ## Large Codex requests
 
 The [Codex upload queue](https://github.com/openai/codex/blob/57b32ed83238b3c8fdad56b4049dc4e7534ce341/codex-rs/codex-api/src/endpoint/responses_websocket.rs#L366-L380)

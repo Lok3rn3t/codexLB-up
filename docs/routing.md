@@ -192,6 +192,17 @@ Keep deterministic failover enabled and allow at least two eligible accounts
 for the same model. Single-account routing cannot switch owners. Soft thread
 affinity can move when a quota or rate rejection occurs before output.
 
+A temporarily limited account can keep its last known models in the catalog.
+Only active accounts fetch updates. If every account is limited, the saved
+catalog can expire. Seeing a model in the list does not guarantee an account
+can serve it. See the [model catalog rules](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/model-catalog-compat).
+
+When the proxy's local concurrency limit blocks an HTTP request before
+it goes upstream, that attempt creates no new account binding. Another
+eligible account can handle the request with its history intact. Existing
+ownership and file restrictions still apply. An upstream 429 with a matching
+error code alone cannot establish that the request was never sent.
+
 - **Direct HTTP.** A supported Codex Lite request can carry tool declarations,
   developer instructions, previous answers, complete local tool exchanges,
   inline images and a new user message. The proxy validates the full request
@@ -229,6 +240,13 @@ require the original account. If the owner is unavailable, preserve the
 thread and retry when the owner is eligible. The proxy does not replay a
 partially visible answer on another account.
 
+If a direct WebSocket closes before the provider acknowledges the first
+turn, the proxy can already be preparing the next one. When the existing
+rules allow a retry, it sends the first turn again and waits for
+`response.created` before sending the queued turn. The second turn keeps
+its original quota reservation. Neither this retry nor account switching
+requires [conversation recording](configuration.md#conversation-archive).
+
 See the [Responses API specification](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/responses-api-compat).
 
 ## Interrupted Codex HTTP streams
@@ -241,6 +259,17 @@ A startup rejection such as HTTP 429 keeps its status and any valid
 `response.failed` can carry that delay in
 `response.error.headers["Retry-After"]`. For example, `"12"` asks Codex to
 wait 12 seconds before retrying an eligible failure.
+
+For public `/v1/responses` streams, a failure identifies the model reported by
+the provider, or the requested model when no model has been reported. This
+also applies to a synthetic `response.created` sent before a leading failure.
+Strict clients can then report the original error. A truncated stream still
+ends in failure. Native Codex keeps its existing event sequence.
+
+An incompatible handoff can block a new HTTP bridge turn while another
+turn is pending. When this happens before dispatch, Codex receives HTTP 503
+with `upstream_unavailable`. Let the pending turn finish and retry with the
+same API key and thread.
 
 On direct HTTP, including large turns that bypass the WebSocket bridge,
 the proxy sends `codex.keepalive` during idle gaps after the startup check.

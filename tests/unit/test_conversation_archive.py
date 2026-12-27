@@ -605,7 +605,7 @@ def test_archive_enqueue_drops_records_while_disk_pressure_pause_is_active(monke
         lambda: (_ for _ in ()).throw(AssertionError("writer should not start while paused")),
     )
 
-    conversation_archive._enqueue_record(tmp_path / "paused.jsonl.gz", {"request_id": "req_paused"})
+    conversation_archive._enqueue_record({"request_id": "req_paused"})
 
     assert list(tmp_path.iterdir()) == []
     _reset_archive_disk_pressure()

@@ -2472,12 +2472,14 @@ def _raise_http_bridge_incompatible_admission_handoff(
         request_service_tier=request_service_tier,
         service_tier_supported=service_tier_supported,
     )
+    # No enqueue or send has occurred. The native client needs the local 503.
     raise ProxyResponseError(
         503,
         openai_error(
             "upstream_unavailable",
             "HTTP responses session bridge is preserving an incompatible admission handoff",
         ),
+        local_pre_dispatch_refusal=True,
     )
 
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 import pyotp
@@ -140,7 +140,7 @@ async def _seed_account() -> None:
                 access_token_encrypted=b"",
                 refresh_token_encrypted=b"",
                 id_token_encrypted=b"",
-                last_refresh=datetime(2026, 9, 1, tzinfo=UTC),
+                last_refresh=datetime(2026, 9, 1),
             )
         )
         await session.commit()
@@ -190,6 +190,12 @@ async def test_operator_runs_operations_but_not_security_or_sensitive_reads(asyn
             await operator.get("/api/conversation-archive/records", params={"request_id": "x"}),
             Permission.CONVERSATIONS_READ,
         )
+        _assert_permission_required(
+            await operator.get("/api/conversation-archive/retention-preview", params={"days": 14, "maxMib": 0}),
+            Permission.CONVERSATIONS_READ,
+        )
+        for change in ({"conversationArchiveRetentionDays": 1}, {"conversationArchiveMaxMib": None}):
+            _assert_permission_required(await operator.put("/api/settings", json=change), Permission.CONVERSATIONS_READ)
         _assert_permission_required(
             await operator.get("/api/request-logs", params={"conversation_id": "conv-1"}),
             Permission.CONVERSATIONS_READ,

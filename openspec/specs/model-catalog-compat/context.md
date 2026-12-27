@@ -2,6 +2,10 @@
 
 See the [catalog specification](spec.md) for the normative contracts.
 
+## Temporary quota limits
+
+Refreshing a plan requires an active account. Another plan's successful refresh preserves existing mappings for accounts that are rate-limited or out of quota. For example, when only the Team account is limited, a Pro refresh no longer removes evidence for Team models. The selector still checks current account eligibility. If no account can fetch, the leader consults the persisted snapshot and lets it expire normally. A successful refresh excludes paused accounts and accounts that need reauthentication.
+
 ## Subscription transcription discovery
 
 Speech clients such as OpenWhispr can check a model ID before uploading

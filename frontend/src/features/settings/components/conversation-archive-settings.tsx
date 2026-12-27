@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
+import { usePermission } from "@/features/auth/hooks/use-auth";
+import { ArchiveRetentionSettings } from "@/features/settings/components/archive-retention-settings";
 import { InheritBadge } from "@/features/settings/components/inherit-badge";
 import { buildSettingsUpdateRequest } from "@/features/settings/payload";
 import type { DashboardSettings, SettingsUpdateRequest } from "@/features/settings/schemas";
@@ -29,6 +31,7 @@ const SETTING_NAME = "conversation_archive_enabled";
  */
 export function ConversationArchiveSettings({ settings, busy, onSave }: ConversationArchiveSettingsProps) {
   const { t } = useTranslation();
+  const canReadConversations = usePermission("conversations:read");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const enabled = settings.conversationArchiveEnabled;
   const provenance = settings.provenance?.[SETTING_NAME];
@@ -52,7 +55,7 @@ export function ConversationArchiveSettings({ settings, busy, onSave }: Conversa
     <section className="rounded-xl border bg-card p-5">
       <div className="space-y-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10">
             <Archive className="h-4 w-4 text-primary" aria-hidden="true" />
           </div>
           <div>
@@ -98,6 +101,16 @@ export function ConversationArchiveSettings({ settings, busy, onSave }: Conversa
           </code>
           <p className="text-xs text-muted-foreground">{t("settings.conversationArchive.directory.note")}</p>
         </div>
+
+        {canReadConversations && settings.conversationArchiveRetentionDays !== undefined
+          && settings.conversationArchiveMaxMib !== undefined ? (
+          <ArchiveRetentionSettings
+            key={[settings.version, settings.conversationArchiveRetentionDays, settings.conversationArchiveMaxMib].join(":")}
+            settings={settings}
+            busy={busy}
+            onSave={onSave}
+          />
+        ) : null}
       </div>
 
       <ConfirmDialog

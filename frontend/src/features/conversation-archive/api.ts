@@ -1,8 +1,22 @@
+import { z } from "zod";
+
 import { get } from "@/lib/api-client";
 
 import { ConversationArchiveRecordsResponseSchema } from "@/features/conversation-archive/schemas";
 
 const CONVERSATION_ARCHIVE_PATH = "/api/conversation-archive";
+
+const ArchivePreviewSchema = z.object({
+  totalFiles: z.number().int().nonnegative(),
+  totalBytes: z.number().int().nonnegative(),
+  removedFiles: z.number().int().nonnegative(),
+  removedBytes: z.number().int().nonnegative(),
+  errors: z.number().int().nonnegative(),
+});
+
+export function previewArchiveRetention(days: number, maxMib: number) {
+  return get(`${CONVERSATION_ARCHIVE_PATH}/retention-preview?days=${days}&maxMib=${maxMib}`, ArchivePreviewSchema);
+}
 
 export type ConversationArchiveRecordParams = {
   file?: string;

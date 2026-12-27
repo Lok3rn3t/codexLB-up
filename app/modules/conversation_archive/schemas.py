@@ -6,6 +6,14 @@ from typing import Any
 from app.modules.shared.schemas import DashboardModel
 
 
+class ArchiveRetentionPreview(DashboardModel):
+    total_files: int
+    total_bytes: int
+    removed_files: int
+    removed_bytes: int
+    errors: int
+
+
 class ConversationArchiveRecordResponse(DashboardModel):
     file_name: str | None = None
     timestamp: datetime | None

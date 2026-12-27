@@ -368,6 +368,8 @@ async def test_settings_api_reports_stream_limit_provenance_in_each_state(async_
         "automations_scheduler_enabled",
         "rate_limit_reset_credits_refresh_enabled",
         "conversation_archive_enabled",  # M5 conversation archive
+        "conversation_archive_retention_days",
+        "conversation_archive_max_mib",
         "http_responses_session_bridge_operation_spool_retention_seconds",  # R2 spool retention
         # C2-1 timeouts
         "upstream_connect_timeout_seconds",

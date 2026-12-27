@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import Field, StrictInt, field_validator
 
+from app.core.retention.archive import MAX_ARCHIVE_MIB, MAX_RETENTION_DAYS
 from app.modules.shared.schemas import DashboardModel
 
 _DEFAULT_WEEKLY_PACE_WORKING_DAYS = "0,1,2,3,4,5,6"
@@ -161,6 +162,8 @@ class DashboardSettingsResponse(DashboardModel):
     # the read-only T1 archive directory of *this* replica (each replica writes
     # its own local shard; ``None`` for read-only guests).
     conversation_archive_enabled: bool
+    conversation_archive_retention_days: int = Field(ge=0, le=MAX_RETENTION_DAYS)
+    conversation_archive_max_mib: int = Field(ge=0, le=MAX_ARCHIVE_MIB)
     conversation_archive_dir: str | None = None
     # end M5 conversation archive
     # R2 spool retention: effective retention of the durable HTTP-bridge
@@ -328,6 +331,8 @@ class DashboardSettingsUpdateRequest(DashboardModel):
     # turns the proxy into a full prompt/response recorder; the dashboard asks
     # for confirmation first and the API audits every effective on/off change.
     conversation_archive_enabled: bool | None = None
+    conversation_archive_retention_days: StrictInt | None = Field(default=None, ge=0, le=MAX_RETENTION_DAYS)
+    conversation_archive_max_mib: StrictInt | None = Field(default=None, ge=0, le=MAX_ARCHIVE_MIB)
     # end M5 conversation archive
     # R2 spool retention: tri-state like the C2-1 timeouts (absent = unchanged,
     # null = clear and inherit the deprecated env alias / code default, value =

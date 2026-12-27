@@ -1618,6 +1618,36 @@
         {"type": "code", "url": "https://github.com/Soju06/codex-lb/pull/2853"},
         {"type": "test", "url": "https://github.com/Soju06/codex-lb/pull/2853"}
       ]
+    },
+    {
+      "login": "gcs8",
+      "name": "gcs8",
+      "avatar_url": "https://avatars.githubusercontent.com/u/64696803?v=4",
+      "profile": "https://github.com/gcs8",
+      "contributions": [
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/pull/2880"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/pull/2880"}
+      ]
+    },
+    {
+      "login": "sudosz",
+      "name": "sudosz",
+      "avatar_url": "https://avatars.githubusercontent.com/u/87013745?v=4",
+      "profile": "https://github.com/sudosz",
+      "contributions": [
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/pull/2874"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/pull/2874"}
+      ]
+    },
+    {
+      "login": "SunkenCost",
+      "name": "xieqiying",
+      "avatar_url": "https://avatars.githubusercontent.com/u/130772408?v=4",
+      "profile": "https://github.com/SunkenCost",
+      "contributions": [
+        {"type": "code", "url": "https://github.com/Soju06/codex-lb/pull/2878"},
+        {"type": "test", "url": "https://github.com/Soju06/codex-lb/pull/2882"}
+      ]
     }
   ],
   "contributorsPerLine": 7,

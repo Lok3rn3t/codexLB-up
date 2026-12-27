@@ -202,3 +202,10 @@ See the [release decision, verification and upgrade steps](releases/1.27.12.md).
 The catalog checks active accounts in the caller's scope and retains
 explicitly assigned audio sources. This version includes the December
 dependency refresh and keeps the database schema from 1.27.11.
+
+## Stable 1.27.13 publication
+
+See the [scope, upgrade precautions and verification](releases/1.27.13.md).
+This version adds two dashboard columns and a separate 14-day file policy.
+Back up diagnostic archives before starting a new replica. Recording remains
+optional and defaults to off.

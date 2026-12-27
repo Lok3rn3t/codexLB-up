@@ -114,6 +114,8 @@ async def test_settings_data_reports_provenance_for_every_inheritable_setting(
         # M5 conversation archive: NULL column, env double without the field
         # -> code default (off).
         "conversation_archive_enabled": InheritableValue(False, "default", False, False),
+        "conversation_archive_retention_days": InheritableValue(14, "default", None, 14),
+        "conversation_archive_max_mib": InheritableValue(0, "default", None, 0),
         # R2 spool retention: NULL column, env double without the field -> the
         # 7-day code default.
         "http_responses_session_bridge_operation_spool_retention_seconds": InheritableValue(

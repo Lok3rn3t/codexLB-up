@@ -24,6 +24,7 @@ from app.core.config.settings import Settings, get_settings
 from app.core.config.spool_retention import OPERATION_SPOOL_RETENTION_SETTING
 from app.core.conversation_archive import CONVERSATION_ARCHIVE_SETTING
 from app.core.resilience.toggles import RESILIENCE_TOGGLE_SETTINGS
+from app.core.retention.archive import DEFAULT_RETENTION_DAYS
 from app.db.models import DashboardSettings, LocalLoginPolicy
 from app.modules.dashboard_roles.service import resolve_role_grants
 from app.modules.dashboard_users.break_glass import BreakGlassRequiresTotpError
@@ -125,6 +126,8 @@ class DashboardSettingsData:
     # end M2 background jobs
     # M5 conversation archive: effective toggle; provenance carries the source.
     conversation_archive_enabled: bool
+    conversation_archive_retention_days: int
+    conversation_archive_max_mib: int
     # end M5 conversation archive
     # R2 spool retention: effective retention of the durable HTTP-bridge
     # operation spool (dashboard column, else the deprecated env alias, else
@@ -244,6 +247,10 @@ class DashboardSettingsUpdateData:
     # M5 conversation archive: tri-state like the resilience toggles.
     conversation_archive_enabled: bool | None = None
     clear_conversation_archive_enabled: bool = False
+    conversation_archive_retention_days: int | None = None
+    clear_conversation_archive_retention_days: bool = False
+    conversation_archive_max_mib: int | None = None
+    clear_conversation_archive_max_mib: bool = False
     # end M5 conversation archive
     # R2 spool retention: tri-state like the C2-1 timeouts.
     http_responses_session_bridge_operation_spool_retention_seconds: float | None = None
@@ -441,6 +448,10 @@ class SettingsService:
             # M5 conversation archive
             conversation_archive_enabled=payload.conversation_archive_enabled,
             clear_conversation_archive_enabled=payload.clear_conversation_archive_enabled,
+            conversation_archive_retention_days=payload.conversation_archive_retention_days,
+            clear_conversation_archive_retention_days=payload.clear_conversation_archive_retention_days,
+            conversation_archive_max_mib=payload.conversation_archive_max_mib,
+            clear_conversation_archive_max_mib=payload.clear_conversation_archive_max_mib,
             # end M5 conversation archive
             # R2 spool retention
             http_responses_session_bridge_operation_spool_retention_seconds=(
@@ -609,6 +620,10 @@ def _resolve_inheritable_settings(
     resolved["usage_history_retention_days"] = resolve_inheritable(
         row.usage_history_retention_days, None, _RETENTION_DISABLED_DAYS
     )
+    resolved["conversation_archive_retention_days"] = resolve_inheritable(
+        row.conversation_archive_retention_days, None, DEFAULT_RETENTION_DAYS
+    )
+    resolved["conversation_archive_max_mib"] = resolve_inheritable(row.conversation_archive_max_mib, None, 0)
     for name in RESILIENCE_TOGGLE_SETTINGS:  # C2-3 resilience toggles
         resolved[name] = _resolve_environment_toggle(row, name)
     for name in BACKGROUND_JOB_SETTINGS:  # M2 background jobs
@@ -711,6 +726,8 @@ def _settings_data(row: DashboardSettings, totp: TotpEnrollmentSummary) -> Dashb
         # end M2 background jobs
         # M5 conversation archive
         conversation_archive_enabled=bool(resolved[CONVERSATION_ARCHIVE_SETTING].value),
+        conversation_archive_retention_days=resolved["conversation_archive_retention_days"].value,
+        conversation_archive_max_mib=resolved["conversation_archive_max_mib"].value,
         # end M5 conversation archive
         # R2 spool retention
         http_responses_session_bridge_operation_spool_retention_seconds=float(

@@ -573,6 +573,7 @@ from app.modules.proxy._service.support import (
     _is_account_neutral_error_code,
     _is_local_account_cap_code,  # noqa: F401
     _is_ttft_event,  # noqa: F401
+    _LocalResponseCreateCapacityError,
     _openai_error_envelope_from_response_failed_payload,  # noqa: F401
     _PreparedWebSocketRequest,  # noqa: F401
     _record_response_event,  # noqa: F401
@@ -2056,7 +2057,7 @@ class ProxyService(
             inflight_stream,
             leased_tokens,
         )
-        raise ProxyResponseError(
+        raise _LocalResponseCreateCapacityError(
             429,
             openai_error(
                 "account_response_create_cap",
