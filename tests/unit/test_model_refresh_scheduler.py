@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import aiohttp
 import pytest
@@ -617,3 +617,85 @@ async def test_warmed_version_reaches_the_non_native_upstream_fingerprint(monkey
         assert warm["originator"] == "codex_cli_rs"
     finally:
         await cache.invalidate()
+
+
+def _use_refresh_accounts(monkeypatch: pytest.MonkeyPatch, accounts: list[Account]) -> None:
+    class _Leader:
+        async def run_if_leader(self, fn: Callable[[], Awaitable[object]]) -> object:
+            return await fn()
+
+    repo = SimpleNamespace(list_accounts=AsyncMock(return_value=accounts))
+    monkeypatch.setattr(scheduler_module, "_get_leader_election", lambda: _Leader())
+    monkeypatch.setattr(scheduler_module, "get_background_session", lambda: contextlib.nullcontext(MagicMock()))
+    monkeypatch.setattr(scheduler_module, "AccountsRepository", lambda session: repo)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limited_status", [AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED])
+async def test_refresh_retains_temporarily_unavailable_account_and_sole_plan(
+    monkeypatch: pytest.MonkeyPatch, limited_status: AccountStatus
+) -> None:
+    from app.core.openai.model_registry import ModelRegistry
+
+    accounts = []
+    for plan, status in (
+        ("promax", AccountStatus.ACTIVE),
+        ("team", limited_status),
+        ("plus", AccountStatus.PAUSED),
+        ("edu", AccountStatus.DEACTIVATED),
+        ("pro", AccountStatus.REAUTH_REQUIRED),
+    ):
+        account = _account(f"acc-{plan}")
+        account.plan_type = plan
+        account.status = status
+        accounts.append(account)
+    _use_refresh_accounts(monkeypatch, accounts)
+    model = _model("gpt-6.3-astra")
+    registry = ModelRegistry()
+    # Seed every account so the test also catches failure to prune inactive ones.
+    plans = {account.id: account.plan_type for account in accounts}
+    await registry.update(
+        {plan: [model] for plan in plans.values()},
+        per_account_results={key: (plan, [model]) for key, plan in plans.items()},
+        active_account_plans=plans,
+    )
+    result = scheduler_module._FetchResult(models=[model], account_models={"acc-promax": ("promax", [model])})
+    fetch = AsyncMock(return_value=result)
+    monkeypatch.setattr(scheduler_module, "get_model_registry", lambda: registry)
+    monkeypatch.setattr(scheduler_module, "TokenEncryptor", lambda: object())
+    monkeypatch.setattr(scheduler_module, "_fetch_with_failover", fetch)
+    monkeypatch.setattr(scheduler_module, "_persist_registry_state_and_bump", AsyncMock())
+    monkeypatch.setattr(scheduler_module, "get_account_selection_cache", MagicMock())
+
+    await scheduler_module.ModelRefreshScheduler(interval_seconds=60, enabled=True)._refresh_once()
+
+    fetch.assert_awaited_once_with([accounts[0]], ANY)
+    snapshot = registry.get_snapshot()
+    assert snapshot is not None
+    assert set(snapshot.plan_models) == {"promax", "team"}
+    assert model.slug in snapshot.plan_models["team"]
+    assert snapshot.account_plans == {"acc-promax": "promax", "acc-team": "team"}
+    assert snapshot.model_accounts[model.slug] == frozenset({"acc-promax", "acc-team"})
+    assert snapshot.account_catalogs_authoritative is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED])
+async def test_refresh_reconciles_expiry_when_all_accounts_temporarily_limited(
+    monkeypatch: pytest.MonkeyPatch, status: AccountStatus
+) -> None:
+    account = _account("acc-team")
+    account.status = status
+    _use_refresh_accounts(monkeypatch, [account])
+    clear, reconcile, fetch, persist = AsyncMock(), AsyncMock(), AsyncMock(), AsyncMock()
+    monkeypatch.setattr(scheduler_module, "get_model_registry", lambda: SimpleNamespace(clear=clear))
+    monkeypatch.setattr(scheduler_module, "reconcile_model_registry_from_store", reconcile)
+    monkeypatch.setattr(scheduler_module, "_fetch_with_failover", fetch)
+    monkeypatch.setattr(scheduler_module, "_persist_registry_state_and_bump", persist)
+
+    await scheduler_module.ModelRefreshScheduler(interval_seconds=60, enabled=True)._refresh_once()
+
+    fetch.assert_not_awaited()
+    clear.assert_not_awaited()
+    persist.assert_not_awaited()
+    reconcile.assert_awaited_once_with()
