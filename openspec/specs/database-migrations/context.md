@@ -79,6 +79,12 @@ Revision `20261213_030000_index_visible_request_sources` adds a partial index on
 
 Build this transactional index as part of the credit migration maintenance window. Allow time and disk space for the index build, especially on large histories. Downgrading just this revision drops the index and preserves request history.
 
+## Archive limits and SQLite backups
+
+Revision `20261227_000000_add_conversation_archive_retention` follows the account date and quota revision. Both new dashboard columns start at NULL. The migration preserves the recording switch and performs no file I/O on the archive. The running service applies [the independent cleanup policy](../data-retention/context.md#local-conversation-archives) to existing files. A downgrade drops the overrides and cannot restore deleted files.
+
+SQLite backup rotation compares the numeric suffix within each timestamp. For example, sequence 10 follows sequence 9. Rotation keeps the path just returned to the caller even if the system clock moved backward.
+
 ## Account dates and quota reserves
 
 Revision `20261216_000000_add_account_reserves_and_expiry` follows the request-source index. Existing accounts receive a null `subscription_expires_on` and zero for both reserve percentages. A calendar date such as `2028-02-29` stays independent of time zones. A repeated upgrade preserves existing values. Back up the database before a downgrade because it removes those three settings. Existing credentials, account IDs and associations remain in place.

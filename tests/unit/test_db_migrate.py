@@ -1963,6 +1963,32 @@ def test_create_sqlite_pre_migration_backup_rotates_old_files(tmp_path: Path) ->
         assert not Path(f"{backup}-wal").exists()
 
 
+@pytest.mark.parametrize("stem", ["store", "store[1]", "store.pre-migrate-20260213T120000Z"])
+def test_create_sqlite_pre_migration_backup_keeps_the_newest_of_one_second(tmp_path: Path, stem: str) -> None:
+    db_path = tmp_path / f"{stem}.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("CREATE TABLE items (id INTEGER PRIMARY KEY)")
+    now = datetime(2026, 2, 13, 12, 0, 0, tzinfo=timezone.utc)
+
+    created = [create_sqlite_pre_migration_backup(db_path, max_files=20, now=now) for _ in range(12)]
+    assert list_sqlite_pre_migration_backups(db_path) == created
+
+    for _ in range(2):
+        created.append(create_sqlite_pre_migration_backup(db_path, max_files=2, now=now))
+        assert list_sqlite_pre_migration_backups(db_path) == created[-2:]
+
+    # Something else at the next name is skipped, not opened.
+    taken = created[-1].with_name(f"{stem}.pre-migrate-20260213T120000Z-14.db")
+    taken.mkdir()
+    created.append(create_sqlite_pre_migration_backup(db_path, max_files=2, now=now))
+    assert created[-1].name.endswith("-15.db")
+    assert list_sqlite_pre_migration_backups(db_path) == created[-2:]
+
+    # A clock that stepped back must not make rotation drop the new backup.
+    late = create_sqlite_pre_migration_backup(db_path, max_files=1, now=now - timedelta(seconds=5))
+    assert list_sqlite_pre_migration_backups(db_path) == [late]
+
+
 def test_create_sqlite_pre_migration_backup_consolidates_wal_rows(tmp_path: Path) -> None:
     db_path = tmp_path / "store.db"
     with sqlite3.connect(db_path) as conn:
@@ -1996,7 +2022,10 @@ def test_create_sqlite_pre_migration_backup_preserves_source_mode(tmp_path: Path
         now=datetime(2026, 2, 13, 12, 0, 0, tzinfo=timezone.utc),
     )
 
-    assert backup.stat().st_mode & 0o777 == 0o600
+    # Windows only honors the read-only flag. Compare the actual source mode.
+    assert backup.stat().st_mode & 0o777 == db_path.stat().st_mode & 0o777
+    if sys.platform != "win32":
+        assert backup.stat().st_mode & 0o777 == 0o600
 
 
 class _FakeStringType:
