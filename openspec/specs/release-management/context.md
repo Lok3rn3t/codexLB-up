@@ -203,7 +203,7 @@ The catalog checks active accounts in the caller's scope and retains
 explicitly assigned audio sources. This version includes the December
 dependency refresh and keeps the database schema from 1.27.11.
 
-## Version 1.27.13 preparation
+## Stable 1.27.13 publication
 
 See the [scope, upgrade precautions and verification](releases/1.27.13.md).
 This version adds two dashboard columns and a separate 14-day file policy.
