@@ -17592,6 +17592,42 @@ def _denied_anchor_turn_inputs() -> tuple[list[dict[str, Any]], list[dict[str, A
 
 
 @pytest.mark.asyncio
+async def test_native_codex_receives_incompatible_admission_handoff_refusal(
+    async_client, app_instance, monkeypatch
+) -> None:
+    """An anchored second turn cannot take over a closed session with an unsent waiter."""
+    from app.modules.proxy import api as proxy_api_module
+
+    _install_bridge_settings(monkeypatch, enabled=True)
+    monkeypatch.setattr(proxy_api_module, "_HTTP_BRIDGE_STARTUP_ERROR_PROBE_SECONDS", 5.0)
+    account_id = await _import_account(async_client, "acc_handoff_refusal", "handoff-refusal@example.com")
+    upstream = _DeniesAnchoredTurnUpstreamWebSocket()
+    _install_denied_anchor_bridge_fakes(monkeypatch, account=await _get_account(account_id), upstream=upstream)
+    headers = {"session_id": "native-handoff-refusal", "user-agent": "codex_exec/0.177.4"}
+    body = {"model": "gpt-5.1", "instructions": "Return OK.", "input": _denied_anchor_turn_inputs()[0]}
+    async with _client_reporting_committed_stream_failures(app_instance) as client:
+        first = await client.post("/backend-api/codex/responses", json=body, headers=headers)
+        assert first.status_code == 200 and "resp_bridge_1" in first.text
+        service = get_proxy_service_for_app(app_instance)
+        session = next(iter(service._http_bridge_sessions.values()))
+        session.closed = True
+        session.admission_waiter_count = 1
+        session.account.status = AccountStatus.RATE_LIMITED
+        try:
+            result = await client.post(
+                "/backend-api/codex/responses", json={**body, "previous_response_id": "resp_bridge_1"}, headers=headers
+            )
+            assert result.status_code == 503, result.text
+            assert result.json()["error"]["code"] == "upstream_unavailable"
+            assert "incompatible admission handoff" in result.json()["error"]["message"]
+            assert session.admission_waiter_count == 1 and not session.pending_requests
+            assert len(upstream.sent_text) == 1
+        finally:
+            session.admission_waiter_count = 0
+            session.closed = False
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("committed", [False, True])
 @pytest.mark.parametrize("generation_lost", [False, True], ids=["cooldown", "stale-anchor"])
 async def test_native_codex_receives_bridge_retry_refusal(
