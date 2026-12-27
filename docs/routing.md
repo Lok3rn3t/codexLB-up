@@ -260,6 +260,12 @@ A startup rejection such as HTTP 429 keeps its status and any valid
 `response.error.headers["Retry-After"]`. For example, `"12"` asks Codex to
 wait 12 seconds before retrying an eligible failure.
 
+For public `/v1/responses` streams, a failure identifies the model reported by
+the provider, or the requested model when no model has been reported. This
+also applies to a synthetic `response.created` sent before a leading failure.
+Strict clients can then report the original error. A truncated stream still
+ends in failure. Native Codex keeps its existing event sequence.
+
 An incompatible handoff can block a new HTTP bridge turn while another
 turn is pending. When this happens before dispatch, Codex receives HTTP 503
 with `upstream_unavailable`. Let the pending turn finish and retry with the
