@@ -12,6 +12,22 @@ Use `POST /api/accounts/{account_id}/diagnostic` with account write permission. 
 
 [Account test policy](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/usage-refresh-policy/context.md#single-account-completion-test) · [Transport limits](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/outbound-http-clients/context.md#account-diagnostic-stream)
 
+## Conversation archive disk usage
+
+**Why is `conversation-archive` large even with recording off?**
+
+Earlier versions kept old recordings indefinitely. Check **Settings → Advanced →
+Conversation archive** for the effective switch and its source. Leave it off
+unless you need full payloads for diagnosis. In 1.27.13, automatic cleanup
+defaults to **14 days** even with recording off. For a busy replica, add a
+size limit and inspect the estimate before saving. For a full disk that
+prevents startup, see the [offline preview](configuration.md#offline-preview).
+Keep any recovery copies you need outside the archive directory.
+
+The archive is separate from Codex session recovery. Check
+[retention behavior](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/data-retention)
+before changing request-log or HTTP bridge retention.
+
 ## Streaming
 
 **Codex reports `error decoding response body`.**
@@ -31,10 +47,10 @@ If a traceback shows `WinError 10054` in `_ProactorBasePipeTransport._call_conne
 and shutdown stalls, use CPython 3.14.11 or a newer compatible patch release.
 Stop the old process and keep the same application version, data directory,
 encryption key and configuration. For example, a Windows installation of
-1.27.12 using uv can start with
-`uvx --python 3.14.11 --from "codexLB-up==1.27.12" codex-lb`.
+1.27.13 using uv can start with
+`uvx --python 3.14.11 --from "codexLB-up==1.27.13" codex-lb`.
 If you also change the application version, follow the
-[upgrade guide](distribution.md#upgrading-to-12712) first.
+[upgrade guide](distribution.md#upgrading-to-12713) first.
 The interpreter change addresses [Windows socket cleanup](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/release-management/context.md#windows-socket-cleanup).
 It cannot repair a lost network connection.
 

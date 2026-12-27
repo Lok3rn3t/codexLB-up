@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.27.13](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.12...v1.27.13) (2026-12-27)
+
+
+### Bug Fixes
+
+* **api:** include the known model in public Responses failures ([e10c553](https://github.com/Lok3rn3t/codexLB-up/commit/e10c553e26d9b111d5ee990268a8decea8faae97))
+* **archive:** limit conversation history to 14 days by default ([6d9892f](https://github.com/Lok3rn3t/codexLB-up/commit/6d9892f68a85c27234adaf2d74fdbc4a2b6271e1))
+* **db:** preserve the newest SQLite backup during rotation ([80518b5](https://github.com/Lok3rn3t/codexLB-up/commit/80518b51b5886b10c6bff4a578e4608105339961))
+* **models:** retain the catalog when accounts hit temporary limits ([009f4f5](https://github.com/Lok3rn3t/codexLB-up/commit/009f4f5d080298e188bc111edd489ea5578d0e46))
+* **proxy:** avoid binding unsent requests to a saturated account ([9537edd](https://github.com/Lok3rn3t/codexLB-up/commit/9537edd0c5a21a1a0fd1b3cceef249aba041505c))
+* **proxy:** keep queued turns in order and report local bridge refusals ([0052b28](https://github.com/Lok3rn3t/codexLB-up/commit/0052b28d09580729d45cc7ffa42bef82145a18ef))
+
 ## [1.27.12](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.11...v1.27.12) (2026-12-22)
 
 
