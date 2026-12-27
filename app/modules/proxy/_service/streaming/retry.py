@@ -72,6 +72,7 @@ from app.modules.proxy._service.support import (
     _LOCAL_ACCOUNT_CAP_ERROR_CODES,
     _account_capacity_wait_payload,
     _account_selection_recovery_sleep_seconds,
+    _LocalResponseCreateCapacityError,
     _request_log_client_fields,
     _RetryableStreamError,
     _signal_propagated_capacity_startup_wait,
@@ -2475,9 +2476,13 @@ class _StreamingRetryMixin:
                                     if register_payload_owner:
                                         payload_replay_required_account_id = account.id
                                 except BaseException as exc:
+                                    # An upstream 429 with the same code cannot prove a local lease denial.
                                     if register_payload_owner and not (
-                                        isinstance(exc, ProxyResponseError)
-                                        and is_confirmed_pre_dispatch_transport_error(exc)
+                                        isinstance(exc, _LocalResponseCreateCapacityError)
+                                        or (
+                                            isinstance(exc, ProxyResponseError)
+                                            and is_confirmed_pre_dispatch_transport_error(exc)
+                                        )
                                     ):
                                         payload_replay_required_account_id = account.id
                                     raise

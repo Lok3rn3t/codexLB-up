@@ -21448,7 +21448,8 @@ async def test_stream_responses_retries_security_work_warning_on_authorized_acco
 
 
 @pytest.mark.asyncio
-async def test_stream_responses_account_bound_pre_dispatch_failure_retries_other_account(monkeypatch):
+@pytest.mark.parametrize("failure", ["connector", "local_capacity", "upstream_capacity", "file_capacity"])
+async def test_stream_responses_account_bound_pre_dispatch_failure_respects_owner(monkeypatch, failure):
     settings = _make_proxy_settings()
     service = proxy_service.ProxyService(_repo_factory(_RequestLogsRecorder()))
     first_account = _make_account("acc_pre_dispatch_bound_first")
@@ -21464,9 +21465,25 @@ async def test_stream_responses_account_bound_pre_dispatch_failure_retries_other
     async def fake_stream(payload, headers, access_token, account_id, base_url=None, raise_for_status=False):
         del payload, headers, access_token, base_url, raise_for_status
         attempted_account_ids.append(account_id)
-        if account_id == first_account.chatgpt_account_id:
+        if failure == "upstream_capacity" and len(attempted_account_ids) == 1:
+            raise proxy_module.ProxyResponseError(
+                429, openai_error("account_response_create_cap", "Capacity exhausted", error_type="rate_limit_error")
+            )
+        if failure == "connector" and account_id == first_account.chatgpt_account_id:
             raise _pre_dispatch_proxy_connect_error("first bound account proxy route unavailable")
         yield 'data: {"type":"response.completed","response":{"id":"resp_bound_fallback"}}\n\n'
+
+    if failure in {"local_capacity", "file_capacity"}:
+        # Only the second lease attempt succeeds. A file requires the same owner.
+        granted = first_account if failure == "file_capacity" else second_account
+        monkeypatch.setattr(
+            service._load_balancer,
+            "acquire_account_lease",
+            AsyncMock(side_effect=[None, AccountLease("lease", granted.id, "response_create", time.monotonic())]),
+        )
+        monkeypatch.setattr(service._load_balancer, "account_pressure_snapshot", AsyncMock(return_value=(4, 8, 0)))
+        monkeypatch.setattr(service._load_balancer, "release_account_lease", AsyncMock())
+    monkeypatch.setattr(streaming_retry_module, "_account_selection_recovery_sleep_seconds", lambda _: 0.01)
 
     monkeypatch.setattr(proxy_service, "get_settings_cache", lambda: _SettingsCache(settings))
     monkeypatch.setattr(proxy_service, "get_settings", lambda: settings)
@@ -21491,13 +21508,22 @@ async def test_stream_responses_account_bound_pre_dispatch_failure_retries_other
         }
     )
 
+    if failure == "file_capacity":
+        monkeypatch.setattr(service, "_resolve_file_account_for_responses", AsyncMock(return_value=first_account.id))
     chunks = [chunk async for chunk in service.stream_responses(payload, {"session_id": "sid-pre-dispatch"})]
 
-    assert select_account.await_count == 2
-    assert attempted_account_ids == [
-        first_account.chatgpt_account_id,
-        second_account.chatgpt_account_id,
-    ]
+    if failure in {"upstream_capacity", "file_capacity"}:
+        assert select_account.await_count == 1
+        assert attempted_account_ids == [first_account.chatgpt_account_id] * (
+            2 if failure == "upstream_capacity" else 1
+        )
+    else:
+        assert select_account.await_count == 2
+        assert select_account.await_args_list[1].kwargs["exclude_account_ids"] == {first_account.id}
+        expected = [second_account.chatgpt_account_id]
+        if failure == "connector":
+            expected.insert(0, first_account.chatgpt_account_id)
+        assert attempted_account_ids == expected
     assert any("resp_bound_fallback" in chunk for chunk in chunks)
 
 

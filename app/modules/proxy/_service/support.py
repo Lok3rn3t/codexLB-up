@@ -880,6 +880,10 @@ class _ApiKeyReservationTouchState:
     last_touch_at: float
 
 
+class _LocalResponseCreateCapacityError(ProxyResponseError):
+    """Only the local lease gate can establish that no request bytes were sent."""
+
+
 @dataclass
 class _StreamSettlement:
     """Populated by _stream_once(), consumed by _stream_with_retry() for reservation settlement."""
