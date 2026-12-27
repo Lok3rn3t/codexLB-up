@@ -17,6 +17,8 @@ const UpstreamStreamTransportSchema = z.enum([
   "http",
   "websocket",
 ]);
+export const ArchiveDaysSchema = z.number().int().min(0).max(3650);
+export const ArchiveSizeSchema = z.number().int().min(0).max(1048576);
 const HttpDownstreamTransportPolicySchema = z.enum([
   "smart",
   "always_http",
@@ -222,6 +224,8 @@ export const DashboardSettingsSchema = z
     // says which layer it comes from) and this replica's read-only archive
     // directory (environment-only; null for read-only guests / older backends).
     conversationArchiveEnabled: z.boolean().optional().default(false),
+    conversationArchiveRetentionDays: ArchiveDaysSchema.optional(),
+    conversationArchiveMaxMib: ArchiveSizeSchema.optional(),
     conversationArchiveDir: z.string().nullable().optional().default(null),
     // end M5 conversation archive
     // R2 spool retention: effective retention of the durable HTTP bridge
@@ -337,6 +341,8 @@ export const SettingsUpdateRequestSchema = z
     // inherited, boolean = dashboard value). The card only sends `true` after
     // the confirmation dialog.
     conversationArchiveEnabled: z.boolean().nullable().optional(),
+    conversationArchiveRetentionDays: ArchiveDaysSchema.nullable().optional(),
+    conversationArchiveMaxMib: ArchiveSizeSchema.nullable().optional(),
     // end M5 conversation archive
     // R2 spool retention: tri-state (omitted = unchanged, null = reset to
     // inherited, value = dashboard value in seconds). The replay floor is

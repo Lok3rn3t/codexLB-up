@@ -305,6 +305,8 @@ def _dashboard_settings_response(settings, *, principal: DashboardPrincipal) -> 
         # end M2 background jobs
         # M5 conversation archive
         conversation_archive_enabled=settings.conversation_archive_enabled,
+        conversation_archive_retention_days=settings.conversation_archive_retention_days,
+        conversation_archive_max_mib=settings.conversation_archive_max_mib,
         conversation_archive_dir=conversation_archive_dir,
         # end M5 conversation archive
         # R2 spool retention: the effective window plus the floor the API would
@@ -1035,6 +1037,9 @@ async def update_settings(
     context: SettingsContext = Depends(get_settings_context),
 ) -> DashboardSettingsResponse:
     current = await context.service.get_settings(actor_user_id=principal.user_id)
+    # Setting or clearing either override can permanently remove archive files.
+    if payload.model_fields_set & {"conversation_archive_retention_days", "conversation_archive_max_mib"}:
+        ensure_dashboard_permission(principal, Permission.CONVERSATIONS_READ)
     # The dashboard client submits the whole form on every save, so a security
     # field merely being present must not require security:write; only a value
     # that differs from what is stored does.
@@ -1448,6 +1453,12 @@ async def update_settings(
                     CONVERSATION_ARCHIVE_SETTING in payload.model_fields_set
                     and payload.conversation_archive_enabled is None
                 ),
+                conversation_archive_retention_days=payload.conversation_archive_retention_days,
+                clear_conversation_archive_retention_days=_clears_dashboard_value(
+                    payload, "conversation_archive_retention_days"
+                ),
+                conversation_archive_max_mib=payload.conversation_archive_max_mib,
+                clear_conversation_archive_max_mib=_clears_dashboard_value(payload, "conversation_archive_max_mib"),
                 # end M5 conversation archive
                 # R2 spool retention: tri-state via model_fields_set.
                 http_responses_session_bridge_operation_spool_retention_seconds=_dashboard_value(
@@ -1583,6 +1594,8 @@ async def update_settings(
             "circuit_breaker_enabled",
             *BACKGROUND_JOB_SETTINGS,  # M2 background jobs
             CONVERSATION_ARCHIVE_SETTING,  # M5 conversation archive
+            "conversation_archive_retention_days",
+            "conversation_archive_max_mib",
             OPERATION_SPOOL_RETENTION_SETTING,  # R2 spool retention
             *DASHBOARD_TIMEOUT_SETTINGS,  # C2-1 timeouts
         )
@@ -1596,6 +1609,8 @@ async def update_settings(
         *RESILIENCE_TOGGLE_SETTINGS,
         *BACKGROUND_JOB_SETTINGS,
         CONVERSATION_ARCHIVE_SETTING,
+        "conversation_archive_retention_days",
+        "conversation_archive_max_mib",
         OPERATION_SPOOL_RETENTION_SETTING,  # R2 spool retention
     ):
         if current.provenance[field_name] != updated.provenance[field_name] and field_name not in changed_fields:

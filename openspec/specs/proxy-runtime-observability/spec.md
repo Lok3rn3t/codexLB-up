@@ -46,7 +46,8 @@ The proxy MUST provide an opt-in durable archive of Codex-to-upstream conversati
 - **WHEN** the operator turns the archive off (or clears the dashboard value while the environment variable is unset)
 - **AND** a later request is proxied upstream after the settings cache reloaded
 - **THEN** the archive writer records nothing for that request
-- **AND** existing archive files are left untouched
+- **AND** changing the recording switch leaves existing files untouched
+- **AND** the independent archive cleanup schedule continues to apply the configured file limits
 
 #### Scenario: archive remains disabled by default
 

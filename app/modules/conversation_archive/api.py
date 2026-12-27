@@ -8,8 +8,11 @@ from fastapi.concurrency import run_in_threadpool
 
 from app.core.auth.dashboard_access import Permission
 from app.core.auth.dependencies import require_dashboard_permission, set_dashboard_error_format
+from app.core.conversation_archive import review_archive
+from app.core.retention.archive import MAX_ARCHIVE_MIB, MAX_RETENTION_DAYS, ArchiveLimits
 from app.modules.conversation_archive import service
 from app.modules.conversation_archive.schemas import (
+    ArchiveRetentionPreview,
     ConversationArchiveRecordResponse,
     ConversationArchiveRecordsResponse,
 )
@@ -22,6 +25,18 @@ router = APIRouter(
         Depends(set_dashboard_error_format),
     ],
 )
+
+
+@router.get("/retention-preview")
+async def preview_archive_retention(
+    days: int = Query(ge=0, le=MAX_RETENTION_DAYS),
+    max_mib: int = Query(alias="maxMib", ge=0, le=MAX_ARCHIVE_MIB),
+) -> ArchiveRetentionPreview:
+    try:
+        report = await run_in_threadpool(review_archive, ArchiveLimits(days, max_mib))
+    except OSError as exc:
+        raise HTTPException(status_code=503, detail="Archive directory is unavailable") from exc
+    return ArchiveRetentionPreview.model_validate(report, from_attributes=True)
 
 
 @router.get("/records", response_model=ConversationArchiveRecordsResponse)

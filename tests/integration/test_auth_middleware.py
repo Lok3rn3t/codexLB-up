@@ -293,6 +293,10 @@ async def _assert_guest_write_denied(client: AsyncClient) -> None:
 
 
 async def _assert_guest_archive_read_denied(client: AsyncClient) -> None:
+    preview = await client.get("/api/conversation-archive/retention-preview?days=7&maxMib=1024")
+    assert preview.status_code == 403
+    assert preview.json()["error"]["code"] == "permission_required"
+    assert "totalBytes" not in preview.json()
     blocked_archive_records = await client.get(
         "/api/conversation-archive/records",
         params={"requestId": "guest-hidden"},

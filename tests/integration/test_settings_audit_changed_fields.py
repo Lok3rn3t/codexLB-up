@@ -90,6 +90,8 @@ def _default_put_body() -> dict[str, Any]:
         ("requestLogRetentionOverrideDays", 30, "request_log_retention_override_days"),
         ("usageHistoryRetentionOverrideDays", 45, "usage_history_retention_override_days"),
         ("conversationArchiveEnabled", True, "conversation_archive_enabled"),  # M5 conversation archive
+        ("conversationArchiveRetentionDays", 7, "conversation_archive_retention_days"),
+        ("conversationArchiveMaxMib", 1024, "conversation_archive_max_mib"),
     ],
 )
 @pytest.mark.asyncio

@@ -1,13 +1,21 @@
 ## Overview
 
-Retention bounds the growth of `request_logs`, `usage_history`, and `additional_usage_history`. It is **disabled by default**; operators opt in from the dashboard (Settings → Advanced → Data retention):
+Request-log and usage-history retention is **disabled by default**. Operators can set the two database windows in Settings → Advanced → Data retention.
 
 - request logs — 0 (off) or ≥ 30 days
 - usage history — 0 (off) or ≥ 45 days (covers both usage-history tables)
 
 An hourly, leader-gated background job deletes aged rows in 10,000-row batches, one transaction per batch.
 
-## Configuration precedence and override semantics
+## Local conversation archives
+
+Recording is optional and off by default. A full prompt, screenshot or response can be large, and turning recording off leaves previous captures on disk. Settings → Advanced → Conversation archive therefore has a separate policy for the files on each replica. The first pass runs about a minute after startup. Back up any files needed beyond 14 days before upgrading.
+
+The nullable settings `conversation_archive_retention_days` and `conversation_archive_max_mib` inherit 14 and 0 respectively. Each accepts an explicit zero to turn its rule off. Preview and the scheduled pass share a metadata-only scan, so the estimate never reads prompts. A closed UTC hour ending at 12:00 on December 1 first qualifies at 12:00 on December 15 under the default. An optional size target can remove more recent closed files. Files with pending writes and the open hour can keep usage above target temporarily.
+
+The directory is local to the replica and independent of the database leader. The archive contains diagnostic copies. The proxy keeps ownership, usage and bridge replay state separately. A failed settings lookup skips the sweep, and a failed removal does not substitute a newer file. For an offline estimate see [the operator guide](../../../docs/configuration.md#offline-preview).
+
+## Database configuration precedence and override semantics
 
 Retention is a per-deployment policy the operator may want to tighten or relax while watching disk usage — a restart-requiring env var is the wrong shape for it (PRINCIPLES.md P2), so it lives in dashboard runtime settings (`dashboard_settings` row + `SettingsCache` with cross-replica invalidation) like every comparable policy. Per window, the effective value resolves as:
 
@@ -20,7 +28,7 @@ The GET settings API returns both the *effective* value per window (`requestLogR
 
 ## Scheduler behavior
 
-The scheduler always starts and re-resolves the effective retention at the top of each hourly tick (a single SettingsCache-backed read); when the effective configuration is disabled the tick returns before leader election. Leader-election gating of the actual pass (`run_if_leader`, heartbeat-renewed) is unchanged. A dashboard change therefore takes effect within one tick on every replica, without restart. (Previously the scheduler computed `enabled` once at startup from env settings and did not start at all when disabled.)
+The database scheduler always starts. The leader rechecks the two database windows on every hourly tick, skipping pruning for disabled windows. Local file cleanup runs on a separate one-minute loop on every replica. Neither path requires a restart after a settings change.
 
 ## Env-alias retirement (done)
 

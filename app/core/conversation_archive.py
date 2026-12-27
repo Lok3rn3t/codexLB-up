@@ -13,6 +13,7 @@ import stat
 import threading
 import time
 import zlib
+from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from typing import Any, Final
 from app.core.config.inheritable import resolve_inheritable
 from app.core.config.settings import Settings, get_settings
 from app.core.config.settings_cache import get_settings_cache
+from app.core.retention.archive import ArchiveLimits, ArchiveReport, sweep_archive
 from app.core.utils.request_id import get_request_id
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,7 @@ _WRITE_QUEUE_MAX_RECORDS = 4096
 _WRITE_QUEUE_MAX_BYTES = 8 * 1024 * 1024
 _WRITE_QUEUE_BYTES = 0
 _WRITE_QUEUE_BYTES_LOCK = threading.Lock()
+_PENDING_PATHS: Counter[Path] = Counter()
 _WRITE_QUEUE_BYTES_CONDITION = threading.Condition(_WRITE_QUEUE_BYTES_LOCK)
 _WRITE_QUEUE: queue.Queue[tuple[Path, dict[str, Any], int] | None] = queue.Queue(maxsize=_WRITE_QUEUE_MAX_RECORDS)
 _WRITER_THREAD: threading.Thread | None = None
@@ -167,7 +170,7 @@ def archive_json(
     }
     if extra:
         record["extra"] = dict(extra)
-    _enqueue_record(_archive_path(), record)
+    _enqueue_record(record)
 
 
 def archive_text(
@@ -250,9 +253,39 @@ def flush_archive_writer() -> None:
     _WRITE_QUEUE.join()
 
 
-def _enqueue_record(path: Path, record: dict[str, Any]) -> None:
+def review_archive(limits: ArchiveLimits, *, apply: bool = False) -> ArchiveReport:
+    """Run in a worker. Protect writes that straddle an hour boundary, including queue backpressure."""
+    directory = Path(get_settings().conversation_archive_dir).expanduser()
+    with _WRITE_QUEUE_BYTES_LOCK:
+        now = datetime.now(UTC)
+        protected = frozenset(_PENDING_PATHS)
+    return sweep_archive(directory, limits, apply=apply, now=now, protected=protected)
+
+
+def _finish_pending_path(path: Path) -> None:
+    with _WRITE_QUEUE_BYTES_LOCK:
+        _PENDING_PATHS[path] -= 1
+        if _PENDING_PATHS[path] <= 0:
+            del _PENDING_PATHS[path]
+
+
+def _enqueue_record(record: dict[str, Any]) -> None:
     if _archive_disk_pressure_active():
         return
+    # Choose the hour and register the write in the same critical section.
+    # A sweep crossing midnight or an hour boundary must see one or the other.
+    with _WRITE_QUEUE_BYTES_LOCK:
+        path = _archive_path()
+        _PENDING_PATHS[path] += 1
+    queued = False
+    try:
+        queued = _queue_record(path, record)
+    finally:
+        if not queued:
+            _finish_pending_path(path)
+
+
+def _queue_record(path: Path, record: dict[str, Any]) -> bool:
     queued_bytes = _serialized_record_size(record)
     if not _reserve_archive_queue_bytes(queued_bytes):
         should_warn, suppressed_warnings = _archive_backpressure_warning_state()
@@ -283,6 +316,7 @@ def _enqueue_record(path: Path, record: dict[str, Any]) -> None:
     finally:
         if not queued:
             _release_archive_queue_bytes(queued_bytes)
+    return queued
 
 
 def _ensure_writer_thread() -> None:
@@ -323,6 +357,7 @@ def _writer_loop() -> None:
             _append_records(batch)
         finally:
             for queued_item in batch:
+                _finish_pending_path(queued_item[0])
                 _release_archive_queue_bytes(queued_item[2])
                 _WRITE_QUEUE.task_done()
         if stop_after_batch:

@@ -47,7 +47,7 @@ def read_archive_records(
     end = offset + limit
 
     for path in sorted(paths, key=lambda item: item.name):
-        for record in _iter_records(path):
+        for record in _iter_records(path, explicit=bool(filename)):
             if not _record_matches(
                 record,
                 direction=direction,
@@ -128,7 +128,7 @@ def _resolve_archive_file(filename: str) -> Path:
     return path
 
 
-def _iter_records(path: Path) -> Iterator[dict[str, Any]]:
+def _iter_records(path: Path, *, explicit: bool = False) -> Iterator[dict[str, Any]]:
     opener = gzip.open if path.name.endswith(_GZIP_JSONL_SUFFIX) else Path.open
     try:
         with opener(path, "rt", encoding="utf-8") as fh:
@@ -142,6 +142,10 @@ def _iter_records(path: Path) -> Iterator[dict[str, Any]]:
                     continue
                 if isinstance(parsed, dict):
                     yield parsed
+    except FileNotFoundError as exc:
+        # A scheduled pass may remove a file between listing and opening.
+        if explicit:
+            raise ConversationArchiveNotFoundError("Conversation archive file not found") from exc
     except (EOFError, gzip.BadGzipFile, zlib.error):
         return
 

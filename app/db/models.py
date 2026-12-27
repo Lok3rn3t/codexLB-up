@@ -1661,6 +1661,8 @@ class DashboardSettings(Base):
     # ``CODEX_LB_CONVERSATION_ARCHIVE_ENABLED`` env alias (then the code
     # default, off); a non-NULL value is dashboard-owned.
     conversation_archive_enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    conversation_archive_retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    conversation_archive_max_mib: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # end M5 conversation archive
     # R2 spool retention: how long the durable HTTP-bridge operation spool --
     # raw request payloads and their spooled response events -- is kept before

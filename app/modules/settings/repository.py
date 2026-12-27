@@ -232,6 +232,10 @@ class SettingsRepository:
         # M5 conversation archive (tri-state like the resilience toggles)
         conversation_archive_enabled: bool | None = None,
         clear_conversation_archive_enabled: bool = False,
+        conversation_archive_retention_days: int | None = None,
+        clear_conversation_archive_retention_days: bool = False,
+        conversation_archive_max_mib: int | None = None,
+        clear_conversation_archive_max_mib: bool = False,
         # end M5 conversation archive
         # R2 spool retention (tri-state like the C2-1 timeouts)
         http_responses_session_bridge_operation_spool_retention_seconds: float | None = None,
@@ -472,6 +476,14 @@ class SettingsRepository:
             settings.conversation_archive_enabled = None
         elif conversation_archive_enabled is not None:
             settings.conversation_archive_enabled = conversation_archive_enabled
+        if clear_conversation_archive_retention_days:
+            settings.conversation_archive_retention_days = None
+        elif conversation_archive_retention_days is not None:
+            settings.conversation_archive_retention_days = conversation_archive_retention_days
+        if clear_conversation_archive_max_mib:
+            settings.conversation_archive_max_mib = None
+        elif conversation_archive_max_mib is not None:
+            settings.conversation_archive_max_mib = conversation_archive_max_mib
         # end M5 conversation archive
         # R2 spool retention: clear flag resets to NULL (inherit the env alias
         # / code default); a non-None value is dashboard-owned.
