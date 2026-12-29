@@ -29159,7 +29159,9 @@ async def test_websocket_archive_policy_uses_attributed_turn_not_reader_context(
     with conversation_archive.archive_key_context(selected.archive_key):
         for request in (state(selected), state(unselected), None):
             websocket_mixin_module._archive_received_websocket_message(upstream, message, request_state=request)
-            _archive_http_bridge_upstream_message(SimpleNamespace(upstream=upstream), message, request)
+            _archive_http_bridge_upstream_message(
+                cast(proxy_service._HTTPBridgeSession, SimpleNamespace(upstream=upstream)), message, request
+            )
     for key in (selected, unselected):
         with websocket_mixin_module._websocket_archive_request_context(f"send-{key.id}", key):
             await upstream.send_text("request payload")
