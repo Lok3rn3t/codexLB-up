@@ -297,6 +297,8 @@
   "apiKeys.form.allowedReasoningEfforts": "Allowed efforts",
   "apiKeys.form.applyToCodexModel": "Apply to codex /model",
   "apiKeys.form.assignedAccounts": "Assigned accounts",
+  "apiKeys.form.syncAccountLimitResets": "Reset limits with the assigned account",
+  "apiKeys.form.syncAccountLimitResetsHint": "Confirmed quota resets also reset key counters for matching windows.",
   "apiKeys.form.assignedModelSources": "Assigned model sources",
   "apiKeys.form.currentUsage": "Current usage",
   "apiKeys.form.enforcedModel": "Enforced Model",

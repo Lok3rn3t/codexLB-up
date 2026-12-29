@@ -297,6 +297,8 @@
   "apiKeys.form.allowedReasoningEfforts": "允许的推理强度",
   "apiKeys.form.applyToCodexModel": "应用到 codex /model",
   "apiKeys.form.assignedAccounts": "分配账户",
+  "apiKeys.form.syncAccountLimitResets": "随分配账户重置限额",
+  "apiKeys.form.syncAccountLimitResetsHint": "确认账户配额重置后，同时重置相同周期的密钥计数器。",
   "apiKeys.form.assignedModelSources": "分配 Model source",
   "apiKeys.form.currentUsage": "当前用量",
   "apiKeys.form.enforcedModel": "强制 Model",

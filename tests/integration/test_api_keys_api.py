@@ -25,7 +25,7 @@ from app.core.auth import generate_unique_account_id
 from app.core.clients.proxy import ProxyResponseError
 from app.core.openai.model_registry import ReasoningLevel, UpstreamModel, get_model_registry
 from app.core.openai.models import OpenAIResponsePayload
-from app.core.utils.time import utcnow
+from app.core.utils.time import naive_utc_to_epoch, utcnow
 from app.db.models import (
     Account,
     AccountStatus,
@@ -47,6 +47,7 @@ from app.modules.model_sources.forwarding import (
     SourceUsageHolder,
 )
 from app.modules.request_logs.repository import RequestLogsRepository
+from app.modules.usage.repository import UsageRepository, UsageWindowWrite
 
 pytestmark = pytest.mark.integration
 
@@ -5068,3 +5069,149 @@ async def test_stream_without_api_key_auth_skips_settlement(async_client, monkey
         assert response.status_code == 200
         lines = [line async for line in response.aiter_lines() if line]
         assert len(lines) >= 1  # stream completed without error
+
+
+@pytest.mark.asyncio
+async def test_account_synced_key_limits_validate_scope(async_client):
+    first = await _import_account(async_client, "sync-scope-a", "sync-scope-a@example.com")
+    second = await _import_account(async_client, "sync-scope-b", "sync-scope-b@example.com")
+    for assignments in ([], [first, second]):
+        response = await async_client.post(
+            "/api/api-keys/",
+            json={"name": "invalid sync", "assignedAccountIds": assignments, "syncAccountLimitResets": True},
+        )
+        assert response.status_code == 400
+
+    created = await async_client.post(
+        "/api/api-keys/",
+        json={"name": "sync", "assignedAccountIds": [first], "syncAccountLimitResets": True},
+    )
+    assert created.status_code == 200
+    assert created.json()["syncAccountLimitResets"] is True
+    key_url = f"/api/api-keys/{created.json()['id']}"
+    invalid = await async_client.patch(key_url, json={"assignedAccountIds": [], "syncAccountLimitResets": True})
+    assert invalid.status_code == 400
+    cleared = await async_client.patch(key_url, json={"assignedAccountIds": [first, second]})
+    assert cleared.status_code == 200
+    assert cleared.json()["syncAccountLimitResets"] is False
+    enabled = await async_client.patch(key_url, json={"assignedAccountIds": [second], "syncAccountLimitResets": True})
+    assert enabled.status_code == 200
+    assert enabled.json()["syncAccountLimitResets"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("live", [False, True])
+async def test_confirmed_account_quota_reset_clears_only_matching_opted_in_key_limits(async_client, live):
+    first = await _import_account(async_client, "sync-reset-a", "sync-reset-a@example.com")
+    second = await _import_account(async_client, "sync-reset-b", "sync-reset-b@example.com")
+    key_ids = []
+    for name, account, opt_in in (("linked", first, True), ("ordinary", first, False), ("other", second, True)):
+        created = await async_client.post(
+            "/api/api-keys/",
+            json={
+                "name": name,
+                "assignedAccountIds": [account],
+                "syncAccountLimitResets": opt_in,
+                "limits": [
+                    {"limitType": "total_tokens", "limitWindow": window, "maxValue": 100000}
+                    for window in ("5h", "weekly", "7d")
+                ],
+            },
+        )
+        assert created.status_code == 200
+        key_ids.append(created.json()["id"])
+    observed = utcnow().replace(microsecond=0)
+    original_deadline = naive_utc_to_epoch(observed + timedelta(hours=1))
+    later = observed + timedelta(minutes=3)
+    deadline = naive_utc_to_epoch(later + timedelta(hours=5))
+    async with SessionLocal() as session:
+        usage = UsageRepository(session)
+        await usage.add_account_snapshot(
+            first,
+            [UsageWindowWrite("primary", 95, original_deadline, 300)],
+            recorded_at=observed,
+        )
+        await session.execute(update(ApiKeyLimit).values(current_value=500))
+        await session.commit()
+    async with SessionLocal() as session:
+        service = ApiKeysService(ApiKeysRepository(session))
+        reservation = await service.enforce_limits_for_request(key_ids[0], request_model="gpt-5.1")
+        assert reservation is not None
+    if live:
+        # Live ingestion stamps the observation at its current clock time.
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("app.modules.usage.repository.utcnow", lambda: later)
+            async with SessionLocal() as session:
+                await UsageRepository(session).settle_live_account_snapshot(
+                    account_id=first,
+                    chatgpt_account_id=None,
+                    windows=[UsageWindowWrite("primary", 0, deadline, 300)],
+                    should_skip=lambda _: False,
+                )
+    else:
+        async with SessionLocal() as session:
+            await UsageRepository(session).add_account_snapshot(
+                first,
+                [UsageWindowWrite("primary", 0, deadline, 300)],
+                recorded_at=later,
+            )
+    async with SessionLocal() as session:
+        service = ApiKeysService(ApiKeysRepository(session))
+        await service.finalize_usage_reservation(
+            reservation.reservation_id,
+            model="gpt-5.1",
+            input_tokens=100,
+            output_tokens=20,
+        )
+    response = await async_client.get("/api/api-keys/")
+    assert response.status_code == 200
+    keys = {key["name"]: {rule["limitWindow"]: rule for rule in key["limits"]} for key in response.json()}
+    assert keys["linked"]["5h"]["currentValue"] == 0
+    assert naive_utc_to_epoch(datetime.fromisoformat(keys["linked"]["5h"]["resetAt"])) == deadline
+    assert keys["linked"]["weekly"]["currentValue"] == 620
+    assert keys["linked"]["7d"]["currentValue"] == 620
+    assert keys["ordinary"]["5h"]["currentValue"] == 500
+    assert keys["other"]["5h"]["currentValue"] == 500
+    async with SessionLocal() as session:
+        await session.execute(
+            update(ApiKeyLimit)
+            .where(
+                ApiKeyLimit.api_key_id == key_ids[0],
+                ApiKeyLimit.limit_window == LimitWindow.FIVE_HOURS,
+            )
+            .values(current_value=45)
+        )
+        await session.commit()
+        usage = UsageRepository(session)
+        await usage.add_account_snapshot(
+            first, [UsageWindowWrite("primary", 5, deadline, 300)], recorded_at=later + timedelta(seconds=2)
+        )
+        await usage.add_account_snapshot(
+            first, [UsageWindowWrite("primary", 95, original_deadline, 300)], recorded_at=observed
+        )
+    response = await async_client.get("/api/api-keys/")
+    linked = next(key for key in response.json() if key["id"] == key_ids[0])
+    assert next(rule for rule in linked["limits"] if rule["limitWindow"] == "5h")["currentValue"] == 45
+    # A weekly roll uses its own window and does not clear the new 5h consumption.
+    weekly_start = later + timedelta(minutes=2)
+    old_weekly_deadline = naive_utc_to_epoch(weekly_start)
+    new_weekly_deadline = naive_utc_to_epoch(weekly_start + timedelta(days=7))
+    async with SessionLocal() as session:
+        usage = UsageRepository(session)
+        await usage.add_account_snapshot(
+            first,
+            [UsageWindowWrite("secondary", 80, old_weekly_deadline, 10080)],
+            recorded_at=later,
+        )
+        await usage.add_account_snapshot(
+            first,
+            [UsageWindowWrite("secondary", 1, new_weekly_deadline, 10080)],
+            recorded_at=weekly_start,
+        )
+    response = await async_client.get("/api/api-keys/")
+    linked = next(key for key in response.json() if key["id"] == key_ids[0])
+    assert {rule["limitWindow"]: rule["currentValue"] for rule in linked["limits"]} == {
+        "5h": 45,
+        "weekly": 0,
+        "7d": 0,
+    }

@@ -76,3 +76,7 @@ Writers can select one or several keys that have limit rules. The confirmation l
 For example, if two resets succeed and a third fails, refreshing the list shows both successes. Retry only the failed key after checking its current counters. The batch makes at most four requests at once and never automatically retries a failed reset. See [#2492](https://github.com/Soju06/codex-lb/issues/2492).
 
 Before sending resets, refresh the list and recheck selected IDs, names, prefixes and limit rules. A changed selection requires another confirmation. Closing the page or losing write access stops queued work. Requests already sent may still finish.
+
+## Account quota reset synchronization
+
+A key assigned to one account can opt in to reset with that account. The policy matches account quota durations and supplements the key's own schedule. For example, an early 5h quota reset clears that key's 5h credit counter when observed but leaves its weekly credit counter intact. A new assignment or enabling the option establishes a fresh boundary without clearing prior usage. Repeated provider observations are guarded by a per-limit boundary and the usual reservation reset-deadline checks. If the account does not report a matching window, the key's own timer still provides its regular reset.

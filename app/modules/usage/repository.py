@@ -38,6 +38,7 @@ from app.db.account_identity_lock import lock_postgresql_account_identities
 from app.db.models import Account, AdditionalUsageHistory, UsageHistory
 from app.db.session import relax_commit_durability, sqlite_writer_section
 from app.db.sqlite_utils import sqlite_db_path_from_url
+from app.modules.api_keys.account_resets import sync_account_limit_resets
 from app.modules.usage.additional_quota_keys import (
     AdditionalQuotaQueryScope,
     canonicalize_additional_quota_key,
@@ -736,10 +737,9 @@ class UsageRepository:
             recorded_at=recorded_at or utcnow(),
         )
         async with sqlite_writer_section():
-            # Telemetry write: this transaction only appends usage-history
-            # rows, so its commit may skip the synchronous WAL flush.
-            await relax_commit_durability(self._session)
             self._session.add(entry)
+            if not await sync_account_limit_resets(self._session, [entry]):
+                await relax_commit_durability(self._session)
             await self._session.commit()
             await self._session.refresh(entry)
         return entry
@@ -757,10 +757,9 @@ class UsageRepository:
         entries = _account_snapshot_entries(account_id, windows, recorded_at=recorded_at)
         try:
             async with sqlite_writer_section():
-                # Telemetry write: this transaction only appends usage-history
-                # rows, so its commit may skip the synchronous WAL flush.
-                await relax_commit_durability(self._session)
                 self._session.add_all(entries)
+                if not await sync_account_limit_resets(self._session, entries):
+                    await relax_commit_durability(self._session)
                 await self._session.commit()
         except BaseException:
             await self._session.rollback()
@@ -883,11 +882,9 @@ class UsageRepository:
                     return None
 
                 entries = _account_snapshot_entries(resolved_account_id, windows)
-                # Telemetry write: this transaction only locks the owner and
-                # appends usage-history rows, so it may skip synchronous WAL
-                # flush just like add_account_snapshot().
-                await relax_commit_durability(self._session)
                 self._session.add_all(entries)
+                if not await sync_account_limit_resets(self._session, entries):
+                    await relax_commit_durability(self._session)
                 await self._session.commit()
         except BaseException:
             await self._session.rollback()

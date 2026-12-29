@@ -51,6 +51,8 @@ If a selected key changes, review the updated list and confirm again. Leaving th
 
 The reset clears all current limit counters on each selected key and recalculates its reset dates. The secret, configured rules, request history and lifetime totals stay intact. If a batch partially succeeds, review the failed names and retry only those keys.
 
+When exactly one account is assigned, enable **Reset limits with the assigned account** in the key editor to also reset local counters when the account begins a confirmed new quota window. The option starts off. A 5h account reset resets only 5h key rules, a 7d reset applies to both weekly and 7d rules, and a 30d reset applies to monthly rules. Local timers remain the fallback when the account does not report a matching window. Changing the assignment or enabling the option preserves current consumption; a confirmed later reset is needed.
+
 ## Credit limits
 
 A `credits` rule sets a local spending limit for one API key. It uses the [published Codex purchased-credit rates](https://learn.chatgpt.com/docs/pricing#token-rates). It never buys or redeems credits. The provider manages your actual subscription balance separately.

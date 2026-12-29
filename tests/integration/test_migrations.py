@@ -3385,3 +3385,48 @@ async def test_bridge_continuity_abandonment_migration_upgrade_and_downgrade(tmp
 
 
 # end bridge continuity abandonment
+
+
+@pytest.mark.asyncio
+async def test_account_synced_key_limits_migration_preserves_existing_counters(tmp_path):
+    from alembic import command
+
+    from app.db.migrate import _build_alembic_config
+
+    db_url = f"sqlite+aiosqlite:///{tmp_path / 'account-synced-limits.sqlite'}"
+    parent = "20261227_000000_add_conversation_archive_retention"
+    revision = "20261229_000000_sync_api_key_account_resets"
+    await to_thread.run_sync(lambda: run_upgrade(db_url, parent, bootstrap_legacy=False))
+    engine = create_async_engine(db_url, future=True)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("""
+                INSERT INTO api_keys (id, name, key_hash, key_prefix, is_active, created_at)
+                VALUES ('old-key', 'Existing', 'hash', 'prefix', 1, CURRENT_TIMESTAMP)
+            """)
+            )
+            await conn.execute(
+                text("""
+                INSERT INTO api_key_limits
+                    (api_key_id, limit_type, limit_window, max_value, current_value, reset_at)
+                VALUES ('old-key', 'total_tokens', '5h', 1000, 350, '2026-12-29 12:00:00')
+            """)
+            )
+        for _ in range(2):
+            await to_thread.run_sync(lambda: run_upgrade(db_url, revision, bootstrap_legacy=False))
+            async with engine.connect() as conn:
+                rows = (
+                    await conn.execute(
+                        text("""
+                    SELECT sync_account_limit_resets, current_value, reset_at, account_reset_sync_after
+                    FROM api_keys JOIN api_key_limits ON api_keys.id = api_key_limits.api_key_id
+                    WHERE api_keys.id = 'old-key'
+                """)
+                    )
+                ).all()
+                assert rows == [(0, 350, "2026-12-29 12:00:00", None)]
+            await to_thread.run_sync(lambda: command.downgrade(_build_alembic_config(db_url), parent))
+        await to_thread.run_sync(lambda: run_upgrade(db_url, "head", bootstrap_legacy=False))
+    finally:
+        await engine.dispose()

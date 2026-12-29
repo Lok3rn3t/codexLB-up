@@ -170,6 +170,7 @@ const ApiKeyCreatePayloadSchema = z.looseObject({
   trafficClass: z.enum(TRAFFIC_CLASSES).optional(),
   transportPolicyOverride: z.enum(["smart", "always_http", "always_websocket"]).nullable().optional(),
   assignedAccountIds: z.array(z.string()).optional(),
+  syncAccountLimitResets: z.boolean().optional(),
   assignedSourceIds: z.array(z.string()).optional(),
 });
 
@@ -184,6 +185,7 @@ const ApiKeyUpdatePayloadSchema = z.looseObject({
   transportPolicyOverride: z.enum(["smart", "always_http", "always_websocket"]).nullable().optional(),
   isActive: z.boolean().optional(),
   assignedAccountIds: z.array(z.string()).optional(),
+  syncAccountLimitResets: z.boolean().optional(),
   assignedSourceIds: z.array(z.string()).optional(),
   resetUsage: z.boolean().optional(),
   limits: z
@@ -2856,6 +2858,7 @@ export const handlers = [
         sourceAssignmentScopeEnabled:
           (payload?.assignedSourceIds?.length ?? 0) > 0,
         assignedAccountIds: payload?.assignedAccountIds ?? [],
+        syncAccountLimitResets: payload?.syncAccountLimitResets ?? false,
         assignedSourceIds: payload?.assignedSourceIds ?? [],
         trafficClass: payload?.trafficClass ?? "foreground",
       }),
@@ -2926,6 +2929,10 @@ export const handlers = [
         currentCredits: limit.currentCredits == null ? undefined : "0",
       }));
     }
+    const assignedAccountIds = payload.assignedAccountIds ?? existing.assignedAccountIds;
+    overrides.syncAccountLimitResets = assignedAccountIds.length === 1 &&
+      (payload.syncAccountLimitResets ?? existing.syncAccountLimitResets);
+
     const updated = createApiKey({
       ...existing,
       ...overrides,

@@ -108,6 +108,7 @@ class ApiKeysRepositoryProtocol(Protocol):
         thread_cache_identity_override: str | None | _Unset = ...,
         usage_sections: str | _Unset = ...,
         account_assignment_scope_enabled: bool | _Unset = ...,
+        sync_account_limit_resets: bool | _Unset = ...,
         source_assignment_scope_enabled: bool | _Unset = ...,
         expires_at: datetime | None | _Unset = ...,
         is_active: bool | _Unset = ...,
@@ -125,6 +126,8 @@ class ApiKeysRepositoryProtocol(Protocol):
     async def get_limits_by_key(self, key_id: str) -> list[ApiKeyLimit]: ...
 
     async def replace_limits(self, key_id: str, limits: list[ApiKeyLimit]) -> list[ApiKeyLimit]: ...
+
+    async def set_account_reset_sync_boundary(self, key_id: str, boundary: datetime | None) -> None: ...
 
     async def upsert_limits(
         self,
@@ -305,6 +308,7 @@ class ApiKeyCreateData:
     usage_sections: str = "upstream_limits,account_pool_usage"
     expires_at: datetime | None = None
     assigned_account_ids: list[str] | None = None
+    sync_account_limit_resets: bool = False
     assigned_source_ids: list[str] | None = None
     limits: list[LimitRuleInput] = field(default_factory=list)
 
@@ -339,6 +343,7 @@ class ApiKeyUpdateData:
     is_active_set: bool = False
     assigned_account_ids: list[str] | None = None
     assigned_account_ids_set: bool = False
+    sync_account_limit_resets: bool | None = None
     assigned_source_ids: list[str] | None = None
     assigned_source_ids_set: bool = False
     limits: list[LimitRuleInput] | None = None
@@ -368,6 +373,7 @@ class ApiKeyData:
     limits: list[LimitRuleData] = field(default_factory=list)
     usage_summary: "ApiKeyUsageSummaryData | None" = None
     account_assignment_scope_enabled: bool = False
+    sync_account_limit_resets: bool = False
     source_assignment_scope_enabled: bool = False
     assigned_account_ids: list[str] = field(default_factory=list)
     assigned_source_ids: list[str] = field(default_factory=list)
@@ -503,6 +509,8 @@ class ApiKeysService:
         plain_key = _generate_plain_key()
         normalized_allowed_models = _normalize_allowed_models(payload.allowed_models)
         assigned_account_ids = await self._resolve_assigned_account_ids(payload.assigned_account_ids)
+        if payload.sync_account_limit_resets and len(assigned_account_ids) != 1:
+            raise ApiKeyValidationError("Account limit reset synchronization requires exactly one assigned account")
         assigned_source_ids = await self._resolve_assigned_source_ids(payload.assigned_source_ids)
         enforced_model = _normalize_model_slug(payload.enforced_model)
         enforced_reasoning_effort = _normalize_reasoning_effort(payload.enforced_reasoning_effort)
@@ -531,6 +539,7 @@ class ApiKeysService:
             allowed_reasoning_efforts=_serialize_allowed_reasoning_efforts(allowed_reasoning_efforts),
             enforced_service_tier=enforced_service_tier,
             account_assignment_scope_enabled=bool(assigned_account_ids),
+            sync_account_limit_resets=payload.sync_account_limit_resets,
             source_assignment_scope_enabled=bool(assigned_source_ids),
             traffic_class=traffic_class,
             transport_policy_override=transport_policy_override,
@@ -551,6 +560,9 @@ class ApiKeysService:
 
             if payload.limits:
                 limit_rows = [_limit_input_to_row(li, created.id, now) for li in payload.limits]
+                if payload.sync_account_limit_resets:
+                    for limit in limit_rows:
+                        limit.account_reset_sync_after = now
                 await self._repository.upsert_limits(created.id, limit_rows, commit=False)
 
             await self._repository.commit()
@@ -639,6 +651,20 @@ class ApiKeysService:
         else:
             assigned_account_ids = None
             account_assignment_scope_enabled = _UNSET
+        existing_account_ids = [assignment.account_id for assignment in existing.account_assignments]
+        effective_account_ids = assigned_account_ids if assigned_account_ids is not None else existing_account_ids
+        if payload.sync_account_limit_resets is True and len(effective_account_ids) != 1:
+            raise ApiKeyValidationError("Account limit reset synchronization requires exactly one assigned account")
+        sync_account_limit_resets = (
+            bool(existing.sync_account_limit_resets and len(existing_account_ids) == 1)
+            if payload.sync_account_limit_resets is None
+            else payload.sync_account_limit_resets
+        ) and len(effective_account_ids) == 1
+        sync_boundary_changed = (
+            sync_account_limit_resets != bool(existing.sync_account_limit_resets)
+            or (sync_account_limit_resets and effective_account_ids != existing_account_ids)
+            or (payload.assigned_account_ids_set and len(effective_account_ids) != 1)
+        )
         if payload.assigned_source_ids_set:
             assigned_source_ids = await self._resolve_assigned_source_ids(payload.assigned_source_ids)
             source_assignment_scope_enabled: bool | _Unset = bool(assigned_source_ids)
@@ -757,6 +783,7 @@ class ApiKeysService:
                 thread_cache_identity_override=thread_cache_identity_override_update,
                 usage_sections=usage_sections,
                 account_assignment_scope_enabled=account_assignment_scope_enabled,
+                sync_account_limit_resets=sync_account_limit_resets if sync_boundary_changed else _UNSET,
                 source_assignment_scope_enabled=source_assignment_scope_enabled,
                 expires_at=expires_at if payload.expires_at_set else _UNSET,
                 is_active=(payload.is_active if payload.is_active_set and payload.is_active is not None else _UNSET),
@@ -773,11 +800,19 @@ class ApiKeysService:
                 await self._repository.replace_source_assignments(key_id, assigned_source_ids, commit=False)
 
             if limit_rows is not None:
+                if sync_account_limit_resets:
+                    for limit in limit_rows:
+                        limit.account_reset_sync_after = utcnow()
                 await self._repository.upsert_limits(
                     key_id,
                     limit_rows,
                     commit=False,
                     preserve_matched_usage=not payload.reset_usage,
+                )
+
+            if sync_boundary_changed:
+                await self._repository.set_account_reset_sync_boundary(
+                    key_id, utcnow() if sync_account_limit_resets else None
                 )
 
             await self._repository.commit()
@@ -1993,6 +2028,7 @@ def _to_created_data(data: ApiKeyData, key: str) -> ApiKeyCreatedData:
         limits=data.limits,
         usage_summary=data.usage_summary,
         account_assignment_scope_enabled=data.account_assignment_scope_enabled,
+        sync_account_limit_resets=data.sync_account_limit_resets,
         source_assignment_scope_enabled=data.source_assignment_scope_enabled,
         assigned_account_ids=data.assigned_account_ids,
         assigned_source_ids=data.assigned_source_ids,
@@ -2036,6 +2072,7 @@ def _to_api_key_data(
         limits=limits,
         usage_summary=usage_summary,
         account_assignment_scope_enabled=getattr(row, "account_assignment_scope_enabled", False),
+        sync_account_limit_resets=bool(row.sync_account_limit_resets and len(account_assignments) == 1),
         source_assignment_scope_enabled=getattr(row, "source_assignment_scope_enabled", False),
         assigned_account_ids=[assignment.account_id for assignment in account_assignments],
         assigned_source_ids=[assignment.source_id for assignment in source_assignments],

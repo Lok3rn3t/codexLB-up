@@ -43,6 +43,7 @@ class ApiKeyCreateRequest(DashboardModel):
     weekly_token_limit: int | None = Field(default=None, ge=1)
     expires_at: datetime | None = None
     assigned_account_ids: list[str] | None = None
+    sync_account_limit_resets: bool = False
     assigned_source_ids: list[str] | None = None
     limits: list[LimitRuleCreate] | None = None
 
@@ -63,6 +64,7 @@ class ApiKeyUpdateRequest(DashboardModel):
     expires_at: datetime | None = None
     is_active: bool | None = None
     assigned_account_ids: list[str] | None = None
+    sync_account_limit_resets: bool | None = None
     assigned_source_ids: list[str] | None = None
     limits: list[LimitRuleCreate] | None = None
     reset_usage: bool | None = None
@@ -93,6 +95,7 @@ class ApiKeyResponse(DashboardModel):
     expires_at: datetime | None
     is_active: bool
     account_assignment_scope_enabled: bool = False
+    sync_account_limit_resets: bool = False
     source_assignment_scope_enabled: bool = False
     assigned_account_ids: list[str] = Field(default_factory=list)
     assigned_source_ids: list[str] = Field(default_factory=list)

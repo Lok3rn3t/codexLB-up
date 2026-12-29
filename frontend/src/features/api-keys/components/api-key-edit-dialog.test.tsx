@@ -46,6 +46,26 @@ describe("ApiKeyEditDialog", () => {
     ).toBeInTheDocument();
   });
 
+  it("persists changes to account synchronization for an assigned key", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderWithProviders(
+      <ApiKeyEditDialog
+        open
+        busy={false}
+        apiKey={createApiKey({ assignedAccountIds: ["acc_primary"], syncAccountLimitResets: true })}
+        onOpenChange={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+    const checkbox = screen.getByRole("checkbox", { name: "Reset limits with the assigned account" });
+    expect(checkbox).toBeChecked();
+    await user.click(checkbox);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].syncAccountLimitResets).toBe(false);
+  });
+
   it("omits limits from payload when only name changes", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(undefined);

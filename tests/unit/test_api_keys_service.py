@@ -183,6 +183,7 @@ class _FakeApiKeysRepository(ApiKeysRepositoryProtocol):
         thread_cache_identity_override: str | None | _Unset = _UNSET,
         usage_sections: str | _Unset = _UNSET,
         account_assignment_scope_enabled: bool | _Unset = _UNSET,
+        sync_account_limit_resets: bool | _Unset = _UNSET,
         source_assignment_scope_enabled: bool | _Unset = _UNSET,
         expires_at: datetime | None | _Unset = _UNSET,
         is_active: bool | _Unset = _UNSET,
@@ -207,6 +208,7 @@ class _FakeApiKeysRepository(ApiKeysRepositoryProtocol):
             "thread_cache_identity_override": thread_cache_identity_override,
             "usage_sections": usage_sections,
             "account_assignment_scope_enabled": account_assignment_scope_enabled,
+            "sync_account_limit_resets": sync_account_limit_resets,
             "source_assignment_scope_enabled": source_assignment_scope_enabled,
             "expires_at": expires_at,
             "is_active": is_active,
@@ -284,6 +286,10 @@ class _FakeApiKeysRepository(ApiKeysRepositoryProtocol):
         if row is not None:
             row.limits = updated
         return updated
+
+    async def set_account_reset_sync_boundary(self, key_id: str, boundary: datetime | None) -> None:
+        for limit in self._limits.get(key_id, []):
+            limit.account_reset_sync_after = boundary
 
     async def replace_account_assignments(self, key_id: str, account_ids: list[str], *, commit: bool = True) -> None:
         del commit
