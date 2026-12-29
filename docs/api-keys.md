@@ -27,6 +27,14 @@ Keys can also be scoped to specific accounts, so a key draws quota only from the
 
 ![API keys with assigned accounts](screenshots/apis-assigned-accounts.jpg)
 
+## Investigate a key with full conversation recording
+
+In the create or edit dialog, enable **Archive full conversations** for a key you are investigating. With global recording disabled, only opted-in keys produce archives of supported Codex Responses and compact traffic. The policy applies to newly authenticated requests and later accepted WebSocket turns. The archive files include the internal API key ID (`api_key_id`), which can be used to filter records for an investigation.
+
+![Per-key conversation recording](screenshots/key-archive-after.jpg)
+
+The archive contains sensitive prompt and response content. Configuring this policy requires API key write and conversation read permissions. Disable recording when finished. Existing records follow the shared [archive cleanup policy](configuration.md#conversation-archive). See the [API key specification](https://github.com/Lok3rn3t/codexLB-up/tree/codexLB-up/openspec/specs/api-keys).
+
 ## View usage by period
 
 On **APIs**, select a key and choose **Usage period**. The default is **7 days**.

@@ -36,9 +36,9 @@ the request log. The proxy records full prompts, replies, streamed events
 and WebSocket frames, including embedded files and screenshots. It redacts
 credential headers. Treat the files and any backups as sensitive.
 
-Recording defaults to **off**. A saved dashboard choice takes precedence over
-the deprecated `CODEX_LB_CONVERSATION_ARCHIVE_ENABLED` fallback. Turning
-recording off stops new capture. Existing files follow the separate
+Global recording defaults to **off**. To investigate a single key, use **Archive full conversations** in that key?s edit dialog while global recording is off. A saved dashboard choice takes precedence over
+the deprecated `CODEX_LB_CONVERSATION_ARCHIVE_ENABLED` fallback. Turning global
+recording off stops new capture for keys without the individual opt-in. Existing files follow the separate
 **Automatic cleanup** policy, even when the replica is idle.
 
 | Setting | Default | How it works |

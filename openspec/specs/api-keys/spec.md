@@ -2068,3 +2068,19 @@ API-key detail SHALL default to seven days and offer 7, 30, 60 and 90 day observ
 - **THEN** totals, account costs and trends SHALL count that key's ordinary requests exactly once across stored hours and remaining logs
 - **AND** an incomplete boundary hour SHALL contribute only the available request logs within the selected window
 - **AND** the other key's usage and warmup requests SHALL be excluded
+
+### Requirement: Per-key conversation archive policy
+
+The API key create, patch and response contracts MUST expose `conversationArchiveEnabled`, a boolean defaulting to false for new and existing keys. Omitting it on patch MUST preserve its value. Opting in at creation or explicitly setting the policy on patch MUST require `api_keys:write` and `conversations:read`. Those operations MUST be audited with the actor and internal key ID.
+
+#### Scenario: Enable targeted recording
+
+- **GIVEN** an existing API key with recording disabled
+- **WHEN** an authorized writer patches `conversationArchiveEnabled` to true
+- **THEN** the API response and subsequent authenticated key policy expose true
+
+#### Scenario: Preserve the recording policy on unrelated edits
+
+- **GIVEN** a key with recording enabled
+- **WHEN** an authorized writer patches its name without the archive field
+- **THEN** recording remains enabled

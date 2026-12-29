@@ -67,6 +67,7 @@ from app.core.clients.proxy_websocket import (
     is_upstream_message_too_big_close_code,
 )
 from app.core.clock import Clock, Scheduler, clock_for, scheduler_for
+from app.core.conversation_archive import archive_key_context
 from app.core.errors import (
     PREVIOUS_RESPONSE_MALFORMED_PARAM_REASON,
     PREVIOUS_RESPONSE_NOT_FOUND_CODE,
@@ -723,10 +724,11 @@ async def _close_downstream_after_sequenced_replay_refusal(
 
 
 @contextmanager
-def _websocket_archive_request_context(request_id: str | None) -> Generator[None]:
+def _websocket_archive_request_context(request_id: str | None, api_key: ApiKeyData | None = None) -> Generator[None]:
     token = set_request_id(request_id)
     try:
-        yield
+        with archive_key_context(api_key.archive_key if api_key is not None else None):
+            yield
     finally:
         reset_request_id(token)
 
@@ -735,12 +737,14 @@ def _archive_received_websocket_message(
     upstream: UpstreamWebSocket,
     message: Any,
     *,
-    archive_request_id: str | None,
+    request_state: _WebSocketRequestState | None,
 ) -> None:
     archive_received = getattr(upstream, "archive_received", None)
     if not callable(archive_received):
         return
-    with _websocket_archive_request_context(archive_request_id):
+    request_id = request_state.archive_request_id if request_state is not None else None
+    api_key = request_state.api_key if request_state is not None else None
+    with _websocket_archive_request_context(request_id, api_key):
         archive_received(message)
 
 
@@ -859,17 +863,17 @@ def _parse_upstream_websocket_text_frame(
     )
 
 
-async def _websocket_archive_request_id_for_message(
+async def _websocket_archive_request_state_for_message(
     message: Any,
     *,
     pending_requests: deque[_WebSocketRequestState],
     pending_lock: anyio.Lock,
     parsed_frame: _ParsedUpstreamWebSocketFrame | None = None,
-) -> str | None:
+) -> _WebSocketRequestState | None:
     if message.kind != "text" or message.text is None:
         async with pending_lock:
             if len(pending_requests) == 1:
-                return pending_requests[0].archive_request_id
+                return pending_requests[0]
             return None
     # Archive attribution only needs the payload dict (response ids and error
     # fields are read from it directly), so reuse the caller's parsed frame
@@ -886,7 +890,7 @@ async def _websocket_archive_request_id_for_message(
             payload=frame.payload,
             event_type=frame.event_type,
         )
-        return None if request_state is None else request_state.archive_request_id
+        return request_state
 
 
 def _raise_proxy_budget_exhausted() -> NoReturn:
@@ -1103,7 +1107,7 @@ async def _process_and_forward_upstream_websocket_text(
     clock: Clock | None = None,
 ) -> bool:
     parsed_frame = _parse_upstream_websocket_text_frame(text, message=message)
-    archive_request_id = await _websocket_archive_request_id_for_message(
+    archive_request_state = await _websocket_archive_request_state_for_message(
         message,
         pending_requests=pending_requests,
         pending_lock=pending_lock,
@@ -1112,7 +1116,7 @@ async def _process_and_forward_upstream_websocket_text(
     _archive_received_websocket_message(
         upstream,
         message,
-        archive_request_id=archive_request_id,
+        request_state=archive_request_state,
     )
     downstream_text = await proxy._process_upstream_websocket_text(
         text,
@@ -1321,7 +1325,7 @@ async def _process_upstream_websocket_transport_end(
 ) -> bool:
     """Finalize only requests that crossed this transport's send boundary."""
 
-    archive_request_id = await _websocket_archive_request_id_for_message(
+    archive_request_state = await _websocket_archive_request_state_for_message(
         message,
         pending_requests=pending_requests,
         pending_lock=pending_lock,
@@ -1329,7 +1333,7 @@ async def _process_upstream_websocket_transport_end(
     _archive_received_websocket_message(
         upstream,
         message,
-        archive_request_id=archive_request_id,
+        request_state=archive_request_state,
     )
     reader_owned = await _claim_sent_websocket_requests_for_reader(
         pending_requests,
@@ -2974,7 +2978,8 @@ class _WebSocketMixin:
                             if request_state.lite_handoff is not None:
                                 proxy._lite_handoffs.remember(request_state.lite_handoff, account.id)
                             request_state.response_create_sent_at = clock.monotonic()
-                        with _websocket_archive_request_context(archive_request_id):
+                        archive_api_key = request_state.api_key if request_state is not None else None
+                        with _websocket_archive_request_context(archive_request_id, archive_api_key):
                             await upstream.send_text(text_data)
                 except ProxyResponseError as exc:
                     error = _parse_openai_error(exc.payload)
@@ -5394,7 +5399,7 @@ class _WebSocketMixin:
                             # wait on the pending-request lock.
                             upstream_control.reconnect_requested = True
                         if message.kind == "binary":
-                            archive_request_id = await _websocket_archive_request_id_for_message(
+                            archive_request_state = await _websocket_archive_request_state_for_message(
                                 message,
                                 pending_requests=pending_requests,
                                 pending_lock=pending_lock,
@@ -5402,7 +5407,7 @@ class _WebSocketMixin:
                             _archive_received_websocket_message(
                                 upstream,
                                 message,
-                                archive_request_id=archive_request_id,
+                                request_state=archive_request_state,
                             )
                         break
                 except asyncio.TimeoutError:

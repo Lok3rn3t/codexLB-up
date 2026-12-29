@@ -22,6 +22,7 @@ class ConversationArchiveRecordResponse(DashboardModel):
     kind: str | None
     transport: str | None
     account_id: str | None
+    api_key_id: str | None = None
     method: str | None
     url: str | None
     status_code: int | None

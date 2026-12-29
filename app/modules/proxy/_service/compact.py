@@ -1181,6 +1181,7 @@ class _CompactMixin:
                                     "route_trace": route_trace,
                                     "chatgpt_account_id": account_id,
                                     "codex_lb_account_id": target.id,
+                                    "archive_key": api_key.archive_key if api_key is not None else None,
                                     "synthesize_routing_hint": True,
                                     # ``target.id`` is the load-balancer account
                                     # id; ``account_id`` above is the wire one.

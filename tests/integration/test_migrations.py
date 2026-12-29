@@ -2994,6 +2994,38 @@ async def test_dashboard_conversation_archive_migration_upgrade_and_downgrade(tm
 # end M5 conversation archive
 
 
+@pytest.mark.asyncio
+async def test_api_key_conversation_archive_migration_preserves_existing_keys(tmp_path):
+    from alembic import command
+
+    from app.db.migrate import _build_alembic_config
+
+    db_url = f"sqlite+aiosqlite:///{tmp_path / 'key-archive.sqlite'}"
+    previous_revision = "20261227_000000_add_conversation_archive_retention"
+    await to_thread.run_sync(lambda: run_upgrade(db_url, previous_revision, bootstrap_legacy=False))
+    engine = create_async_engine(db_url, future=True)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO api_keys (id, name, key_hash, key_prefix, is_active) "
+                    "VALUES ('key-old', 'Existing', 'hash', 'prefix', 1)"
+                )
+            )
+        result = await to_thread.run_sync(lambda: run_upgrade(db_url, "head", bootstrap_legacy=False))
+        assert result.current_revision == _HEAD_REVISION
+        async with engine.connect() as conn:
+            assert (await conn.execute(text("SELECT conversation_archive_enabled FROM api_keys"))).scalar_one() == 0
+        config = _build_alembic_config(db_url)
+        await to_thread.run_sync(lambda: command.downgrade(config, previous_revision))
+        async with engine.connect() as conn:
+            columns = (await conn.execute(text("PRAGMA table_info(api_keys)"))).all()
+            assert "conversation_archive_enabled" not in {row[1] for row in columns}
+            assert (await conn.execute(text("SELECT id FROM api_keys"))).scalar_one() == "key-old"
+    finally:
+        await engine.dispose()
+
+
 # R2 spool retention
 @pytest.mark.asyncio
 async def test_dashboard_spool_retention_migration_upgrade_and_downgrade(tmp_path):

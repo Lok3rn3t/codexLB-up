@@ -8610,6 +8610,8 @@ async def test_stream_responses_uses_http_responses_stream_budget(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_stream_responses_archives_http_error_before_raising(monkeypatch):
+    from app.core.conversation_archive import ArchiveKey
+
     class Settings:
         upstream_base_url = "https://chatgpt.com/backend-api"
         upstream_connect_timeout_seconds = 1.0
@@ -8647,6 +8649,7 @@ async def test_stream_responses_archives_http_error_before_raising(monkeypatch):
         {"model": "gpt-5.4", "instructions": "hi", "input": [{"role": "user", "content": "hi"}]}
     )
 
+    archive_key = ArchiveKey("key-test", True)
     with pytest.raises(proxy_module.ProxyResponseError) as exc_info:
         _ = [
             event
@@ -8658,6 +8661,7 @@ async def test_stream_responses_archives_http_error_before_raising(monkeypatch):
                 session=cast(proxy_module.aiohttp.ClientSession, _SseSession(ErrorPostResponse())),
                 raise_for_status=True,
                 upstream_stream_transport_override="http",
+                archive_key=archive_key,
             )
         ]
 
@@ -8665,6 +8669,7 @@ async def test_stream_responses_archives_http_error_before_raising(monkeypatch):
     assert exc_info.value.retry_after_header == "3"
     assert exc_info.value.retry_after_seconds == 3
     assert len(archived) == 2
+    assert all(record["archive_key"] == archive_key for record in archived)
     assert archived[-1]["direction"] == "server_to_codex"
     assert archived[-1]["status_code"] == 429
     assert archived[-1]["payload"] == {
@@ -29110,13 +29115,56 @@ async def test_websocket_archive_request_id_for_non_text_uses_single_pending_req
         archive_request_id="archive_ws_req_binary",
     )
 
-    archive_request_id = await websocket_mixin_module._websocket_archive_request_id_for_message(
+    archive_request_state = await websocket_mixin_module._websocket_archive_request_state_for_message(
         SimpleNamespace(kind="bytes", text=None),
         pending_requests=deque([request_state]),
         pending_lock=anyio.Lock(),
     )
 
-    assert archive_request_id == "archive_ws_req_binary"
+    assert archive_request_state is not None
+    assert archive_request_state.archive_request_id == "archive_ws_req_binary"
+
+
+@pytest.mark.asyncio
+async def test_websocket_archive_policy_uses_attributed_turn_not_reader_context(monkeypatch):
+    from dataclasses import replace
+
+    from app.core import conversation_archive
+    from app.core.clients.proxy_websocket import ArchivingUpstreamWebSocket, UpstreamWebSocketMessage
+    from app.modules.proxy._service.http_bridge.upstream_events import _archive_http_bridge_upstream_message
+
+    monkeypatch.setattr(conversation_archive, "resolve_archive_enabled", lambda *args: False)
+    selected = replace(_service_tier_enforcement_key("default"), id="selected", conversation_archive_enabled=True)
+    unselected = replace(selected, id="unselected", conversation_archive_enabled=False)
+    archived = []
+    monkeypatch.setattr(conversation_archive, "_enqueue_record", lambda record: archived.append(record))
+
+    def state(key):
+        return proxy_service._WebSocketRequestState(
+            request_id=f"request-{key.id}",
+            model="gpt-5.1",
+            service_tier=None,
+            reasoning_effort=None,
+            api_key_reservation=None,
+            started_at=0.0,
+            archive_request_id=f"archive-{key.id}",
+            api_key=key,
+        )
+
+    message = UpstreamWebSocketMessage(kind="text", text="secret prompt/reply")
+    wrapped = MagicMock()
+    wrapped.send_text = AsyncMock()
+    upstream = ArchivingUpstreamWebSocket(wrapped, url="wss://example.invalid", headers={}, account_id="account")
+    # A long-lived reader may be running under an unrelated key's context.
+    with conversation_archive.archive_key_context(selected.archive_key):
+        for request in (state(selected), state(unselected), None):
+            websocket_mixin_module._archive_received_websocket_message(upstream, message, request_state=request)
+            _archive_http_bridge_upstream_message(SimpleNamespace(upstream=upstream), message, request)
+    for key in (selected, unselected):
+        with websocket_mixin_module._websocket_archive_request_context(f"send-{key.id}", key):
+            await upstream.send_text("request payload")
+    assert [record["api_key_id"] for record in archived] == ["selected", "selected", "selected"]
+    assert [record["request_id"] for record in archived] == ["archive-selected", "archive-selected", "send-selected"]
 
 
 @pytest.mark.asyncio
@@ -29140,13 +29188,13 @@ async def test_websocket_archive_request_id_for_non_text_keeps_ambiguous_frames_
         archive_request_id="archive_ws_req_binary_b",
     )
 
-    archive_request_id = await websocket_mixin_module._websocket_archive_request_id_for_message(
+    archive_request_state = await websocket_mixin_module._websocket_archive_request_state_for_message(
         SimpleNamespace(kind="bytes", text=None),
         pending_requests=deque([first_request, second_request]),
         pending_lock=anyio.Lock(),
     )
 
-    assert archive_request_id is None
+    assert archive_request_state is None
 
 
 @pytest.mark.asyncio

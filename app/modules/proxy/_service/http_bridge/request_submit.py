@@ -54,6 +54,7 @@ from app.core.clients.thread_cache_identity import (
 )
 from app.core.clock import REAL_CLOCK, Clock, clock_for, scheduler_for
 from app.core.config.dashboard_overrides import with_dashboard_overrides
+from app.core.conversation_archive import archive_key_context
 from app.core.errors import openai_error
 from app.core.openai.parsing import parse_sse_event
 from app.core.openai.requests import (
@@ -502,7 +503,9 @@ async def _send_http_bridge_request_text_with_archive_id(
         request_state.response_create_sent_at = clock.monotonic()
         session.upstream_reader_wakeup.set()
         try:
-            await session.upstream.send_text(text_data)
+            api_key = request_state.api_key
+            with archive_key_context(api_key.archive_key if api_key is not None else None):
+                await session.upstream.send_text(text_data)
         except BaseException:
             # A failed or cancelled send is settled by its caller. Disarm the
             # owner watchdog before lifecycle ownership is released so the

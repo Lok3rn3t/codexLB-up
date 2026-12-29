@@ -21,6 +21,7 @@ import app.modules.api_keys.reset_scheduler as api_key_reset_scheduler_module
 import app.modules.proxy.api as proxy_api
 import app.modules.proxy.load_balancer as load_balancer_module
 import app.modules.proxy.service as proxy_module
+from app.core import conversation_archive
 from app.core.auth import generate_unique_account_id
 from app.core.clients.proxy import ProxyResponseError
 from app.core.openai.model_registry import ReasoningLevel, UpstreamModel, get_model_registry
@@ -110,6 +111,87 @@ async def _import_account(async_client, account_id: str, email: str) -> str:
     response = await async_client.post("/api/accounts/import", files=files)
     assert response.status_code == 200
     return generate_unique_account_id(account_id, email)
+
+
+@pytest.mark.asyncio
+async def test_per_key_conversation_archive_policy_reaches_responses(async_client, monkeypatch, tmp_path):
+    await _populate_test_registry()
+    assert (
+        await async_client.put("/api/settings", json={"apiKeyAuthEnabled": True, "conversationArchiveEnabled": False})
+    ).status_code == 200
+    await _import_account(async_client, "acc_archive", "archive@example.invalid")
+    monkeypatch.setattr(
+        conversation_archive,
+        "get_settings",
+        lambda: SimpleNamespace(
+            conversation_archive_enabled=False,
+            conversation_archive_dir=tmp_path,
+            conversation_archive_queue_max_bytes=1024 * 1024,
+        ),
+    )
+    selected = (await async_client.post("/api/api-keys/", json={"name": "Selected"})).json()
+    other = (await async_client.post("/api/api-keys/", json={"name": "Other"})).json()
+    assert selected["conversationArchiveEnabled"] is False
+    assert other["conversationArchiveEnabled"] is False
+
+    async def fake_stream(payload, *_args, archive_key=None, **_kwargs):
+        conversation_archive.archive_json(
+            direction="codex_to_server",
+            kind="responses",
+            transport="http",
+            payload=payload.to_payload(),
+            archive_key=archive_key,
+        )
+        event = {
+            "type": "response.completed",
+            "response": {
+                "id": "resp_archive",
+                "status": "completed",
+                "output": [],
+                "usage": {"input_tokens": 3, "output_tokens": 2},
+            },
+        }
+        conversation_archive.archive_json(
+            direction="server_to_codex",
+            kind="responses",
+            transport="http",
+            payload=event,
+            archive_key=archive_key,
+        )
+        yield f"data: {json.dumps(event)}\n\n"
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", fake_stream)
+
+    async def send(key):
+        response = await async_client.post(
+            "/v1/responses",
+            headers={"Authorization": f"Bearer {key['key']}"},
+            json={"model": sorted(_TEST_MODELS)[0], "input": "archive test"},
+        )
+        assert response.status_code == 200
+
+    await send(selected)
+    assert not list(tmp_path.glob("*.jsonl.gz"))
+    key_path = f"/api/api-keys/{selected['id']}"
+    enabled = await async_client.patch(key_path, json={"conversationArchiveEnabled": True})
+    assert enabled.json()["conversationArchiveEnabled"] is True
+    renamed = await async_client.patch(key_path, json={"name": "Selected renamed"})
+    assert renamed.json()["conversationArchiveEnabled"] is True
+    await send(selected)
+    await send(other)
+    disabled = await async_client.patch(key_path, json={"conversationArchiveEnabled": False})
+    assert disabled.json()["conversationArchiveEnabled"] is False
+    await send(selected)
+    conversation_archive.flush_archive_writer()
+
+    import gzip
+
+    records = []
+    for path in tmp_path.glob("*.jsonl.gz"):
+        with gzip.open(path, "rt", encoding="utf-8") as file:
+            records.extend(json.loads(line) for line in file)
+    assert [record["direction"] for record in records] == ["codex_to_server", "server_to_codex"]
+    assert {record["api_key_id"] for record in records} == {selected["id"]}
 
 
 async def _create_model_source(
@@ -1081,6 +1163,7 @@ async def test_api_key_enforces_model_and_reasoning_for_compact_responses(async_
         "/api/api-keys/",
         json={
             "name": "enforced-compact-policy",
+            "conversationArchiveEnabled": True,
             "allowedModels": [forced_model],
             "enforcedModel": forced_model,
             "enforcedReasoningEffort": "high",
@@ -1093,7 +1176,8 @@ async def test_api_key_enforces_model_and_reasoning_for_compact_responses(async_
 
     seen: dict[str, str | None] = {}
 
-    async def fake_compact(payload, _headers, _access_token, _account_id):
+    async def fake_compact(payload, _headers, _access_token, _account_id, *, archive_key=None):
+        assert archive_key == conversation_archive.ArchiveKey(created.json()["id"], True)
         seen["model"] = payload.model
         seen["effort"] = payload.reasoning.effort if payload.reasoning else None
         return OpenAIResponsePayload.model_validate(

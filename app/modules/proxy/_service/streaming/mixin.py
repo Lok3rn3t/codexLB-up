@@ -573,6 +573,7 @@ class _StreamingMixin(_StreamingRetryMixin):
                 # Selected subscription Account, independent of optional legacy header.
                 "synthesize_routing_hint": True,
                 "thread_cache_identity": thread_cache_identity,
+                "archive_key": api_key.archive_key if api_key is not None else None,
             }
             if upstream_stream_transport is not None:
                 stream_optional_kwargs["upstream_stream_transport_override"] = upstream_stream_transport

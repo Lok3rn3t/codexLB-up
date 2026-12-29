@@ -17,6 +17,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
+import { usePermission } from "@/features/auth/hooks/use-auth";
 import {
   Select,
   SelectContent,
@@ -101,6 +102,7 @@ type ApiKeyEditDraft = {
   limitRules: LimitRuleCreate[];
   expiresAt: Date | null;
   applyToCodexModel: boolean;
+  conversationArchiveEnabled: boolean;
   enforcedModel: string;
   enforcedReasoningEffort: string;
   enforcedServiceTier: string;
@@ -119,6 +121,7 @@ function createApiKeyEditDraft(apiKey: ApiKey): ApiKeyEditDraft {
     limitRules: limitsToCreateRules(apiKey),
     expiresAt: parseDate(apiKey.expiresAt),
     applyToCodexModel: apiKey.applyToCodexModel,
+    conversationArchiveEnabled: apiKey.conversationArchiveEnabled,
     enforcedModel: apiKey.enforcedModel || "",
     enforcedReasoningEffort: apiKey.enforcedReasoningEffort || "none",
     enforcedServiceTier: apiKey.enforcedServiceTier || "none",
@@ -136,6 +139,9 @@ function apiKeyEditDraftReducer(
 
 function ApiKeyEditForm({ apiKey, busy, onSubmit, onClose }: ApiKeyEditFormProps) {
   const { t } = useTranslation();
+  const canWriteKeys = usePermission("api_keys:write");
+  const canReadConversations = usePermission("conversations:read");
+  const canArchiveConversations = canWriteKeys && canReadConversations;
   const formSchema = z.object({
     name: z.string().min(1, t("apiKeys.validation.nameRequired")),
     isActive: z.boolean(),
@@ -169,6 +175,9 @@ function ApiKeyEditForm({ apiKey, busy, onSubmit, onClose }: ApiKeyEditFormProps
       name: values.name,
       allowedModels: draft.selectedModels.length > 0 ? draft.selectedModels : null,
       applyToCodexModel: draft.applyToCodexModel,
+      ...(canArchiveConversations && draft.conversationArchiveEnabled !== apiKey.conversationArchiveEnabled
+        ? { conversationArchiveEnabled: draft.conversationArchiveEnabled }
+        : {}),
       enforcedModel: draft.enforcedModel.trim() ? draft.enforcedModel.trim() : null,
       enforcedReasoningEffort:
         draft.enforcedReasoningEffort === "none" ? null : draft.enforcedReasoningEffort as ReasoningEffortType,
@@ -237,6 +246,26 @@ function ApiKeyEditForm({ apiKey, busy, onSubmit, onClose }: ApiKeyEditFormProps
                 {t("apiKeys.form.applyToCodexModel")}
               </label>
             </div>
+
+            {canArchiveConversations ? (
+              <div className="flex items-start gap-2 rounded-md border p-2 text-sm">
+                <Checkbox
+                  id="edit-api-key-conversation-archive"
+                  className="mt-0.5"
+                  checked={draft.conversationArchiveEnabled}
+                  onCheckedChange={(checked) => updateDraft({ conversationArchiveEnabled: checked === true })}
+                  aria-describedby="edit-api-key-conversation-archive-description"
+                />
+                <div className="space-y-1">
+                  <label htmlFor="edit-api-key-conversation-archive" className="cursor-pointer">
+                    {t("apiKeys.form.archiveConversations")}
+                  </label>
+                  <p id="edit-api-key-conversation-archive-description" className="text-xs text-muted-foreground">
+                    {t("apiKeys.form.archiveConversationsDescription")}
+                  </p>
+                </div>
+              </div>
+            ) : null}
 
             <div className="space-y-1">
               <div className="text-sm font-medium">{t("apiKeys.form.assignedAccounts")}</div>

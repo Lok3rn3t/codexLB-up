@@ -8,6 +8,7 @@ const ConversationArchiveRecordSchema = z.object({
   kind: z.string().nullable(),
   transport: z.string().nullable(),
   accountId: z.string().nullable(),
+  apiKeyId: z.string().nullable().default(null),
   method: z.string().nullable(),
   url: z.string().nullable(),
   statusCode: z.number().int().nullable(),

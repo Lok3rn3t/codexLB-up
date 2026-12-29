@@ -296,6 +296,8 @@
   "apiKeys.form.allowedModels": "Allowed models",
   "apiKeys.form.allowedReasoningEfforts": "Allowed efforts",
   "apiKeys.form.applyToCodexModel": "Apply to codex /model",
+  "apiKeys.form.archiveConversations": "Archive full conversations",
+  "apiKeys.form.archiveConversationsDescription": "Record full upstream prompts and replies for this key, even when global recording is off. Includes sensitive content.",
   "apiKeys.form.assignedAccounts": "Assigned accounts",
   "apiKeys.form.assignedModelSources": "Assigned model sources",
   "apiKeys.form.currentUsage": "Current usage",

@@ -88,6 +88,7 @@ def _record_response(record: dict[str, Any]) -> ConversationArchiveRecordRespons
         kind=_optional_str(record.get("kind")),
         transport=_optional_str(record.get("transport")),
         account_id=_optional_str(record.get("account_id")),
+        api_key_id=_optional_str(record.get("api_key_id")),
         method=_optional_str(record.get("method")),
         url=_optional_str(record.get("url")),
         status_code=record.get("status_code") if isinstance(record.get("status_code"), int) else None,

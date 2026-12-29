@@ -71,6 +71,32 @@ def _assert_permission_required(response, permission: Permission) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("missing", [Permission.CONVERSATIONS_READ, Permission.API_KEYS_WRITE])
+async def test_key_conversation_archive_requires_permissions(
+    app_instance: FastAPI, async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, missing: Permission
+) -> None:
+    removed = (missing, Permission.API_KEYS_ASSIGN) if missing is Permission.API_KEYS_WRITE else (missing,)
+    _use_principal(app_instance, monkeypatch, _principal_without(*removed))
+    denied = await async_client.post("/api/api-keys/", json={"name": "Archive", "conversationArchiveEnabled": True})
+    if missing is Permission.API_KEYS_WRITE:
+        # Without key-write access, the existing coarse write gate rejects the mutation first.
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "read_only_access"
+        return
+    _assert_permission_required(
+        denied,
+        missing,
+    )
+    created = await async_client.post("/api/api-keys/", json={"name": "Normal"})
+    assert created.status_code == 200
+    key_path = f"/api/api-keys/{created.json()['id']}"
+    _assert_permission_required(await async_client.patch(key_path, json={"conversationArchiveEnabled": True}), missing)
+    renamed = await async_client.patch(key_path, json={"name": "Renamed"})
+    assert renamed.status_code == 200
+    assert renamed.json()["conversationArchiveEnabled"] is False
+
+
+@pytest.mark.asyncio
 async def test_account_export_requires_accounts_export_not_write(
     app_instance: FastAPI, async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

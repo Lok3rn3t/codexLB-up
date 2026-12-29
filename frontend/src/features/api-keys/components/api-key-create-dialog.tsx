@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { usePermission } from "@/features/auth/hooks/use-auth";
 import {
   Dialog,
   DialogContent,
@@ -78,6 +79,7 @@ type ApiKeyCreateDraft = {
   trafficClass: TrafficClass;
   transportPolicyOverride: TransportPolicyOverride | null;
   applyToCodexModel: boolean;
+  conversationArchiveEnabled: boolean;
 };
 
 const initialApiKeyCreateDraft: ApiKeyCreateDraft = {
@@ -94,6 +96,7 @@ const initialApiKeyCreateDraft: ApiKeyCreateDraft = {
   trafficClass: "foreground",
   transportPolicyOverride: null,
   applyToCodexModel: false,
+  conversationArchiveEnabled: false,
 };
 
 function apiKeyCreateDraftReducer(
@@ -105,6 +108,9 @@ function apiKeyCreateDraftReducer(
 
 function ApiKeyCreateForm({ busy, onClose, onSubmit }: ApiKeyCreateFormProps) {
   const { t } = useTranslation();
+  const canWriteKeys = usePermission("api_keys:write");
+  const canReadConversations = usePermission("conversations:read");
+  const canArchiveConversations = canWriteKeys && canReadConversations;
   const formSchema = z.object({
     name: z.string().min(1, t("apiKeys.validation.nameRequired")),
   });
@@ -121,6 +127,9 @@ function ApiKeyCreateForm({ busy, onClose, onSubmit }: ApiKeyCreateFormProps) {
       name: values.name,
       allowedModels: draft.selectedModels.length > 0 ? draft.selectedModels : undefined,
       applyToCodexModel: draft.applyToCodexModel,
+      ...(canArchiveConversations && draft.conversationArchiveEnabled
+        ? { conversationArchiveEnabled: draft.conversationArchiveEnabled }
+        : {}),
       ...(draft.selectedAccountIds.length > 0 ? { assignedAccountIds: draft.selectedAccountIds } : {}),
       ...(draft.selectedSourceIds.length > 0 ? { assignedSourceIds: draft.selectedSourceIds } : {}),
       usageSections: draft.usageSections,
@@ -188,6 +197,26 @@ function ApiKeyCreateForm({ busy, onClose, onSubmit }: ApiKeyCreateFormProps) {
                 {t("apiKeys.form.applyToCodexModel")}
               </label>
             </div>
+
+            {canArchiveConversations ? (
+              <div className="flex items-start gap-2 rounded-md border p-2 text-sm">
+                <Checkbox
+                  id="create-api-key-conversation-archive"
+                  className="mt-0.5"
+                  checked={draft.conversationArchiveEnabled}
+                  onCheckedChange={(checked) => updateDraft({ conversationArchiveEnabled: checked === true })}
+                  aria-describedby="create-api-key-conversation-archive-description"
+                />
+                <div className="space-y-1">
+                  <label htmlFor="create-api-key-conversation-archive" className="cursor-pointer">
+                    {t("apiKeys.form.archiveConversations")}
+                  </label>
+                  <p id="create-api-key-conversation-archive-description" className="text-xs text-muted-foreground">
+                    {t("apiKeys.form.archiveConversationsDescription")}
+                  </p>
+                </div>
+              </div>
+            ) : null}
 
             <div className="space-y-1">
               <p className="text-sm font-medium">{t("apiKeys.form.assignedAccounts")}</p>

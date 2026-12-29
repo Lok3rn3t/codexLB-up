@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useAuthStore } from "@/features/auth/hooks/use-auth";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -11,6 +12,25 @@ import { renderWithProviders } from "@/test/utils";
 import { ApiKeyCreateDialog } from "./api-key-create-dialog";
 
 describe("ApiKeyCreateDialog", () => {
+  it("opts a new key into full conversation recording only when selected", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const permissions = useAuthStore.getState().permissions;
+    useAuthStore.setState({ permissions: ["api_keys:write:all", "conversations:read:all"] });
+    try {
+      renderWithProviders(<ApiKeyCreateDialog open busy={false} onOpenChange={vi.fn()} onSubmit={onSubmit} />);
+      const checkbox = screen.getByRole("checkbox", { name: "Archive full conversations" });
+      expect(checkbox).not.toBeChecked();
+      await user.type(screen.getByLabelText("Name"), "Investigation key");
+      await user.click(checkbox);
+      await user.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      expect(onSubmit.mock.calls[0][0].conversationArchiveEnabled).toBe(true);
+    } finally {
+      useAuthStore.setState({ permissions });
+    }
+  });
+
   it("labels the reasoning effort trigger with its field and state", () => {
     renderWithProviders(
       <ApiKeyCreateDialog open busy={false} onOpenChange={vi.fn()} onSubmit={vi.fn()} />,

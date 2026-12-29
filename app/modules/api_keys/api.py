@@ -5,6 +5,7 @@ from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from app.core.audit.service import AuditActor, AuditService, AuditTarget
 from app.core.auth.dashboard_access import DashboardPrincipal, Permission
 from app.core.auth.dependencies import (
+    ensure_dashboard_permission,
     require_dashboard_permission,
     require_dashboard_write_access,
     set_dashboard_error_format,
@@ -47,6 +48,16 @@ router = APIRouter(
 )
 
 
+def _audit_archive_policy(request: Request, principal: DashboardPrincipal, key: ApiKeyData) -> None:
+    AuditService.log_async(
+        "api_key_conversation_archive_configured",
+        actor_ip=request.client.host if request.client else None,
+        actor=AuditActor.from_principal(principal),
+        target=AuditTarget("api_key", key.id),
+        details={"key_id": key.id, "enabled": key.conversation_archive_enabled},
+    )
+
+
 def _to_response(row: ApiKeyData) -> ApiKeyResponse:
     return ApiKeyResponse(
         id=row.id,
@@ -54,6 +65,7 @@ def _to_response(row: ApiKeyData) -> ApiKeyResponse:
         key_prefix=row.key_prefix,
         allowed_models=row.allowed_models,
         apply_to_codex_model=row.apply_to_codex_model,
+        conversation_archive_enabled=row.conversation_archive_enabled,
         enforced_model=row.enforced_model,
         enforced_reasoning_effort=row.enforced_reasoning_effort,
         allowed_reasoning_efforts=row.allowed_reasoning_efforts,
@@ -142,6 +154,9 @@ async def create_api_key(
     context: ApiKeysContext = Depends(get_api_keys_context),
 ) -> ApiKeyCreateResponse:
     limit_inputs = _build_limit_inputs(payload)
+    if payload.conversation_archive_enabled:
+        ensure_dashboard_permission(principal, Permission.API_KEYS_WRITE)
+        ensure_dashboard_permission(principal, Permission.CONVERSATIONS_READ)
 
     try:
         created = await context.service.create_key(
@@ -149,6 +164,7 @@ async def create_api_key(
                 name=payload.name,
                 allowed_models=payload.allowed_models,
                 apply_to_codex_model=payload.apply_to_codex_model,
+                conversation_archive_enabled=payload.conversation_archive_enabled,
                 enforced_model=payload.enforced_model,
                 enforced_reasoning_effort=payload.enforced_reasoning_effort,
                 allowed_reasoning_efforts=payload.allowed_reasoning_efforts,
@@ -177,6 +193,8 @@ async def create_api_key(
         target=AuditTarget("api_key", created.id),
         details={"key_id": created.id},
     )
+    if created.conversation_archive_enabled:
+        _audit_archive_policy(request, principal, created)
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
@@ -204,6 +222,9 @@ async def update_api_key(
     context: ApiKeysContext = Depends(get_api_keys_context),
 ) -> ApiKeyResponse:
     fields = payload.model_fields_set
+    if payload.conversation_archive_enabled is not None:
+        ensure_dashboard_permission(principal, Permission.API_KEYS_WRITE)
+        ensure_dashboard_permission(principal, Permission.CONVERSATIONS_READ)
 
     limits_set = "limits" in fields or "weekly_token_limit" in fields
     limit_inputs = _build_limit_inputs(payload) if limits_set else None
@@ -215,6 +236,8 @@ async def update_api_key(
         allowed_models_set="allowed_models" in fields,
         apply_to_codex_model=payload.apply_to_codex_model,
         apply_to_codex_model_set="apply_to_codex_model" in fields,
+        conversation_archive_enabled=payload.conversation_archive_enabled,
+        conversation_archive_enabled_set="conversation_archive_enabled" in fields,
         enforced_model=payload.enforced_model,
         enforced_model_set="enforced_model" in fields,
         enforced_reasoning_effort=payload.enforced_reasoning_effort,
@@ -259,6 +282,8 @@ async def update_api_key(
             target=AuditTarget("api_key", key_id),
             details={"key_id": row.id},
         )
+    if payload.conversation_archive_enabled is not None:
+        _audit_archive_policy(request, principal, row)
     return _to_response(row)
 
 
