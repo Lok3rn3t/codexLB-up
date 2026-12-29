@@ -3428,5 +3428,28 @@ async def test_account_synced_key_limits_migration_preserves_existing_counters(t
                 assert rows == [(0, 350, "2026-12-29 12:00:00", None)]
             await to_thread.run_sync(lambda: command.downgrade(_build_alembic_config(db_url), parent))
         await to_thread.run_sync(lambda: run_upgrade(db_url, "head", bootstrap_legacy=False))
+        # A ledger-less schema may already contain the new columns when Alembic
+        # replays this revision. It must preserve an existing opt-in and boundary.
+        async with engine.begin() as conn:
+            await conn.execute(text("UPDATE api_keys SET sync_account_limit_resets = 1 WHERE id = 'old-key'"))
+            await conn.execute(
+                text("""
+                UPDATE api_key_limits SET account_reset_sync_after = '2026-12-29 08:00:00'
+                WHERE api_key_id = 'old-key'
+            """)
+            )
+        await to_thread.run_sync(lambda: command.stamp(_build_alembic_config(db_url), parent))
+        await to_thread.run_sync(lambda: run_upgrade(db_url, "head", bootstrap_legacy=False))
+        async with engine.connect() as conn:
+            rows = (
+                await conn.execute(
+                    text("""
+                SELECT sync_account_limit_resets, current_value, reset_at, account_reset_sync_after
+                FROM api_keys JOIN api_key_limits ON api_keys.id = api_key_limits.api_key_id
+                WHERE api_keys.id = 'old-key'
+            """)
+                )
+            ).all()
+            assert rows == [(1, 350, "2026-12-29 12:00:00", "2026-12-29 08:00:00")]
     finally:
         await engine.dispose()
