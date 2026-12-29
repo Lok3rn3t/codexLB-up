@@ -93,3 +93,25 @@ def test_upgrade_snapshot_preserves_original_account_columns_and_values(mutation
         original = _seed_accounts(db)
         db.execute(mutation)
         assert _accounts(db) != original
+
+
+def _api_keys(db: sqlite3.Connection, *, source: bool = False) -> str:
+    cursor = db.execute("SELECT * FROM api_keys ORDER BY id")
+    return _table_digest(cursor, table="api_keys", version=SOURCE_VERSION if source else "1.27.13")
+
+
+def test_upgrade_snapshot_checks_disabled_key_sync_and_preserves_original_columns() -> None:
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE api_keys (id TEXT PRIMARY KEY, key_hash TEXT NOT NULL)")
+        db.execute("INSERT INTO api_keys VALUES ('a', 'hash-a'), ('b', 'hash-b')")
+        original = _api_keys(db, source=True)
+        with pytest.raises(AssertionError, match="Missing api_keys.sync_account_limit_resets"):
+            _api_keys(db)
+        db.execute("ALTER TABLE api_keys ADD COLUMN sync_account_limit_resets BOOLEAN NOT NULL DEFAULT 0")
+        assert _api_keys(db) == original
+        db.execute("UPDATE api_keys SET sync_account_limit_resets = 1 WHERE id = 'b'")
+        with pytest.raises(AssertionError, match="Existing keys must have account reset synchronization disabled"):
+            _api_keys(db)
+        db.execute("UPDATE api_keys SET sync_account_limit_resets = 0 WHERE id = 'b'")
+        db.execute("UPDATE api_keys SET key_hash = 'changed' WHERE id = 'b'")
+        assert _api_keys(db) != original
