@@ -320,6 +320,7 @@ async def test_regenerated_key_old_token_rejected_immediately() -> None:
     api_key_data = ApiKeyData(
         id="key-regen-1",
         name="test-regen",
+        conversation_archive_enabled=True,
         key_prefix=plain_key[:15],
         allowed_models=None,
         enforced_model=None,
@@ -333,6 +334,7 @@ async def test_regenerated_key_old_token_rejected_immediately() -> None:
     old_row = SimpleNamespace(
         id="key-regen-1",
         name="test-regen",
+        conversation_archive_enabled=True,
         key_hash=old_key_hash,
         key_prefix=plain_key[:15],
         allowed_models=None,
@@ -349,6 +351,7 @@ async def test_regenerated_key_old_token_rejected_immediately() -> None:
     new_row = SimpleNamespace(
         id="key-regen-1",
         name="test-regen",
+        conversation_archive_enabled=True,
         key_hash=hashlib.sha256(new_plain.encode()).hexdigest(),
         key_prefix=new_plain[:15],
         allowed_models=None,
@@ -375,7 +378,8 @@ async def test_regenerated_key_old_token_rejected_immediately() -> None:
     from app.modules.api_keys.service import ApiKeysService
 
     service = ApiKeysService(cast(ApiKeysRepositoryProtocol, _RegenRepo()))
-    await service.regenerate_key("key-regen-1")
+    regenerated = await service.regenerate_key("key-regen-1")
+    assert regenerated.conversation_archive_enabled is True
 
     # The old token must no longer authorise requests after regeneration.
     cached = await cache.get(old_key_hash)
@@ -391,6 +395,7 @@ async def test_deactivated_key_rejected_immediately() -> None:
     api_key_data = ApiKeyData(
         id="key-deact-1",
         name="test-deactivate",
+        conversation_archive_enabled=True,
         key_prefix=plain_key[:15],
         allowed_models=None,
         enforced_model=None,
@@ -404,6 +409,7 @@ async def test_deactivated_key_rejected_immediately() -> None:
     deactivated_row = SimpleNamespace(
         id="key-deact-1",
         name="test-deactivate",
+        conversation_archive_enabled=True,
         key_hash=key_hash,
         key_prefix=plain_key[:15],
         allowed_models=None,
@@ -436,7 +442,8 @@ async def test_deactivated_key_rejected_immediately() -> None:
     from app.modules.api_keys.service import ApiKeysService, ApiKeyUpdateData
 
     service = ApiKeysService(cast(ApiKeysRepositoryProtocol, _UpdateOnlyRepo()))
-    await service.update_key("key-deact-1", ApiKeyUpdateData(is_active=False, is_active_set=True))
+    updated = await service.update_key("key-deact-1", ApiKeyUpdateData(is_active=False, is_active_set=True))
+    assert updated.conversation_archive_enabled is True
 
     # Deactivated key must be evicted; otherwise stale `is_active=True`
     # data would keep authorising requests.

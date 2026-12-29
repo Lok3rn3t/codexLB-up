@@ -73,6 +73,15 @@ def _table_digest(cursor: sqlite3.Cursor, *, table: str, version: str) -> str:
             assert all(row[index] == default for row in rows), f"Unexpected accounts.{name} on migrated account"
             columns = columns[:index] + columns[index + 1 :]
             rows = [row[:index] + row[index + 1 :] for row in rows]
+    if table == "api_keys" and version != SOURCE_VERSION:
+        # Selective conversation recording must remain opt-in for every migrated key.
+        # Check the added field before comparing all original key columns and values.
+        name = "conversation_archive_enabled"
+        assert name in columns, f"Missing api_keys.{name}"
+        index = columns.index(name)
+        assert all(row[index] == 0 for row in rows), f"Unexpected api_keys.{name} on migrated key"
+        columns = columns[:index] + columns[index + 1 :]
+        rows = [row[:index] + row[index + 1 :] for row in rows]
     if table == "request_logs" and version != SOURCE_VERSION:
         # The 1.27.4 migration adds a nullable mode without backfilling history.
         # Validate that field separately and compare every original name and value.

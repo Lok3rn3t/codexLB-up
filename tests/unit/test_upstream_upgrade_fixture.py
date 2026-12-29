@@ -93,3 +93,44 @@ def test_upgrade_snapshot_preserves_original_account_columns_and_values(mutation
         original = _seed_accounts(db)
         db.execute(mutation)
         assert _accounts(db) != original
+
+
+def _api_keys(db: sqlite3.Connection, *, source: bool = False) -> str:
+    cursor = db.execute("SELECT * FROM api_keys ORDER BY id")
+    return _table_digest(cursor, table="api_keys", version=SOURCE_VERSION if source else "1.27.13")
+
+
+def _seed_api_keys(db: sqlite3.Connection) -> str:
+    db.execute("CREATE TABLE api_keys (id TEXT PRIMARY KEY, key_hash TEXT, is_active BOOLEAN)")
+    db.execute("INSERT INTO api_keys VALUES ('a', 'hash-a', 1), ('b', 'hash-b', 0)")
+    return _api_keys(db, source=True)
+
+
+def test_upgrade_snapshot_requires_recording_to_be_off_for_every_migrated_key() -> None:
+    with closing(sqlite3.connect(":memory:")) as db:
+        original = _seed_api_keys(db)
+        with pytest.raises(AssertionError, match="Missing api_keys.conversation_archive_enabled"):
+            _api_keys(db)
+        db.execute("ALTER TABLE api_keys ADD COLUMN conversation_archive_enabled BOOLEAN NOT NULL DEFAULT 0")
+        assert _api_keys(db) == original
+        db.execute("UPDATE api_keys SET conversation_archive_enabled = 1 WHERE id = 'b'")
+        with pytest.raises(AssertionError, match="Unexpected api_keys.conversation_archive_enabled"):
+            _api_keys(db)
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "UPDATE api_keys SET key_hash = 'changed' WHERE id = 'a'",
+        "UPDATE api_keys SET is_active = 0 WHERE id = 'a'",
+        "DELETE FROM api_keys WHERE id = 'b'",
+        "ALTER TABLE api_keys RENAME COLUMN is_active TO active",
+        "ALTER TABLE api_keys ADD COLUMN other TEXT",
+    ],
+)
+def test_upgrade_snapshot_preserves_original_key_columns_and_values(mutation: str) -> None:
+    with closing(sqlite3.connect(":memory:")) as db:
+        original = _seed_api_keys(db)
+        db.execute("ALTER TABLE api_keys ADD COLUMN conversation_archive_enabled BOOLEAN NOT NULL DEFAULT 0")
+        db.execute(mutation)
+        assert _api_keys(db) != original
