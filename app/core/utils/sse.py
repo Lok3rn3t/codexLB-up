@@ -94,6 +94,9 @@ async def inject_sse_keepalives(
                     # timeout, so a quiet upstream accumulates callbacks (and
                     # O(n) remove scans) until the next chunk arrives.
                     async with heartbeat_deadline:
+                        # Let a buffered read finish before installing a waiter.
+                        # Otherwise each frame can lag the reader by two callbacks.
+                        await asyncio.sleep(0)
                         chunk = await wait_on_shared_future(pending)
                 except TimeoutError:
                     # A failed source read must not become an endless sequence
@@ -120,8 +123,10 @@ async def inject_sse_keepalives(
                             yield remaining
                         return
         finally:
-            if pending is not None and not pending.done():
-                pending.cancel()
+            if pending is not None:
+                # Cancellation may have won the race with an already failed read.
+                if not pending.done():
+                    pending.cancel()
                 try:
                     # Not ``await pending``: a level-cancelled consumer scope
                     # re-cancels this task on every loop iteration, and a
