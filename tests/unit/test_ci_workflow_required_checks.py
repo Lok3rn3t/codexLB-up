@@ -1,4 +1,5 @@
 import re
+import tomllib
 from pathlib import Path
 
 CI_WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "ci.yml"
@@ -89,10 +90,18 @@ def test_openspec_validation_is_required_for_spec_only_changes() -> None:
     assert "paths-ignore:" not in trigger_block
     assert "\n    needs:" not in openspec_job
     assert "\n    if:" not in openspec_job
-    assert "npx --yes @fission-ai/openspec@2.4.2 validate --specs" in openspec_job
+    assert "npx --yes @fission-ai/openspec@2.5.0 validate --specs" in openspec_job
     assert "fetch-depth: 0" in openspec_job
     assert "python3 .github/scripts/validate_changed_openspec.py" in openspec_job
     assert "- openspec" in required_job
+
+
+def test_native_builds_and_audit_use_the_workspace_toolchain() -> None:
+    root = CI_WORKFLOW.parents[2]
+    version = tomllib.loads((root / "rust-toolchain.toml").read_text(encoding="utf-8"))["toolchain"]["channel"]
+    rust_job = _job_block(_ci_workflow_text(), "rust")
+    assert f"rustup toolchain install {version} " in rust_job
+    assert f'rust-version: "{version}"' in rust_job
 
 
 def test_rust_job_runs_native_routed_wire_probe_with_built_helper() -> None:

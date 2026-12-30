@@ -43,7 +43,7 @@ def main() -> None:
             [
                 "npx",
                 "--yes",
-                "@fission-ai/openspec@2.4.2",
+                "@fission-ai/openspec@2.5.0",
                 "validate",
                 "--type",
                 "change",
