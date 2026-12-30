@@ -14,6 +14,8 @@ Use a pinned github-script step for issues opened. Read the current title throug
 
 The test boundary is event metadata and emitted GitHub label requests. No application imports or database access are needed.
 
+The PR workflow runs on the default branch when GitHub requests a CI run for a pull request. It uses the API to find open PRs with the same head repository, ref and SHA. This handles a fork whose workflow event omits its PR number. For example, a delayed CI event for commit A cannot label a PR that now points to B. No job reads a contributor checkout, cache or artifact. The repository can retain GitHub's default restrictions on privileged PR triggers.
+
 ## Risks / Trade-offs
 
 Additive rules retain classifications after later edits or path reversions. Maintainers retain removal authority. Title classification uses explicit prefixes rather than guessing from prose.
