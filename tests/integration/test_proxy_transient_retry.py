@@ -25,6 +25,7 @@ import app.modules.proxy.account_cache as account_cache_module
 import app.modules.proxy.api as proxy_api_module
 import app.modules.proxy.service as proxy_module
 from app.core.auth import generate_unique_account_id
+from app.core.balancer.types import UpstreamQuotaRejection
 from app.core.clients.proxy import ProxyResponseError
 from app.core.clock import RealScheduler
 from app.core.errors import openai_error
@@ -1277,6 +1278,38 @@ async def test_stream_first_event_429_with_owner_state_transparently_fails_over(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("delivery", ["status", "sse"])
+@pytest.mark.parametrize("offsets", [(0, 900), (900, 0), (0, 300, 900)])
+async def test_native_http_reports_first_reset_after_live_refusals(async_client, monkeypatch, delivery, offsets):
+    for index in range(len(offsets)):
+        await _import_account(async_client, f"acc_live_{index}", f"live-{index}@example.com")
+    seen = []
+    reset = int(time.time()) + 1800
+
+    async def send(payload, headers, access_token, account_id, **kwargs):
+        seen.append(account_id)
+        error = openai_error(
+            "usage_limit_reached",
+            "Usage limit reached",
+            error_type="rate_limit_error",
+            resets_at=reset + offsets[len(seen) - 1],
+        )
+        if delivery == "status":
+            raise ProxyResponseError(429, error, failure_phase="status")
+        yield _sse_event({"type": "response.failed", "response": error})
+
+    monkeypatch.setattr(proxy_module, "core_stream_responses", send)
+    response = await async_client.post(
+        "/backend-api/codex/responses", headers={"originator": "codex_exec"}, json=native_lite_turn()
+    )
+    assert len(seen) == len(set(seen)) == len(offsets)
+    assert response.status_code == 429, response.text
+    error = response.json()["error"]
+    assert error["code"] == error["type"] == "usage_limit_reached"
+    assert error["resets_at"] == reset
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("delivery", ["status", "sse", "completed_progress", "code_mode"])
 async def test_native_lite_quota_handoff_keeps_context_without_client_retry(async_client, monkeypatch, delivery):
     await _import_account(async_client, "acc_lite_a", "lite-a@example.com")
@@ -1375,7 +1408,20 @@ async def test_lite_handoff_prefix_is_scoped_to_the_replacement_dispatch(async_c
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "case",
-    ["full", "sdk", "wrong_turn", "wrong_key", "changed", "other_session", "envelope", "timing", "disabled", "token"],
+    [
+        "full",
+        "both_limited",
+        "expired",
+        "sdk",
+        "wrong_turn",
+        "wrong_key",
+        "changed",
+        "other_session",
+        "envelope",
+        "timing",
+        "disabled",
+        "token",
+    ],
 )
 async def test_http_retry_of_quota_rejected_websocket_delta(async_client, monkeypatch, case):
     from app.dependencies import get_proxy_service_for_app
@@ -1408,8 +1454,15 @@ async def test_http_retry_of_quota_rejected_websocket_delta(async_client, monkey
     request.preferred_account_id = owner
     request.lite_client_input = (1, proxy_module._fingerprint_input_items(items[-1:]))
     request.request_text = json.dumps({"client_metadata": metadata})
+    now = int(time.time())
+    owner_reset = now - 30 if case == "expired" else now + 600
     record_quota_rejection(
-        state, request, connection_id=upstream.connection_id, account_id=owner, code="usage_limit_reached"
+        state,
+        request,
+        connection_id=upstream.connection_id,
+        account_id=owner,
+        code="usage_limit_reached",
+        refusal=UpstreamQuotaRejection(owner, owner_reset, now - 90),
     )
     assert state.quota_rejection is not None
     if case == "sdk":
@@ -1443,11 +1496,20 @@ async def test_http_retry_of_quota_rejected_websocket_delta(async_client, monkey
 
     async def send(payload, headers, access_token, account_id, **kwargs):
         seen.append((account_id, payload.to_payload()["input"]))
+        if case == "both_limited":
+            raise ProxyResponseError(429, openai_error("usage_limit_reached", "No quota", resets_at=now + 1200))
         yield _success_sse_event("resp_replacement")
 
     monkeypatch.setattr(service, "_select_account_with_budget_compatible", select)
     monkeypatch.setattr(proxy_module, "core_stream_responses", send)
     response = await async_client.post("/backend-api/codex/responses", headers=headers, json=data)
+    if case == "both_limited":
+        assert response.status_code == 429, response.text
+        error = response.json()["error"]
+        assert error["code"] == error["type"] == "usage_limit_reached"
+        assert error["resets_at"] == owner_reset
+        assert [account for account, _ in seen] == ["acc_replacement"]
+        return
     assert response.status_code == 200 and "resp_replacement" in response.text
     assert len(seen) == 1
     if case == "full":

@@ -59,7 +59,7 @@ from app.core.resilience.circuit_breaker import are_all_account_circuit_breakers
 from app.core.resilience.degradation import get_status as get_degradation_status
 from app.core.resilience.degradation import set_degraded, set_normal
 from app.core.resilience.toggles import resolve_resilience_toggles
-from app.core.usage.quota import apply_usage_quota
+from app.core.usage.quota import apply_usage_quota, has_usable_credits
 from app.core.usage.refresh_policy import usage_freshness_horizon_seconds
 from app.core.utils.time import to_utc_naive, utcnow
 from app.db.models import Account, AccountStatus, AdditionalUsageHistory, StickySessionKind, UsageHistory
@@ -175,6 +175,7 @@ from app.modules.proxy.fair_share import (
     evaluate_stream_fair_share,
 )
 from app.modules.proxy.repo_bundle import ProxyRepoFactory, ProxyRepositories
+from app.modules.proxy.selection_errors import USAGE_LIMIT_REACHED
 from app.modules.quota_planner.logic import PlannerSettings
 from app.modules.usage.additional_quota_keys import (
     canonicalize_additional_quota_key,
@@ -233,6 +234,9 @@ class AccountSelection:
     # own ``exclude_account_ids``: the wait a transient owner outage earns
     # cannot clear this one (``_hard_affinity_owner_excluded_by_caller``).
     hard_affinity_owner_excluded: bool = False
+    hard_affinity_owner_out_of_scope: bool = False
+    # Only a confirmed pool failure can override this owner's continuity error.
+    exhausted_owner_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -602,6 +606,7 @@ class LoadBalancer:
         excluded_ids = set(exclude_account_ids or ())
         scoped_account_ids = None if account_ids is None else set(account_ids)
         hard_affinity_owner_excluded = False
+        hard_affinity_owner_out_of_scope = False
         owner_restricted_selection = required_account_is_ownership_constraint or required_continuity_owner
         sticky_selection_may_resolve_owner = sticky_key is not None and sticky_kind == StickySessionKind.CODEX_SESSION
         # C2-3 resilience toggles: resolved from the caller's dashboard snapshot
@@ -881,6 +886,7 @@ class LoadBalancer:
                     reload_inputs=load_selection_inputs,
                     record_account_cap_rejection=_record_account_cap_rejection,
                     allow_usage_exhaustion_error=allow_usage_exhaustion_error,
+                    check_owner_pool=owner_restricted_selection and allow_usage_exhaustion_error,
                 ),
             )
             selection_inputs = unbound_outcome.selection_inputs
@@ -953,11 +959,13 @@ class LoadBalancer:
                     api_key_id=api_key_id,
                     api_key_stream_fair_share_threshold_pct=api_key_stream_fair_share_threshold_pct,
                     exclude_account_ids=frozenset(excluded_ids),
+                    allowed_account_ids=frozenset(scoped_account_ids) if scoped_account_ids is not None else None,
                     model=model,
                     selection_inputs=selection_inputs,
                     reload_inputs=load_selection_inputs,
                     record_account_cap_rejection=_record_account_cap_rejection,
                     allow_usage_exhaustion_error=allow_usage_exhaustion_error,
+                    check_owner_pool=owner_restricted_selection and allow_usage_exhaustion_error,
                     initial_sticky_owner_lookup=initial_sticky_owner_lookup,
                 ),
             )
@@ -968,6 +976,7 @@ class LoadBalancer:
             selection_error_code = sticky_outcome.error_code
             selection_resets_at = sticky_outcome.resets_at
             hard_affinity_owner_excluded = sticky_outcome.hard_affinity_owner_excluded
+            hard_affinity_owner_out_of_scope = sticky_outcome.hard_affinity_owner_out_of_scope
             if sticky_outcome.disposition == "direct_error":
                 return AccountSelection(
                     account=None,
@@ -1020,6 +1029,12 @@ class LoadBalancer:
                 error_code=selection_error_code,
                 resets_at=selection_resets_at,
                 hard_affinity_owner_excluded=hard_affinity_owner_excluded,
+                hard_affinity_owner_out_of_scope=hard_affinity_owner_out_of_scope,
+                exhausted_owner_id=(
+                    required_account_id
+                    if owner_restricted_selection and selection_error_code == USAGE_LIMIT_REACHED
+                    else None
+                ),
             )
         if not circuit_breaker_open:
             set_normal()
@@ -1617,7 +1632,6 @@ class LoadBalancer:
         self,
         selection_inputs: SelectionInputsProtocol,
         *,
-        required_account_id: str | None,
         redact_sensitive_details: bool,
         routing_tunables: RoutingTunables,
         soft_drain_enabled: bool | None = None,
@@ -1627,7 +1641,6 @@ class LoadBalancer:
             self,
             selection_inputs,
             build_states=_build_states,
-            required_account_id=required_account_id,
             redact_sensitive_details=redact_sensitive_details,
             routing_tunables=routing_tunables,
             soft_drain_enabled=soft_drain_enabled,
@@ -2571,7 +2584,10 @@ def _state_from_account(
         plan_type=account.plan_type,
         capacity_credits=capacity_credits,
         health_tier=new_tier,
-        priority_used_percent=used_percent if usage_exhaustion_evidence_status else None,
+        priority_used_percent=primary_used if usage_exhaustion_evidence_status else None,
+        has_usable_credits=has_usable_credits(
+            credits_has=credits_has, credits_unlimited=credits_unlimited, credits_balance=credits_balance
+        ),
         priority_secondary_used_percent=secondary_used if usage_exhaustion_evidence_status else None,
         access_token_expires_at=access_token_expires_at,
         inflight_response_creates=runtime.inflight_response_creates,

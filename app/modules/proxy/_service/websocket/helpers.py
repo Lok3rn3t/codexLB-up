@@ -675,6 +675,7 @@ async def _record_or_defer_websocket_accepted_replay_health(
     account: Account,
     error_message: str | None,
     error_code: str,
+    resets_at: int | float | None = None,
 ) -> None:
     """Apply a replay or owner rejection penalty once settlement permits it.
 
@@ -690,6 +691,8 @@ async def _record_or_defer_websocket_accepted_replay_health(
     replacement attempt. A rejected owner instead surfaces a neutral error.
     """
     error: UpstreamError = {"message": error_message or "Upstream error"}
+    if resets_at is not None:
+        error["resets_at"] = resets_at
     if request_state.api_key_reservation is not None:
         request_state.deferred_keyed_stream_health.append(
             _DeferredKeyedStreamHealthPenalty(account=account, error=error, code=error_code)

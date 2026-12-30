@@ -1,6 +1,21 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Literal, TypedDict
+
+
+@dataclass(frozen=True, slots=True)
+class UpstreamQuotaRejection:
+    """Account-local subscription rejection observed on the current attempt."""
+
+    account_id: str
+    resets_at: int | float | None
+    observed_at: float
+
+    def is_current(self, now: float) -> bool:
+        # A refusal without a reset can inform a prompt retry but must not outlive
+        # it in a retained WebSocket proof. Never publish this expiry as a reset.
+        return self.resets_at > now if self.resets_at is not None else 0 <= now - self.observed_at < 60
 
 
 class UpstreamError(TypedDict, total=False):

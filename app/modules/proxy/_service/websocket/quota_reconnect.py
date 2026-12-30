@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import cast
 
+from app.core.balancer.types import UpstreamError, UpstreamQuotaRejection
 from app.core.clients.proxy import _is_native_codex_request
 from app.core.openai.requests import ResponsesRequest
 from app.core.types import JsonValue
@@ -22,6 +23,9 @@ from app.modules.proxy._service.websocket.helpers import (
     _parse_websocket_payload,
     _retire_websocket_continuity_anchor,
     _websocket_completion_fingerprint,
+    _websocket_event_error_code,
+    _websocket_event_error_payload,
+    _websocket_event_error_type,
 )
 from app.modules.proxy.affinity import (
     _process_session_key_from_headers,
@@ -29,8 +33,9 @@ from app.modules.proxy.affinity import (
     _thread_id_from_headers,
     _websocket_continuity_key_from_headers,
 )
-from app.modules.proxy.helpers import _QUOTA_CODES, _RATE_LIMIT_CODES
+from app.modules.proxy.helpers import _QUOTA_CODES, _RATE_LIMIT_CODES, _normalize_error_code
 from app.modules.proxy.lite_handoff import LiteHandoffPrefix, transferred_prefix
+from app.modules.proxy.owner_quota import subscription_refusal
 from app.modules.proxy.replay_safety import is_retained_response_message, project_native_lite_quota_replay
 
 
@@ -144,6 +149,35 @@ def _turn_fingerprint(metadata: JsonValue) -> str | None:
     return _facade()._fingerprint_input_items(ids)
 
 
+def websocket_subscription_refusal(
+    request: _WebSocketRequestState,
+    account_id: str,
+    event_type: str | None,
+    payload: dict[str, JsonValue] | None,
+    *,
+    now: float,
+) -> UpstreamQuotaRejection | None:
+    """Recognize a pre-output refusal even on the final, non-retryable dispatch."""
+    if (
+        request.quota_evidence is None
+        or event_type not in {"error", "response.failed"}
+        or not request.awaiting_response_created
+        or request.response_id is not None
+        or request.response_event_count
+        or request.upstream_model_output_seen
+        or request.downstream_visible
+        or request.last_downstream_sequence_number is not None
+    ):
+        return None
+    code = _normalize_error_code(
+        _websocket_event_error_code(event_type, payload), _websocket_event_error_type(event_type, payload)
+    )
+    details = _websocket_event_error_payload(event_type, payload)
+    if not details:
+        return None
+    return subscription_refusal(account_id, code, cast(UpstreamError, details), now=now)
+
+
 def record_quota_rejection(
     state: _WebSocketContinuityState,
     request: _WebSocketRequestState,
@@ -151,6 +185,7 @@ def record_quota_rejection(
     connection_id: str,
     account_id: str,
     code: str,
+    refusal: UpstreamQuotaRejection | None = None,
 ) -> None:
     """An owner rejected this explicit delta before creation. Never replay it here."""
     if (
@@ -177,7 +212,7 @@ def record_quota_rejection(
     body = _parse_websocket_payload(request.request_text or "")
     turn = _turn_fingerprint(body.get("client_metadata")) if body else None
     if turn is not None:
-        state.quota_rejection = _WebSocketQuotaRejection(account_id, turn, request.lite_client_input[1])
+        state.quota_rejection = _WebSocketQuotaRejection(account_id, turn, request.lite_client_input[1], refusal)
 
 
 def project_quota_reconnect(
@@ -185,6 +220,7 @@ def project_quota_reconnect(
     payload: ResponsesRequest,
     headers: Mapping[str, str],
     *,
+    now: float,
     direct_http: bool = False,
 ) -> list[JsonValue] | None:
     """Verify the independent resend against every linked input and output."""
@@ -192,6 +228,7 @@ def project_quota_reconnect(
     history = state.lite_history
     if (
         rejection is None
+        or (rejection.refusal is not None and not rejection.refusal.is_current(now))
         or history is None
         or payload.previous_response_id is not None
         or payload.conversation is not None
@@ -258,6 +295,7 @@ def http_quota_reconnect(
     payload: ResponsesRequest,
     headers: Mapping[str, str],
     *,
+    now: float,
     api_key_id: str | None,
     issued_turn_state: str | None,
 ) -> HttpQuotaReconnect | None:
@@ -268,7 +306,7 @@ def http_quota_reconnect(
     state = index.get((key, api_key_id)) if key is not None else None
     if state is None or state.quota_rejection is None:
         return None
-    items = project_quota_reconnect(state, payload, headers, direct_http=True)
+    items = project_quota_reconnect(state, payload, headers, now=now, direct_http=True)
     if items is None:
         return None
     prefix = transferred_prefix(

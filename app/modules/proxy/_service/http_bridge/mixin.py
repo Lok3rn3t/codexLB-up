@@ -2191,8 +2191,12 @@ class _HTTPBridgeMixin(
                 if selection.error_code == USAGE_LIMIT_REACHED and (
                     required_preferred_account_id is not None or hard_close_account_bound
                 ):
+                    owner_id = required_preferred_account_id or session.account.id
+                    failure = _http_bridge_reconnect_selection_failure(selection, owner_id)
                     complete_failed_handoff()
-                    raise _http_bridge_previous_response_owner_unavailable_error()
+                    if failure.status_code == 429:
+                        await self._finish_http_bridge_quota_handoff(session, request_state, failure)
+                    raise failure
                 if selection.error_code in TERMINAL_QUOTA_CODES:
                     record_selected_account_takeover(None)
                     status_code, error_payload = selection_failure_response(selection)

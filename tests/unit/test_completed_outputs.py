@@ -8,6 +8,24 @@ from app.modules.proxy.completed_outputs import CompletedOutputs
 pytestmark = pytest.mark.unit
 
 
+def test_empty_codex_decorations_do_not_duplicate_completed_text() -> None:
+    original = {"type": "output_text", "text": "same"}
+    reply: JsonValue = {"role": "assistant", "id": "m1", "content": [original]}
+    next_item: JsonValue = {"role": "user", "content": "continue"}
+    decorated: dict[str, JsonValue] = {**original, "annotations": [], "logprobs": []}
+    proof = CompletedOutputs().finish("anchor", [reply])
+    assert proof.trim("anchor", [{**reply, "content": [decorated]}, next_item]) == [next_item]
+    changes: list[dict[str, JsonValue]] = [
+        {"logprobs": [1]},
+        {"annotations": [{"type": "file_citation"}]},
+        {"text": "changed"},
+    ]
+    for field in changes:
+        changed: dict[str, JsonValue] = {**decorated, **field}
+        history: list[JsonValue] = [{**reply, "content": [changed]}, next_item]
+        assert proof.trim("anchor", history) == history
+
+
 def test_output_proof_is_bounded_and_matches_only_the_selected_response() -> None:
     history = CompletedOutputs()
     for idx in range(150):

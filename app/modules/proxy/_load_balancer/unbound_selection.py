@@ -26,6 +26,7 @@ from app.modules.proxy._load_balancer.sticky_selection import (
     _filter_recovery_probe_candidates,
     _filter_states_for_account_caps,
     _probing_result_requires_recovery_reservation,
+    _scope_required_account,
     _select_account_preferring_budget_safe,
 )
 from app.modules.proxy._load_balancer.tunables import RoutingTunables
@@ -80,6 +81,7 @@ class UnboundSelectionRequest(Generic[SelectionInputsT]):
     reload_inputs: Callable[[], Awaitable[SelectionInputsT]]
     record_account_cap_rejection: AccountCapRejectionCallback
     allow_usage_exhaustion_error: bool = True
+    check_owner_pool: bool = False
     api_key_id: str | None = None
     api_key_stream_fair_share_threshold_pct: int = 0
     # Requested model; scopes the per-model latency cohort weight of fresh draws.
@@ -157,10 +159,12 @@ async def run_unbound_selection_path(
             selection_now = owner._clock.time()
             states, account_map = owner._prepare_sticky_selection_states(
                 selection_inputs,
-                required_account_id=required_account_id,
                 redact_sensitive_details=redact_sensitive_details,
                 routing_tunables=routing_tunables,
                 model=request.model,
+            )
+            states, account_map, quota_states = _scope_required_account(
+                states, account_map, required_account_id, check_owner_pool=request.check_owner_pool, now=selection_now
             )
             effective_routing_costs = (
                 routing_costs_by_account_id
@@ -217,7 +221,7 @@ async def run_unbound_selection_path(
                 def _select_from(candidates: list[AccountState]) -> SelectionResult:
                     return _select_account_preferring_budget_safe(
                         candidates,
-                        # ``_prepare_sticky_selection_states`` above narrowed
+                        # ``_scope_required_account`` above narrowed
                         # ``states`` to ``required_account_id`` when the caller
                         # resolved a continuity owner, so this pool is one
                         # account by construction and has no sibling to fail
@@ -236,7 +240,7 @@ async def run_unbound_selection_path(
                         ignore_standard_quota=False,
                         routing_costs_by_account_id=effective_routing_costs,
                         allow_usage_exhaustion_error=allow_usage_exhaustion_error,
-                        usage_exhaustion_states=states,
+                        usage_exhaustion_states=quota_states,
                     )
 
                 # Fresh admissions prefer accounts upstream is not currently

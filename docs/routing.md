@@ -188,7 +188,8 @@ See the [Responses API specification](https://github.com/Lok3rn3t/codexLB-up/tre
 
 ## Codex quota recovery
 
-Keep deterministic failover enabled and allow at least two eligible accounts
+Keep **Settings → Advanced → Resilience → Deterministic failover** enabled
+and allow at least two eligible accounts
 for the same model. Single-account routing cannot switch owners. Soft thread
 affinity can move when a quota or rate rejection occurs before output.
 
@@ -215,6 +216,14 @@ error code alone cannot establish that the request was never sent.
   another account without attaching the exhausted owner's response ID.
   The same check applies if the full resend is too large for WebSocket and
   Codex sends it over direct HTTP.
+- **HTTP session bridge.** Codex can fall back to HTTP while the proxy keeps
+  an upstream WebSocket open. If the owner runs out of quota between turns
+  or rejects a turn before output, the bridge checks the original input,
+  the completed response, the new input and the account restrictions. A
+  matching, portable Lite or `all_turns` history can move once. This also
+  works when Codex sends several developer messages or updates reasoning
+  settings. A follow-up can still find the replacement when Codex resends
+  the original history without a response ID.
 
 For example, after a successful code review on A, the follow-up "Show the
 second fix" needs the review. B receives the review and the follow-up
@@ -225,12 +234,21 @@ alone cannot establish that the turn finished. The proxy checks historical
 Code Mode calls against the original declarations and keeps their results
 in order. This handoff does not invoke the tools again.
 
+If the last response ended with local tool calls, the bridge checks the
+calls it saw start and finish against the completed response and its saved
+list of pending calls. Each call needs one matching result in the same
+order. Keep the original results, including the call IDs. Repeating a
+command to reconstruct its output could repeat its side effects.
+
 A later HTTP retry or follow-up can still include A's old item IDs. For up
 to one hour the same proxy instance can recognize the exact transferred
 part of the conversation on B and omit A's bookkeeping again. B's newer
 items stay intact. The cache holds up to 4,096 entries identified by
 digests of the API key scope, model, thread and process session. It stores
-no extra copies of messages or screenshots.
+no extra copies of messages or screenshots. The HTTP session bridge keeps
+separate bounded records for completed turns and transfers, up to 4,096
+of each per process. Turning on the conversation archive does not extend
+the recovery window.
 
 Keep the same thread and API key when retrying. The WebSocket check uses
 in-memory fingerprints on the proxy instance. A restart, a different replica
@@ -239,6 +257,25 @@ conversation, an explicit turn state or opaque compacted history can still
 require the original account. If the owner is unavailable, preserve the
 thread and retry when the owner is eligible. The proxy does not replay a
 partially visible answer on another account.
+
+### If a turn cannot continue
+
+| What Codex receives | What to do |
+| --- | --- |
+| HTTP 429 `usage_limit_reached` | All accounts eligible for this key and model have exhausted their quota. Wait until `error.resets_at` when supplied. This is a Unix timestamp in seconds. When several windows block one account, that account needs all of them to reset. The proxy reports the earliest verified time an eligible account can serve a request. |
+| Status 400 `previous_response_owner_unavailable` on a native Codex continuation | The proxy cannot verify a safe transfer. Retry from the original thread with the full history, previous answer and completed tool results, or wait for the original account. Retrying the same partial request immediately cannot restore missing context. |
+| A local concurrency or reserve error | Check the configured limits. These errors have their own codes and do not establish provider quota exhaustion. |
+| `hard_affinity_saturated` | Check whether the key still allows the account that owns this thread. If the owner is outside the allowed set, the proxy stops immediately. Temporary saturation within that set can still recover. |
+
+For example, if A is blocked until 14:00 UTC and B until 13:30 UTC, the
+pool reset is 13:30 UTC. If a key can use only A, its reset is 14:00 UTC.
+The same reasoning applies when both accounts reject the request before
+output, even if B is the last account to respond. A known pool limit stops
+a new send on a reused socket. A native WebSocket client receives an
+`error` event with status 429 before creation. This tells Codex to stop
+reconnecting. A temporary burst limit or model overload cannot establish
+pool exhaustion. A missing database lookup or a broken connection during
+an active turn can still produce a transient error.
 
 If a direct WebSocket closes before the provider acknowledges the first
 turn, the proxy can already be preparing the next one. When the existing

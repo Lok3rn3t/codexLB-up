@@ -16,7 +16,8 @@ from uuid import uuid4
 import anyio
 
 from app.core.auth.refresh import RefreshError, is_transient_refresh_contention, refresh_contention_kind
-from app.core.balancer.types import UpstreamError
+from app.core.balancer import TRAFFIC_CLASS_OPPORTUNISTIC, TrafficClass
+from app.core.balancer.types import UpstreamError, UpstreamQuotaRejection
 from app.core.clients.proxy import CodexControlRequestPrivacyPolicy, ProxyResponseError
 from app.core.clients.proxy_websocket import (
     UPSTREAM_WEBSOCKET_TRANSPORT_FAILURE_DETAIL,
@@ -44,6 +45,7 @@ from app.modules.api_keys.service import (
 )
 from app.modules.proxy.affinity import _AffinityPolicy
 from app.modules.proxy.affinity_observation import AffinityObservation
+from app.modules.proxy.codex_bridge_history import CodexBridgePrefix
 from app.modules.proxy.completed_outputs import CompletedOutputs, OutputPrefix
 from app.modules.proxy.helpers import _normalize_error_code, _parse_openai_error
 from app.modules.proxy.lite_handoff import LiteHandoffPrefix
@@ -517,10 +519,15 @@ def _account_selection_recovery_sleep_seconds(selection: AccountSelection) -> fl
     closed at once instead -- the same fail-closed the bridge already applies
     when the request excludes the account its hard session is bound to
     (``_require_http_bridge_bound_account_not_excluded``) -- and let the
-    client's own retry reach the owner with no exclusion. A genuinely
-    unavailable owner the caller did NOT exclude keeps its recovery wait.
+    client's own retry reach the owner with no exclusion. An explicit
+    allowlist that omits the owner is also fixed for this request. Keep the
+    recovery wait for temporary saturation inside the allowed scope.
     """
-    if selection.hard_affinity_owner_excluded or selection.error_code in TERMINAL_QUOTA_CODES:
+    if (
+        selection.hard_affinity_owner_excluded
+        or selection.error_code in TERMINAL_QUOTA_CODES
+        or (selection.error_code == "hard_affinity_saturated" and selection.hard_affinity_owner_out_of_scope)
+    ):
         return None
     return _account_selection_recovery_sleep_seconds_from_message(
         selection.error_message,
@@ -1245,6 +1252,7 @@ class _WebSocketRequestState:
     error_message_override: str | None = None
     error_type_override: str | None = None
     error_param_override: OpenAIErrorParam | JsonValue | None = None
+    error_resets_at_override: int | float | None = None
     failure_phase_override: str | None = None
     failure_detail_override: str | None = None
     upstream_error_code_override: str | None = None
@@ -1257,6 +1265,13 @@ class _WebSocketRequestState:
     # second time.
     websocket_terminal_error_fields_sanitized: bool = False
     previous_response_not_found_rewritten: bool = False
+    # Set only by the upstream reader for a pinned, pre-creation quota refusal.
+    bridge_owner_quota_rejected: bool = False
+    # Native requests can carry live refusals across one verified handoff.
+    quota_evidence: tuple[UpstreamQuotaRejection, ...] | None = None
+    bridge_quota_recovery_scope: str | None = None
+    codex_bridge_prefix: CodexBridgePrefix | None = None
+    codex_bridge_scope: str | None = None
     # A canonical stale-anchor code with malformed present ``param`` may be
     # matched for masking, but must never authorize replay.
     previous_response_not_found_recovery_blocked: bool = False
@@ -1622,6 +1637,7 @@ class _WebSocketQuotaRejection:
     account_id: str
     turn_fingerprint: str
     input_fingerprint: str
+    refusal: UpstreamQuotaRejection | None = None
 
 
 @dataclass(slots=True)
@@ -1698,6 +1714,7 @@ def _clear_websocket_request_error_overrides(request_state: _WebSocketRequestSta
     request_state.error_message_override = None
     request_state.error_type_override = None
     request_state.error_param_override = None
+    request_state.error_resets_at_override = None
     request_state.failure_phase_override = None
     request_state.failure_detail_override = None
     request_state.upstream_error_code_override = None
@@ -2062,6 +2079,18 @@ def _selection_api_key_fair_share_threshold_pct(
     return _api_key_fair_share_threshold_pct_from_settings(settings)
 
 
+def _assigned_accounts(api_key: ApiKeyData | None) -> set[str] | None:
+    return (
+        set(api_key.assigned_account_ids) if api_key is not None and api_key.account_assignment_scope_enabled else None
+    )
+
+
+def selection_scope(api_key: ApiKeyData | None, traffic_class: TrafficClass) -> tuple[set[str] | None, TrafficClass]:
+    if api_key is not None and api_key.traffic_class == TRAFFIC_CLASS_OPPORTUNISTIC:
+        traffic_class = TRAFFIC_CLASS_OPPORTUNISTIC
+    return _assigned_accounts(api_key), traffic_class
+
+
 def opportunistic_admission_account_scope(settings: object, api_key: ApiKeyData | None) -> set[str] | None:
     """Account ids an opportunistic admission check may consider; ``None`` is the whole pool.
 
@@ -2072,9 +2101,7 @@ def opportunistic_admission_account_scope(settings: object, api_key: ApiKeyData 
     always applied, hoisted so read-only callers (the pool-exhaustion probe)
     share one definition with the admission gate.
     """
-    scoped_account_ids = (
-        set(api_key.assigned_account_ids) if api_key is not None and api_key.account_assignment_scope_enabled else None
-    )
+    scoped_account_ids = _assigned_accounts(api_key)
     if getattr(settings, "routing_strategy", None) != "single_account":
         return scoped_account_ids
     selected_account_id = (getattr(settings, "single_account_id", None) or "").strip()

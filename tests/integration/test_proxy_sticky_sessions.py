@@ -736,6 +736,13 @@ async def test_codex_goal_restart_cannot_retire_owner_outside_api_key_scope(
             yield ""
 
     monkeypatch.setattr(proxy_module, "core_stream_responses", fail_stream)
+
+    def unexpected_wait(**kwargs):
+        pytest.fail("A capacity wait cannot change the key's allowed accounts")
+
+    monkeypatch.setattr(
+        "app.modules.proxy._service.streaming.retry._iter_account_capacity_recovery_wait", unexpected_wait
+    )
     response = await async_client.post(
         "/backend-api/codex/responses",
         headers={

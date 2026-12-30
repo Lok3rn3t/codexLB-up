@@ -4586,6 +4586,8 @@ async def test_unresolved_conversation_allows_only_eligible_account() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("scope_mode", ["excluded", "api_key_scope"])
 async def test_hard_codex_session_owner_outside_selection_pool_fails_closed(scope_mode: str) -> None:
+    from app.modules.proxy._service.support import _account_selection_recovery_sleep_seconds
+
     balancer, owner, alternate, sticky_repo = _make_cap_spillover_balancer(f"hard-owner-{scope_mode}")
     assert alternate is not None
     if scope_mode == "excluded":
@@ -4605,6 +4607,9 @@ async def test_hard_codex_session_owner_outside_selection_pool_fails_closed(scop
 
     assert selected.account is None
     assert selected.error_code == "hard_affinity_saturated"
+    assert _account_selection_recovery_sleep_seconds(selected) is None
+    assert selected.hard_affinity_owner_excluded is (scope_mode == "excluded")
+    assert selected.hard_affinity_owner_out_of_scope is (scope_mode == "api_key_scope")
     assert sticky_repo.account_id == owner.id
     assert sticky_repo.deleted == []
     assert sticky_repo.upserts == []

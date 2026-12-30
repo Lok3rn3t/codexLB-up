@@ -600,6 +600,7 @@ from app.modules.proxy._service.support import (
     _WebSocketRequestState,
     _WebSocketUpstreamControl,  # noqa: F401
     opportunistic_admission_account_scope,
+    selection_scope,
 )
 from app.modules.proxy._service.support import (
     _HTTPBridgeOwnerForward as _HTTPBridgeOwnerForward,
@@ -731,6 +732,7 @@ from app.modules.proxy.affinity import (
     _sticky_key_for_responses_request as _sticky_key_for_responses_request,
 )
 from app.modules.proxy.capability_routing import CapabilityRouter
+from app.modules.proxy.codex_bridge_history import CodexBridgeHistory
 from app.modules.proxy.continuity import fingerprint_input_items as _fingerprint_input_items
 from app.modules.proxy.durable_bridge_coordinator import (
     DurableBridgeLookup as DurableBridgeLookup,
@@ -958,6 +960,7 @@ class ProxyService(
         self._websocket_previous_response_account_index: dict[tuple[str, str | None, str | None], str] = {}
         self._websocket_continuity_index: dict[tuple[str, str | None], _WebSocketContinuityState] = {}
         self._lite_handoffs = LiteHandoffCache(clock)
+        self._codex_bridge_history = CodexBridgeHistory(clock)
         self._background_cleanup_tasks: set[asyncio.Task[None]] = set()
         self._http_bridge_background_cleanup_failed = False
         self._stream_api_key_release_retry_semaphore = asyncio.Semaphore(_STREAM_API_KEY_RELEASE_RETRY_MAX_CONCURRENCY)
@@ -1761,16 +1764,7 @@ class ProxyService(
                 "%s request budget exhausted before account selection request_id=%s", kind.title(), request_id
             )
             _raise_proxy_budget_exhausted()
-        scoped_account_ids = (
-            set(api_key.assigned_account_ids)
-            if api_key is not None and api_key.account_assignment_scope_enabled
-            else None
-        )
-        effective_traffic_class = (
-            TRAFFIC_CLASS_OPPORTUNISTIC
-            if api_key is not None and api_key.traffic_class == TRAFFIC_CLASS_OPPORTUNISTIC
-            else traffic_class
-        )
+        scoped_account_ids, effective_traffic_class = selection_scope(api_key, traffic_class)
         excluded_account_ids_set = set(exclude_account_ids or ())
 
         def log_account_id(account_id: str | None) -> str | None:
@@ -1886,6 +1880,12 @@ class ProxyService(
                         sticky_source,
                         legacy_sticky_key,
                     )
+                    # A reconnect can require the current owner even without a
+                    # response ID. File-only routing still requires its owner.
+                    check_owner_pool = not preferred_account_overrides_single_account_routing and (
+                        (required_continuity and kind in {"stream", "http_bridge", "websocket"})
+                        or (kind == "http_bridge" and request_stage == "reattach")
+                    )
                     preferred_selection = await self._load_balancer.select_account(
                         dashboard_settings=settings,  # C2-3 resilience toggles
                         sticky_key=preferred_sticky_inputs[0],
@@ -1927,7 +1927,7 @@ class ProxyService(
                         traffic_class=effective_traffic_class,
                         concurrency_caps=concurrency_caps,
                         redact_sensitive_details=redact_sensitive_details,
-                        allow_usage_exhaustion_error=not required_preferred_account,
+                        allow_usage_exhaustion_error=not required_preferred_account or check_owner_pool,
                         api_key_id=api_key_id,
                         api_key_stream_fair_share_threshold_pct=api_key_fair_share_threshold_pct,
                     )
