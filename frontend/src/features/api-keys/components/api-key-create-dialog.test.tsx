@@ -254,6 +254,7 @@ describe("ApiKeyCreateDialog", () => {
     await user.click(screen.getByRole("menuitemcheckbox", { name: /primary@example\.com/i }));
     await user.click(screen.getByRole("menuitemcheckbox", { name: /secondary@example\.com/i }));
     await user.keyboard("{Escape}");
+    expect(screen.queryByRole("checkbox", { name: "Reset limits with the assigned account" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create" }));
 
     await waitFor(() => {
@@ -262,6 +263,51 @@ describe("ApiKeyCreateDialog", () => {
 
     const payload = onSubmit.mock.calls[0][0];
     expect(payload.assignedAccountIds).toEqual(["acc_primary", "acc_secondary"]);
+  });
+
+  it("offers account limit synchronization only for one selected account", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    server.use(
+      http.get("/api/accounts", () =>
+        HttpResponse.json({
+          accounts: [
+            createAccountSummary(),
+            createAccountSummary({
+              accountId: "acc_secondary",
+              email: "secondary@example.com",
+              displayName: "secondary@example.com",
+            }),
+          ],
+        }),
+      ),
+    );
+
+    renderWithProviders(
+      <ApiKeyCreateDialog
+        open
+        busy={false}
+        onOpenChange={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("Name"), "Scoped create");
+    await user.click(await screen.findByRole("button", { name: "All accounts" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: /primary@example\.com/i }));
+    await user.keyboard("{Escape}");
+    const checkbox = screen.getByRole("checkbox", { name: "Reset limits with the assigned account" });
+    expect(checkbox).not.toBeChecked();
+    await user.click(checkbox);
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    const payload = onSubmit.mock.calls[0][0];
+    expect(payload.assignedAccountIds).toEqual(["acc_primary"]);
+    expect(payload.syncAccountLimitResets).toBe(true);
   });
 
   it("clears selected assigned accounts when the dialog is dismissed", async () => {

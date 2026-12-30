@@ -81,6 +81,13 @@ def _table_digest(cursor: sqlite3.Cursor, *, table: str, version: str) -> str:
         assert all(row[index] is None for row in rows), "Historical reasoning mode must remain null"
         columns = columns[:index] + columns[index + 1 :]
         rows = [row[:index] + row[index + 1 :] for row in rows]
+    if table == "api_keys" and version != SOURCE_VERSION:
+        # Existing keys must retain independent quota behavior after upgrade.
+        assert "sync_account_limit_resets" in columns, "Missing api_keys.sync_account_limit_resets"
+        index = columns.index("sync_account_limit_resets")
+        assert all(row[index] == 0 for row in rows), "Existing keys must have account reset synchronization disabled"
+        columns = columns[:index] + columns[index + 1 :]
+        rows = [row[:index] + row[index + 1 :] for row in rows]
     return hashlib.sha256(repr((columns, rows)).encode()).hexdigest()
 
 

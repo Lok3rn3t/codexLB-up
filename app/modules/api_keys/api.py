@@ -67,6 +67,7 @@ def _to_response(row: ApiKeyData) -> ApiKeyResponse:
         account_assignment_scope_enabled=row.account_assignment_scope_enabled,
         source_assignment_scope_enabled=row.source_assignment_scope_enabled,
         assigned_account_ids=row.assigned_account_ids,
+        sync_account_limit_resets=row.sync_account_limit_resets,
         assigned_source_ids=row.assigned_source_ids,
         created_at=row.created_at,
         last_used_at=row.last_used_at,
@@ -163,6 +164,7 @@ async def create_api_key(
                 ),
                 expires_at=payload.expires_at,
                 assigned_account_ids=payload.assigned_account_ids,
+                sync_account_limit_resets=payload.sync_account_limit_resets,
                 assigned_source_ids=payload.assigned_source_ids,
                 limits=limit_inputs,
             )
@@ -237,6 +239,7 @@ async def update_api_key(
         is_active_set="is_active" in fields,
         assigned_account_ids=payload.assigned_account_ids,
         assigned_account_ids_set="assigned_account_ids" in fields,
+        sync_account_limit_resets=payload.sync_account_limit_resets,
         assigned_source_ids=payload.assigned_source_ids,
         assigned_source_ids_set="assigned_source_ids" in fields,
         limits=limit_inputs,

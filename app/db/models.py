@@ -1779,6 +1779,9 @@ class ApiKey(Base):
         server_default=false(),
         nullable=False,
     )
+    sync_account_limit_resets: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
     source_assignment_scope_enabled: Mapped[bool] = mapped_column(
         Boolean,
         default=False,
@@ -2019,6 +2022,8 @@ class ApiKeyLimit(Base):
     current_value: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"), nullable=False)
     model_filter: Mapped[str | None] = mapped_column(String, nullable=True)
     reset_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+    account_reset_sync_after: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     api_key: Mapped["ApiKey"] = relationship("ApiKey", back_populates="limits")
 

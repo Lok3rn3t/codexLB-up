@@ -67,6 +67,7 @@ type ApiKeyCreateFormProps = {
 type ApiKeyCreateDraft = {
   selectedModels: string[];
   selectedAccountIds: string[];
+  syncAccountLimitResets: boolean;
   selectedSourceIds: string[];
   selectedReasoningEfforts: ReasoningEffortType[];
   usageSections: string;
@@ -83,6 +84,7 @@ type ApiKeyCreateDraft = {
 const initialApiKeyCreateDraft: ApiKeyCreateDraft = {
   selectedModels: [],
   selectedAccountIds: [],
+  syncAccountLimitResets: false,
   selectedSourceIds: [],
   selectedReasoningEfforts: [],
   usageSections: "upstream_limits,account_pool_usage",
@@ -122,6 +124,7 @@ function ApiKeyCreateForm({ busy, onClose, onSubmit }: ApiKeyCreateFormProps) {
       allowedModels: draft.selectedModels.length > 0 ? draft.selectedModels : undefined,
       applyToCodexModel: draft.applyToCodexModel,
       ...(draft.selectedAccountIds.length > 0 ? { assignedAccountIds: draft.selectedAccountIds } : {}),
+      ...(draft.syncAccountLimitResets && draft.selectedAccountIds.length === 1 ? { syncAccountLimitResets: true } : {}),
       ...(draft.selectedSourceIds.length > 0 ? { assignedSourceIds: draft.selectedSourceIds } : {}),
       usageSections: draft.usageSections,
       enforcedModel: draft.enforcedModel.trim() ? draft.enforcedModel.trim() : null,
@@ -191,7 +194,28 @@ function ApiKeyCreateForm({ busy, onClose, onSubmit }: ApiKeyCreateFormProps) {
 
             <div className="space-y-1">
               <p className="text-sm font-medium">{t("apiKeys.form.assignedAccounts")}</p>
-              <AccountMultiSelect value={draft.selectedAccountIds} onChange={(selectedAccountIds) => updateDraft({ selectedAccountIds })} />
+              <AccountMultiSelect
+                value={draft.selectedAccountIds}
+                onChange={(selectedAccountIds) => updateDraft({
+                  selectedAccountIds,
+                  syncAccountLimitResets: selectedAccountIds.length === 1 && draft.syncAccountLimitResets,
+                })}
+              />
+              {draft.selectedAccountIds.length === 1 && (
+                <div className="space-y-1 pt-1">
+                  <div className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      id="create-api-key-sync-account-limits"
+                      checked={draft.syncAccountLimitResets}
+                      onCheckedChange={(checked) => updateDraft({ syncAccountLimitResets: checked === true })}
+                    />
+                    <label htmlFor="create-api-key-sync-account-limits" className="cursor-pointer">
+                      {t("apiKeys.form.syncAccountLimitResets")}
+                    </label>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{t("apiKeys.form.syncAccountLimitResetsHint")}</p>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1">

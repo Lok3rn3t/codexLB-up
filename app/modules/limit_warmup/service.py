@@ -20,6 +20,8 @@ from app.core.plan_types import account_plan_matches_allowed, normalize_account_
 from app.core.resilience.toggles import bind_resilience_toggles
 from app.core.upstream_proxy import ResolvedUpstreamRoute, UpstreamProxyRouteError, resolve_upstream_route
 from app.core.usage.pricing import get_pricing_for_model
+from app.core.usage.reset_evidence import rolling_window_seconds as _rolling_window_seconds
+from app.core.usage.reset_evidence import usage_reset_confirmed as usage_reset_confirmed
 from app.core.utils.time import naive_utc_to_epoch, utcnow
 from app.db.models import Account, AccountLimitWarmup, AccountStatus, DashboardSettings, UsageHistory
 from app.modules.accounts.auth_manager import AuthManager
@@ -42,9 +44,6 @@ _SHORT_WINDOW_MAX_MINUTES = 24 * 60
 _STAGGER_SLOT_GRACE_SECONDS = 60
 _SLIDING_RESET_TOLERANCE_SECONDS = 30
 _IDLE_PRIMARY_WINDOW = "primary_idle"
-# Minimum reset_at forward jump (in seconds) to confirm a real quota window reset.
-# Upstream timestamp jitter of ~1 second must not trigger a warm-up.
-_RESET_CONFIRMED_MIN_JUMP_SECONDS = 60
 # Persist the upstream value, but treat nearby values as the same reset. This
 # avoids duplicate attempts when reset_at jitters between refresh cycles.
 _RESET_AT_JITTER_TOLERANCE_SECONDS = 5
@@ -768,35 +767,6 @@ def _build_candidate(
     return _WarmupCandidate(reset_at=after.reset_at, window=candidate_window)
 
 
-def usage_reset_confirmed(*, before: UsageHistory | None, after: UsageHistory | None) -> bool:
-    """Return whether consecutive samples prove a real, newly available quota window."""
-    if before is None or after is None:
-        return False
-    if before.reset_at is None or after.reset_at is None:
-        return False
-    if (before.window or "primary") != (after.window or "primary"):
-        return False
-    if after.used_percent >= 100.0:
-        return False
-    reset_at_jump = after.reset_at - before.reset_at
-    if reset_at_jump < _RESET_CONFIRMED_MIN_JUMP_SECONDS:
-        return False
-    before_observed_at = naive_utc_to_epoch(before.recorded_at)
-    observed_at = naive_utc_to_epoch(after.recorded_at)
-    window_started_at = after.reset_at - _rolling_window_seconds(after)
-    quota_recovered = after.used_percent < before.used_percent
-    crossed_previous_reset = before_observed_at <= before.reset_at <= observed_at < after.reset_at
-    reanchored_between_samples = (
-        quota_recovered and before_observed_at <= window_started_at <= observed_at < after.reset_at
-    )
-    # Scheduled resets cross the previous boundary. Early resets can happen
-    # when upstream restores quota and reanchors a complete window from the
-    # sampling interval. A reset_at update outside that interval is not a reset.
-    if not crossed_previous_reset and not reanchored_between_samples:
-        return False
-    return True
-
-
 def _build_paid_to_free_transition_candidate(
     *,
     account: Account,
@@ -934,15 +904,6 @@ def _build_staggered_idle_candidate(
 class _StaggeredIdleDue:
     cycle_end: int
     slot_offset_seconds: int
-
-
-def _rolling_window_seconds(entry: UsageHistory) -> int:
-    # Derive the rolling cycle from the observed primary window duration so
-    # the stagger tracks whatever short window upstream reports; 300 minutes
-    # remains the fallback when duration metadata is missing.
-    if entry.window_minutes is not None and entry.window_minutes > 0:
-        return int(entry.window_minutes) * 60
-    return _ROLLING_WINDOW_SECONDS
 
 
 def _staggered_idle_due(

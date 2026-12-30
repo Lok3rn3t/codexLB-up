@@ -443,6 +443,7 @@ class ApiKeysRepository:
         thread_cache_identity_override: str | None | _Unset = _UNSET,
         usage_sections: str | _Unset = _UNSET,
         account_assignment_scope_enabled: bool | _Unset = _UNSET,
+        sync_account_limit_resets: bool | _Unset = _UNSET,
         source_assignment_scope_enabled: bool | _Unset = _UNSET,
         expires_at: datetime | None | _Unset = _UNSET,
         is_active: bool | _Unset = _UNSET,
@@ -496,6 +497,9 @@ class ApiKeysRepository:
         if account_assignment_scope_enabled is not _UNSET:
             assert isinstance(account_assignment_scope_enabled, bool)
             row.account_assignment_scope_enabled = account_assignment_scope_enabled
+        if sync_account_limit_resets is not _UNSET:
+            assert isinstance(sync_account_limit_resets, bool)
+            row.sync_account_limit_resets = sync_account_limit_resets
         if source_assignment_scope_enabled is not _UNSET:
             assert isinstance(source_assignment_scope_enabled, bool)
             row.source_assignment_scope_enabled = source_assignment_scope_enabled
@@ -612,6 +616,11 @@ class ApiKeysRepository:
         if parent is not None:
             await self._session.refresh(parent, attribute_names=["limits"])
         return await self.get_limits_by_key(key_id)
+
+    async def set_account_reset_sync_boundary(self, key_id: str, boundary: datetime | None) -> None:
+        await self._session.execute(
+            update(ApiKeyLimit).where(ApiKeyLimit.api_key_id == key_id).values(account_reset_sync_after=boundary)
+        )
 
     async def replace_account_assignments(self, key_id: str, account_ids: list[str], *, commit: bool = True) -> None:
         # Re-check the pending-deletion marker atomically with the write:

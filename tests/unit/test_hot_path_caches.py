@@ -360,6 +360,7 @@ async def test_regenerated_key_old_token_rejected_immediately() -> None:
         created_at=now,
         last_used_at=None,
         limits=[],
+        sync_account_limit_resets=False,
     )
 
     class _RegenRepo:
@@ -415,6 +416,8 @@ async def test_deactivated_key_rejected_immediately() -> None:
         created_at=now,
         last_used_at=None,
         limits=[],
+        account_assignments=[],
+        sync_account_limit_resets=False,
     )
 
     class _UpdateOnlyRepo:
