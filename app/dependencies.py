@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -57,6 +58,8 @@ from app.modules.settings.service import SettingsService
 from app.modules.sticky_sessions.service import StickySessionsService
 from app.modules.usage.repository import AdditionalUsageRepository, UsageRepository
 from app.modules.usage.service import UsageService
+
+_PROXY_INIT_LOCK = threading.Lock()
 
 
 @dataclass(slots=True)
@@ -354,10 +357,16 @@ def get_proxy_context(request: Request) -> ProxyContext:
 def get_proxy_service_for_app(app: FastAPI) -> ProxyService:
     state = app.state
     service = getattr(state, "proxy_service", None)
-    if not isinstance(service, ProxyService):
-        service = ProxyService(repo_factory=_proxy_repo_context)
-        setattr(state, "proxy_service", service)
-    return service
+    if isinstance(service, ProxyService):
+        return service
+    # FastAPI resolves synchronous dependencies on worker threads. A second
+    # cold constructor would strand the first request's sessions and history.
+    with _PROXY_INIT_LOCK:
+        service = getattr(state, "proxy_service", None)
+        if not isinstance(service, ProxyService):
+            service = ProxyService(repo_factory=_proxy_repo_context)
+            state.proxy_service = service
+        return service
 
 
 def get_proxy_websocket_context(websocket: WebSocket) -> ProxyContext:

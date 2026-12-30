@@ -675,3 +675,14 @@ A terminal native refusal uses status 400 with `previous_response_owner_unavaila
 On a reused socket the last successful selection predates the current quota snapshot. Check a pinned continuation before sending. If limits arrive live, carry the rejected owner's deadline across a matching native resend only. Freeze a relative reset when it arrives. A refusal without a trustworthy deadline stops contributing after 60 seconds and never supplies a fabricated reset. Keep each account's own health penalty separate from the deadline reported to the caller.
 
 Codex can interpret a WebSocket `response.failed` as a broken stream even when it names a usage limit. A status-bearing `error` before creation ends that retry sequence. On HTTP the first upstream SSE event can itself be a refusal. When the pool is exhausted, report that status before starting the downstream stream.
+
+### Concurrent first requests
+
+FastAPI can run two synchronous dependency providers on separate threads.
+Previously both could see an empty application state. A completed turn on
+the first service could then be missing from the second service during
+quota recovery. For example, if two keys start the same thread name at
+once, each needs its own verified turn on the service used for follow-ups.
+The initialization lock protects only the first construction. It leaves
+ready requests independent and permits another attempt after a constructor
+failure. Evidence remains scoped to each key and application.

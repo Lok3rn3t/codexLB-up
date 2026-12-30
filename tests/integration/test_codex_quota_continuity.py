@@ -6,11 +6,15 @@ import asyncio
 import json
 import time
 from copy import deepcopy
+from itertools import count
+from threading import Barrier
 
 import pytest
 from sqlalchemy import update
 
 from app.db.models import Account, AccountStatus
+from app.modules.api_keys.repository import ApiKeysRepository
+from app.modules.api_keys.service import ApiKeyCreateData, ApiKeysService
 from app.modules.proxy.account_cache import get_account_selection_cache
 from app.modules.usage.repository import UsageRepository
 from tests.fixtures.native_lite import native_lite_code_mode_turn
@@ -463,3 +467,96 @@ async def test_native_bridge_preserves_later_turns_across_a_second_owner_change(
     assert last.sent_text[0].count("follow 1") == last.sent_text[0].count("Question three") == 1
     assert json.loads(last.sent_text[1])["previous_response_id"] == "resp_last_1"
     assert json.loads(last.sent_text[1])["input"] == body["input"][-1:]
+
+
+def _synchronize_first_proxy_reads(app, monkeypatch):
+    # Hold both cold reads until each dependency worker has seen an empty slot.
+    state_type = type(app.state)
+    original = state_type.__getattr__
+    reads = count()
+    gate = Barrier(2, timeout=10)
+
+    def read(state, name):
+        try:
+            return original(state, name)
+        except AttributeError:
+            if state is app.state and name == "proxy_service" and next(reads) < 2:
+                gate.wait()
+            raise
+
+    monkeypatch.setattr(state_type, "__getattr__", read)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("live", [False, True])
+async def test_concurrent_first_turns_retain_separate_key_history(async_client, app_instance, monkeypatch, live):
+    settings = bridge._make_dashboard_settings()
+    settings.sticky_threads_enabled = True
+    settings.deterministic_failover_enabled = True
+    settings.api_key_auth_enabled = True
+    monkeypatch.setattr("app.core.auth.dependencies.get_settings_cache", lambda: bridge._SettingsCache(settings))
+    bridge._install_proxy_settings(
+        monkeypatch, app_settings=bridge._make_app_settings(enabled=True), dashboard_settings=settings
+    )
+    owner_id = await bridge._import_account(async_client, "cold_owner", "owner@example.invalid")
+    owner = await bridge._get_account(owner_id)
+    owners, peers = [], []
+    reset = int(time.time()) + 3600
+
+    async def connect(headers, access_token, account_id_header, **kwargs):
+        if account_id_header == owner.chatgpt_account_id:
+            socket = _QuotaOnSecondTurn(f"resp_owner_{len(owners)}")
+            socket.reset_at = reset
+            owners.append(socket)
+            return socket
+        peer = bridge._FakeBridgeUpstreamWebSocket(f"resp_peer_{len(peers)}")
+        peers.append(peer)
+        return peer
+
+    async def keep_account(self, account, **kwargs):
+        return account
+
+    monkeypatch.setattr(bridge.proxy_module, "connect_responses_websocket", connect)
+    monkeypatch.setattr(bridge.proxy_module.ProxyService, "_ensure_fresh_with_budget", keep_account)
+    turns = []
+    for label in ("alpha", "beta"):
+        async with bridge.SessionLocal() as db:
+            key = await ApiKeysService(ApiKeysRepository(db)).create_key(
+                ApiKeyCreateData(name=label, allowed_models=["gpt-5.1"])
+            )
+        body = _native_history()
+        body["input"][-1]["content"][0]["text"] = f"Question from {label}"
+        result = next(item for item in body["input"] if item["type"] == "function_call_output")
+        result["output"][0]["text"] = f"Result for {label}"
+        turns.append(({**_headers(body), "authorization": f"Bearer {key.key}"}, body))
+
+    async def start(headers, body):
+        events, _ = await bridge._collect_sse_events_with_headers(async_client, _PATH, headers=headers, json_body=body)
+        assert events[-1]["type"] == "response.completed"
+        body["client_metadata"]["turn_id"] = _TURN_ID
+        body["input"].extend(events[-1]["response"]["output"])
+        body["input"].append({"role": "user", "type": "message", "content": [{"type": "input_text", "text": "Next"}]})
+
+    with monkeypatch.context() as cold_start:
+        _synchronize_first_proxy_reads(app_instance, cold_start)
+        async with asyncio.TaskGroup() as group:
+            for headers, body in turns:
+                group.create_task(start(headers, body))
+    assert len(owners) == 2
+    await bridge._import_account(async_client, "cold_peer", "peer@example.invalid")
+    if not live:
+        await _exhaust(owner_id, reset)
+        service = bridge.get_proxy_service_for_app(app_instance)
+        for session in list(service._http_bridge_sessions.values()):
+            await service._close_http_bridge_session(session)
+
+    for headers, body in reversed(turns):
+        response = await async_client.post(_PATH, headers=headers, json=body)
+        assert response.status_code == 200 and "response.completed" in response.text, response.text
+        assert peers and f"{peers[-1].response_id_prefix}_1" in response.text
+        sent = json.loads(peers[-1].sent_text[0])
+        assert "previous_response_id" not in sent
+        assert sent["input"] == [
+            {k: v for k, v in item.items() if k not in {"id", "namespace"}} for item in body["input"]
+        ]
+    assert len(peers) == 2 and all(len(peer.sent_text) == 1 for peer in peers)
