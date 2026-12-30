@@ -17,6 +17,7 @@ history. A partial request must never silently start a new conversation.
 - [x] Check reused connections before dispatch. If both accounts reject a turn live, return the first usable reset across WebSocket, direct HTTP and the HTTP session bridge.
 - [x] Stop repeated reconnects when safe recovery is impossible. Give the client a useful next step.
 - [x] Stop waiting when the session owner is outside the key's fixed account scope. Keep recovery waits for temporary saturation.
+- [x] Preserve each key's verified history when several chats start together on a cold proxy.
 
 ### API key policies
 
@@ -37,6 +38,6 @@ history. A partial request must never silently start a new conversation.
 
 Use the [1.28.0 release](https://github.com/Lok3rn3t/codexLB-up/releases/tag/v1.28.0)
 and its [workflow](https://github.com/Lok3rn3t/codexLB-up/actions/workflows/release.yml)
-to check publication. Match the tag to the release merge, compare GitHub
+to check publication. Match the tag to the final tested commit, compare GitHub
 and PyPI downloads, verify both Linux image architectures and compare the
 published Helm chart with the release checksum.

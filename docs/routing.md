@@ -189,9 +189,13 @@ See the [Responses API specification](https://github.com/Lok3rn3t/codexLB-up/tre
 ## Codex quota recovery
 
 Keep **Settings → Advanced → Resilience → Deterministic failover** enabled
-and allow at least two eligible accounts
-for the same model. Single-account routing cannot switch owners. Soft thread
-affinity can move when a quota or rate rejection occurs before output.
+and allow at least two eligible accounts for the same API key and model.
+Single-account routing cannot switch owners. Soft thread affinity can move
+when a quota or rate rejection occurs before output.
+
+Concurrent first requests on one proxy instance share its session registry.
+Each key keeps its own history checks, even when two clients use the same
+thread and process identifiers. Keep using the original key for each thread.
 
 A temporarily limited account can keep its last known models in the catalog.
 Only active accounts fetch updates. If every account is limited, the saved
