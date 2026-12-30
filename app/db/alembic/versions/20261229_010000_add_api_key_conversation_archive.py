@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "20261229_010000_add_api_key_conversation_archive"
-down_revision = "20261227_000000_add_conversation_archive_retention"
+down_revision = "20261229_000000_sync_api_key_account_resets"
 branch_labels = None
 depends_on = None
 

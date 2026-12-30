@@ -3001,27 +3001,31 @@ async def test_api_key_conversation_archive_migration_preserves_existing_keys(tm
     from app.db.migrate import _build_alembic_config
 
     db_url = f"sqlite+aiosqlite:///{tmp_path / 'key-archive.sqlite'}"
-    previous_revision = "20261227_000000_add_conversation_archive_retention"
+    previous_revision = "20261229_000000_sync_api_key_account_resets"
     await to_thread.run_sync(lambda: run_upgrade(db_url, previous_revision, bootstrap_legacy=False))
     engine = create_async_engine(db_url, future=True)
     try:
         async with engine.begin() as conn:
             await conn.execute(
                 text(
-                    "INSERT INTO api_keys (id, name, key_hash, key_prefix, is_active) "
-                    "VALUES ('key-old', 'Existing', 'hash', 'prefix', 1)"
+                    "INSERT INTO api_keys (id, name, key_hash, key_prefix, is_active, sync_account_limit_resets) "
+                    "VALUES ('key-old', 'Existing', 'hash', 'prefix', 1, 1)"
                 )
             )
         result = await to_thread.run_sync(lambda: run_upgrade(db_url, "head", bootstrap_legacy=False))
         assert result.current_revision == _HEAD_REVISION
         async with engine.connect() as conn:
-            assert (await conn.execute(text("SELECT conversation_archive_enabled FROM api_keys"))).scalar_one() == 0
+            row = (
+                await conn.execute(text("SELECT sync_account_limit_resets, conversation_archive_enabled FROM api_keys"))
+            ).one()
+            assert tuple(row) == (1, 0)
         config = _build_alembic_config(db_url)
         await to_thread.run_sync(lambda: command.downgrade(config, previous_revision))
         async with engine.connect() as conn:
             columns = (await conn.execute(text("PRAGMA table_info(api_keys)"))).all()
             assert "conversation_archive_enabled" not in {row[1] for row in columns}
-            assert (await conn.execute(text("SELECT id FROM api_keys"))).scalar_one() == "key-old"
+            row = (await conn.execute(text("SELECT id, sync_account_limit_resets FROM api_keys"))).one()
+            assert tuple(row) == ("key-old", 1)
     finally:
         await engine.dispose()
 
@@ -3417,3 +3421,71 @@ async def test_bridge_continuity_abandonment_migration_upgrade_and_downgrade(tmp
 
 
 # end bridge continuity abandonment
+
+
+@pytest.mark.asyncio
+async def test_account_synced_key_limits_migration_preserves_existing_counters(tmp_path):
+    from alembic import command
+
+    from app.db.migrate import _build_alembic_config
+
+    db_url = f"sqlite+aiosqlite:///{tmp_path / 'account-synced-limits.sqlite'}"
+    parent = "20261227_000000_add_conversation_archive_retention"
+    revision = "20261229_000000_sync_api_key_account_resets"
+    await to_thread.run_sync(lambda: run_upgrade(db_url, parent, bootstrap_legacy=False))
+    engine = create_async_engine(db_url, future=True)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("""
+                INSERT INTO api_keys (id, name, key_hash, key_prefix, is_active, created_at)
+                VALUES ('old-key', 'Existing', 'hash', 'prefix', 1, CURRENT_TIMESTAMP)
+            """)
+            )
+            await conn.execute(
+                text("""
+                INSERT INTO api_key_limits
+                    (api_key_id, limit_type, limit_window, max_value, current_value, reset_at)
+                VALUES ('old-key', 'total_tokens', '5h', 1000, 350, '2026-12-29 12:00:00')
+            """)
+            )
+        for _ in range(2):
+            await to_thread.run_sync(lambda: run_upgrade(db_url, revision, bootstrap_legacy=False))
+            async with engine.connect() as conn:
+                rows = (
+                    await conn.execute(
+                        text("""
+                    SELECT sync_account_limit_resets, current_value, reset_at, account_reset_sync_after
+                    FROM api_keys JOIN api_key_limits ON api_keys.id = api_key_limits.api_key_id
+                    WHERE api_keys.id = 'old-key'
+                """)
+                    )
+                ).all()
+                assert rows == [(0, 350, "2026-12-29 12:00:00", None)]
+            await to_thread.run_sync(lambda: command.downgrade(_build_alembic_config(db_url), parent))
+        await to_thread.run_sync(lambda: run_upgrade(db_url, "head", bootstrap_legacy=False))
+        # A ledger-less schema may already contain the new columns when Alembic
+        # replays this revision. It must preserve an existing opt-in and boundary.
+        async with engine.begin() as conn:
+            await conn.execute(text("UPDATE api_keys SET sync_account_limit_resets = 1 WHERE id = 'old-key'"))
+            await conn.execute(
+                text("""
+                UPDATE api_key_limits SET account_reset_sync_after = '2026-12-29 08:00:00'
+                WHERE api_key_id = 'old-key'
+            """)
+            )
+        await to_thread.run_sync(lambda: command.stamp(_build_alembic_config(db_url), parent))
+        await to_thread.run_sync(lambda: run_upgrade(db_url, "head", bootstrap_legacy=False))
+        async with engine.connect() as conn:
+            rows = (
+                await conn.execute(
+                    text("""
+                SELECT sync_account_limit_resets, current_value, reset_at, account_reset_sync_after
+                FROM api_keys JOIN api_key_limits ON api_keys.id = api_key_limits.api_key_id
+                WHERE api_keys.id = 'old-key'
+            """)
+                )
+            ).all()
+            assert rows == [(1, 350, "2026-12-29 12:00:00", "2026-12-29 08:00:00")]
+    finally:
+        await engine.dispose()
