@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.29.0
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv-bin
 
-FROM rust:1.100.1-slim-trixie AS rust-base
+FROM rust:1.101.0-slim-trixie AS rust-base
 RUN apt-get update --error-on=any \
     && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
     && rm -rf /var/lib/apt/lists/*

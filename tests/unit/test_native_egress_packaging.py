@@ -1,4 +1,5 @@
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -28,9 +29,10 @@ def test_python_adapter_matches_shared_native_handshake_fixture() -> None:
 @pytest.mark.parametrize("dockerfile_name", ["Dockerfile", "Dockerfile.distroless"])
 def test_linux_container_builds_and_installs_locked_native_egress(dockerfile_name: str) -> None:
     dockerfile = (_REPO_ROOT / dockerfile_name).read_text(encoding="utf-8")
+    version = tomllib.loads((_REPO_ROOT / "rust-toolchain.toml").read_text(encoding="utf-8"))["toolchain"]["channel"]
 
     assert "FROM ghcr.io/astral-sh/uv:0.14.0 AS uv-bin" in dockerfile
-    assert "FROM rust:1.100.1-slim-trixie AS rust-base" in dockerfile
+    assert f"FROM rust:{version}-slim-trixie AS rust-base" in dockerfile
     assert "FROM rust-base AS native-egress-build" in dockerfile
     assert "COPY Cargo.toml Cargo.lock ./" in dockerfile
     assert "COPY crates ./crates" in dockerfile

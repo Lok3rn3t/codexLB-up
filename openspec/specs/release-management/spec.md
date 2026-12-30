@@ -565,3 +565,13 @@ Both Linux image builds, the Compose frontend, CI and the release workflow MUST 
 - **WHEN** the project updates the Bun version or its resolved packages
 - **THEN** the CI and release jobs and both container recipes use the declared version
 - **AND** a frozen installation followed by `bun run generate:bun-nix` leaves the committed lock and Nix expression unchanged
+
+### Requirement: Rust compiler pins stay aligned across distribution paths
+
+The CI compiler installation, dependency audit and both Linux image builds MUST use the Rust version in `rust-toolchain.toml`.
+
+#### Scenario: Refresh the pinned toolchain
+
+- **WHEN** the release updates the Rust compiler
+- **THEN** the CI installer and audit select the same version as the workspace
+- **AND** the standard and distroless images build the native worker with that version

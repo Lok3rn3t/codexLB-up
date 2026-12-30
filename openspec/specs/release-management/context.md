@@ -209,3 +209,11 @@ See the [scope, upgrade precautions and verification](releases/1.27.13.md).
 This version adds two dashboard columns and a separate 14-day file policy.
 Back up diagnostic archives before starting a new replica. Recording remains
 optional and defaults to off.
+
+## Reproducing the 1.28.0 builds
+
+The [dependency review](../../changes/archive/2026-12-30-refresh-codexlb-up-1-28-dependencies/dependency-review.md)
+records the versions, checks and retained constraints. For example, changing
+the Rust pin in just one Dockerfile can produce a different native worker
+from the one CI tested. The packaging and workflow tests read the expected
+compiler version directly from the workspace toolchain.
