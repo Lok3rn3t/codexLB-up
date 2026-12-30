@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -15,6 +17,7 @@ from app.modules.proxy.account_cache import clear_account_routing_unavailable
 from tests.fixtures.native_lite import native_lite_turn
 from tests.integration.test_proxy_websocket_responses import (
     _FakeUpstreamMessage,
+    _seed_quota_ws_owner,
     _SequencedUpstreamWebSocket,
     _websocket_settings,
 )
@@ -64,6 +67,9 @@ def _complete(websocket, data):
         "disabled",
         "single_account",
         "other_failure",
+        "both_owner_first",
+        "both_peer_first",
+        "owner_alone",
         "explicit_anchor",
     ],
 )
@@ -81,9 +87,20 @@ def test_quota_reconnect_requires_the_complete_native_turn(app_instance, monkeyp
     }
     answer = data["input"][-2]
     quota = "server_is_overloaded" if mode == "other_failure" else "usage_limit_reached"
+    reset = int(time.time()) + 3600
+    peer_reset = reset + (-900 if mode == "both_peer_first" else 900)
+    if mode.startswith("both_") or mode == "owner_alone":
+        asyncio.run(_seed_quota_ws_owner("owner_lite"))
+        if mode != "owner_alone":
+            asyncio.run(_seed_quota_ws_owner("replacement_lite"))
+
+    def refusal(deadline):
+        error = {"code": quota, "type": "rate_limit_error", "message": "Unavailable", "resets_at": deadline}
+        return [_message({"type": "error", "status": 429, "error": error})]
+
     batches = [
         _completion("resp_first", [answer]),
-        [_message({"type": "error", "status": 429, "error": {"code": quota, "message": "Unavailable"}})],
+        refusal(reset),
     ]
     middle = {**data["input"][3], "id": "msg_middle", "content": [{"type": "input_text", "text": "Middle"}]}
     middle_answer = {**answer, "id": "msg_middle_answer"}
@@ -92,7 +109,8 @@ def test_quota_reconnect_requires_the_complete_native_turn(app_instance, monkeyp
     if mode != "no_prewarm":
         batches.insert(0, _completion("resp_warm", []))
     first = _SequencedUpstreamWebSocket([], deferred_message_batches=batches)
-    second = _SequencedUpstreamWebSocket([], deferred_message_batches=[_completion("resp_final", [])])
+    peer_batch = refusal(peer_reset) if mode.startswith("both_") else _completion("resp_final", [])
+    second = _SequencedUpstreamWebSocket([], deferred_message_batches=[peer_batch])
     connections = []
     reallocations = []
 
@@ -101,6 +119,7 @@ def test_quota_reconnect_requires_the_complete_native_turn(app_instance, monkeyp
         connections.append((request_state.preferred_account_id, set(request_state.excluded_account_ids)))
         if len(connections) == 1:
             return SimpleNamespace(id="owner_lite"), first
+        assert len(connections) == 2, "a confirmed pool limit must stop reconnects"
         account = request_state.preferred_account_id or "replacement_lite"
         return SimpleNamespace(id=account), second
 
@@ -116,7 +135,8 @@ def test_quota_reconnect_requires_the_complete_native_turn(app_instance, monkeyp
     service = proxy_service.ProxyService
     monkeypatch.setattr(service, "_connect_proxy_websocket", connect)
     monkeypatch.setattr(service, "_resolve_websocket_previous_response_owner", AsyncMock(return_value="owner_lite"))
-    monkeypatch.setattr(service, "_handle_stream_error", AsyncMock())
+    health = AsyncMock()
+    monkeypatch.setattr(service, "_handle_stream_error", health)
     monkeypatch.setattr(service, "_write_request_log", AsyncMock())
 
     with TestClient(app_instance) as client:
@@ -137,6 +157,13 @@ def test_quota_reconnect_requires_the_complete_native_turn(app_instance, monkeyp
                 data["input"][-1:-1] = [middle, middle_answer]
             websocket.send_json({**data, "previous_response_id": previous, "input": data["input"][-1:]})
             rejected = websocket.receive_json()
+            if mode == "owner_alone":
+                assert rejected["type"] == "error" and rejected["status"] == 429
+                error = rejected["error"]
+                assert error["code"] == error["type"] == "usage_limit_reached"
+                assert error["resets_at"] == reset
+                assert len(connections) == 1 and not second.sent_text
+                return
             assert rejected["type"] == "response.failed"
             assert rejected["response"]["error"]["code"] == "upstream_unavailable"
             assert len(connections) == 1
@@ -165,11 +192,24 @@ def test_quota_reconnect_requires_the_complete_native_turn(app_instance, monkeyp
         if mode == "explicit_anchor":
             data["previous_response_id"] = "resp_first"
         with client.websocket_connect(path, headers=headers) as websocket:
-            _complete(websocket, data)
+            if mode.startswith("both_"):
+                websocket.send_json(data)
+                failed = websocket.receive_json()
+                assert failed["type"] == "error" and failed["status"] == 429, failed
+                error = failed["error"]
+                assert error["code"] == error["type"] == "usage_limit_reached"
+                assert error["resets_at"] == min(reset, peer_reset)
+                penalties = health.await_args_list
+                assert [(args[0].id, args[1].get("resets_at")) for args, _ in penalties] == [
+                    ("owner_lite", reset),
+                    ("replacement_lite", peer_reset),
+                ]
+            else:
+                _complete(websocket, data)
 
     assert len(connections) == 2 and len(second.sent_text) == 1
     body = json.loads(second.sent_text[0])
-    if mode in {"empty_prewarm", "no_prewarm", "third_turn"}:
+    if mode in {"empty_prewarm", "no_prewarm", "third_turn"} or mode.startswith("both_"):
         assert reallocations == [False, True]
         assert connections[1] == (None, {"owner_lite"})
         assert "previous_response_id" not in body

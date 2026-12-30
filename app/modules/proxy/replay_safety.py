@@ -443,6 +443,238 @@ def responses_input_suffix_retains_prior_output(
     return retained_output_seen and fresh_followup_seen and not pending_suffix_calls
 
 
+def normalized_assistant_content(parts: list[JsonValue]) -> list[JsonValue]:
+    """Omit empty text decorations on a copy used only for verification."""
+    result: list[JsonValue] = []
+    for part in parts:
+        if not isinstance(part, dict) or part.get("type") != "output_text":
+            result.append(part)
+            continue
+        current = dict(part)
+        if current.get("annotations") == []:
+            current.pop("annotations")
+        if current.get("logprobs") in (None, []):
+            current.pop("logprobs", None)
+        result.append(current)
+    return result
+
+
+def _codex_metadata_is_portable(value: JsonValue) -> bool:
+    if not isinstance(value, dict) or set(value) - {
+        "turn_id",
+        "create_time",
+        "content_item_kinds",
+        "content_item_metadata",
+    }:
+        return False
+    turn = value.get("turn_id")
+    if not isinstance(turn, str) or not _CODEX_CORRELATION_ID.fullmatch(turn):
+        return False
+    if "create_time" in value:
+        created = value["create_time"]
+        if isinstance(created, bool) or not isinstance(created, int | float) or not 0 <= created < 1e12:
+            return False
+    if "content_item_kinds" in value:
+        kinds = value["content_item_kinds"]
+        if not isinstance(kinds, list) or not kinds or not all(_is_nonblank_string(kind) for kind in kinds):
+            return False
+    if "content_item_metadata" in value:
+        entries = value["content_item_metadata"]
+        if not isinstance(entries, list) or not entries:
+            return False
+        for entry in entries:
+            if not isinstance(entry, dict) or entry.keys() != {"provenance"}:
+                return False
+            source = entry["provenance"]
+            if (
+                not isinstance(source, dict)
+                or set(source) - {"type", "hook", "namespace"}
+                or not _is_nonblank_string(source.get("type"))
+                or ("hook" in source and not isinstance(source["hook"], bool))
+                or ("namespace" in source and not _is_nonblank_string(source["namespace"]))
+            ):
+                return False
+    return True
+
+
+_CODEX_LOCAL_ITEM_PREFIXES = {
+    "additional_tools": "at_",
+    "function_call_output": "fco_",
+    "custom_tool_call_output": "ctco_",
+}
+
+
+def _codex_local_id_is_valid(kind: str, item: dict[str, JsonValue]) -> bool:
+    identifier = item.get("id")
+    if not isinstance(identifier, str) or not identifier.strip():
+        return False
+    prefix = "msg_" if kind == "message" and item.get("role") == "developer" else _CODEX_LOCAL_ITEM_PREFIXES.get(kind)
+    return not prefix or bool(
+        identifier.startswith(prefix) and _CODEX_CORRELATION_ID.fullmatch(identifier[len(prefix) :])
+    )
+
+
+def _codex_developer_message(item: dict[str, JsonValue], candidate: dict[str, JsonValue]) -> bool:
+    parts = item.get("content")
+    return (
+        item.get("phase") is None
+        and _input_item_has_only_known_fields(candidate, "message")
+        and _message_has_valid_account_neutral_content(candidate)
+        and isinstance(parts, list)
+        and all(isinstance(part, dict) and part.get("type") == "input_text" for part in parts)
+    )
+
+
+def _codex_request_metadata(value: JsonValue, *, lite: bool) -> dict[str, JsonValue] | None:
+    if not isinstance(value, dict):
+        return None
+    if lite and not {"originator", "session_id", "thread_id", "turn_id"} <= value.keys():
+        return None
+    metadata = dict(value)
+    for name in ("parent_turn_id", "root_turn_id", "turn_id", "thread_id", "session_id"):
+        if name in metadata:
+            identifier = metadata.pop(name)
+            if not isinstance(identifier, str) or not _CODEX_CORRELATION_ID.fullmatch(identifier):
+                return None
+    if "originator" in metadata:
+        originator = metadata.pop("originator")
+        if not isinstance(originator, str) or not _is_native_codex_originator(originator):
+            return None
+    return metadata
+
+
+def _codex_bridge_view_is_portable(
+    payload: Mapping[str, JsonValue],
+    checked: list[JsonValue],
+    *,
+    settling_tools: bool,
+) -> bool:
+    if not checked or not isinstance(checked[0], dict):
+        return False
+    view = dict(payload)
+    view["input"] = checked
+    lite = checked[0].get("type") == "additional_tools"
+    if lite:
+        if not settling_tools:
+            return project_native_lite_quota_replay(view) is not None
+        # This boundary has a verified tool manifest instead of a final
+        # assistant message. Check the same declarations and request controls.
+        setup = _native_lite_quota_setup(checked)
+        if setup is None or "tools" in view:
+            return False
+        view["input"] = checked[setup[0] :]
+        strip_replayed_tool_call_namespaces_from_payload(view)
+    metadata = _codex_request_metadata(view.get("client_metadata", {}), lite=lite)
+    reasoning = view.get("reasoning")
+    if metadata is None or not isinstance(reasoning, dict):
+        return False
+    view["client_metadata"] = metadata
+    view["reasoning"] = {key: value for key, value in reasoning.items() if key != "context"}
+    return responses_payload_is_account_neutral_fresh_replay(view)
+
+
+def project_codex_bridge_history(
+    payload: Mapping[str, JsonValue], *, new_input_at: int, pending_tool_calls: Mapping[str, str]
+) -> list[JsonValue] | None:
+    """Check Codex-only fields after the bridge verified the previous output.
+
+    Validate text, tools and pairing on a separate view. Keep the original
+    controls and results in order on the wire, without response-owned IDs.
+    """
+    reasoning = payload.get("reasoning")
+    items = payload.get("input")
+    if (
+        not isinstance(reasoning, dict)
+        or reasoning.get("context") != "all_turns"
+        or not isinstance(items, list)
+        or not 0 < new_input_at < len(items)
+    ):
+        return None
+    projected: list[JsonValue] = []
+    checked: list[JsonValue] = []
+    pending: deque[tuple[str, str]] = deque()
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            return None
+        kind = item.get("type", "message")
+        if not isinstance(kind, str) or item.get("status", "completed") != "completed":
+            return None
+        if "id" in item and not _codex_local_id_is_valid(kind, item):
+            return None
+        if index == new_input_at and {call_id: call_type for call_type, call_id in pending} != pending_tool_calls:
+            return None
+        if index >= new_input_at:
+            if pending_tool_calls:
+                if kind not in _TOOL_CALL_TYPE_BY_OUTPUT_TYPE and not (
+                    not pending and kind == "message" and item.get("role") == "developer"
+                ):
+                    return None
+            elif kind != "configuration_update" and (
+                kind != "message" or item.get("role") not in ("user", "developer")
+            ):
+                return None
+        if kind == "configuration_update":
+            update = item.get("reasoning")
+            if (
+                item.keys() != {"type", "reasoning"}
+                or not isinstance(update, dict)
+                or not update
+                or not _reasoning_config_is_account_neutral(update)
+                or pending
+            ):
+                return None
+            projected.append(item)
+            continue
+        if kind == "reasoning":
+            if set(item) - {"id", "type", "status", "summary", "encrypted_content"}:
+                return None
+            continue
+        wire_item = {k: v for k, v in item.items() if k != "id"}
+        candidate = dict(wire_item)
+        if _INTERNAL_CHAT_MESSAGE_METADATA_FIELD in candidate:
+            if not _codex_metadata_is_portable(candidate.pop(_INTERNAL_CHAT_MESSAGE_METADATA_FIELD)):
+                return None
+        if kind == "message":
+            if pending:
+                return None
+            if item.get("role") == "developer":
+                if not _codex_developer_message(item, candidate):
+                    return None
+                if not checked or (
+                    len(checked) == 1 and isinstance(checked[0], dict) and checked[0].get("type") == "additional_tools"
+                ):
+                    candidate.pop("status", None)
+                    checked.append(candidate)
+                projected.append(wire_item)
+                continue
+            if item.get("role") not in ("assistant", "user"):
+                return None
+            if item.get("role") == "assistant" and isinstance(parts := item.get("content"), list):
+                candidate["content"] = normalized_assistant_content(parts)
+        elif kind in _TOOL_CALL_TYPES:
+            call_id = item.get("call_id")
+            if not isinstance(call_id, str) or not call_id:
+                return None
+            pending.append((kind, call_id))
+        elif kind in _TOOL_CALL_TYPE_BY_OUTPUT_TYPE:
+            if not pending or pending.popleft() != (_TOOL_CALL_TYPE_BY_OUTPUT_TYPE[kind], item.get("call_id")):
+                return None
+            output = candidate.get("output")
+            if isinstance(output, list):
+                candidate["output"] = [
+                    part
+                    for part in output
+                    if part not in ({"type": "input_text", "text": ""}, {"type": "text", "text": ""})
+                ]
+        elif kind != "additional_tools" or index:
+            return None
+        projected.append(wire_item)
+        checked.append(candidate)
+    if pending or not _codex_bridge_view_is_portable(payload, checked, settling_tools=bool(pending_tool_calls)):
+        return None
+    return projected
+
+
 def project_native_lite_quota_replay(payload: Mapping[str, JsonValue]) -> list[JsonValue] | None:
     """Validate a full native Lite transcript after a pre-output quota rejection.
 
@@ -462,17 +694,9 @@ def project_native_lite_quota_replay(payload: Mapping[str, JsonValue]) -> list[J
         or not isinstance(metadata, dict)
     ):
         return None
-    originator = metadata.get("originator")
-    if not isinstance(originator, str) or not _is_native_codex_originator(originator):
+    controls = _codex_request_metadata(metadata, lite=True)
+    if controls is None:
         return None
-    if not {"session_id", "thread_id", "turn_id"} <= metadata.keys():
-        return None
-    ids = {"session_id", "thread_id", "turn_id", "root_turn_id", "parent_turn_id"}
-    for key in ids.intersection(metadata):
-        value = metadata[key]
-        if not isinstance(value, str) or not _CODEX_CORRELATION_ID.fullmatch(value):
-            return None
-
     setup = _native_lite_quota_setup(input_value)
     if setup is None:
         return None
@@ -486,9 +710,7 @@ def project_native_lite_quota_replay(payload: Mapping[str, JsonValue]) -> list[J
     # the original bundle. Keep it for local fingerprints and deduplication.
     strip_replayed_tool_call_namespaces_from_payload(checked)
     checked["reasoning"] = {key: value for key, value in reasoning.items() if key != "context"}
-    checked["client_metadata"] = {
-        key: value for key, value in metadata.items() if key != "originator" and key not in ids
-    }
+    checked["client_metadata"] = controls
     if not responses_payload_is_account_neutral_fresh_replay(checked):
         return None
     return [*prefix, *transcript.input_items]

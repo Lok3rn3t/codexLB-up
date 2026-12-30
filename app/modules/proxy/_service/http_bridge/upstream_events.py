@@ -9,7 +9,7 @@ from typing import Any, TypeVar, cast
 import anyio
 
 from app.core.balancer.logic import freeze_reset_deadline
-from app.core.balancer.types import UpstreamError
+from app.core.balancer.types import UpstreamError, UpstreamQuotaRejection
 from app.core.clients.files import create_file as core_create_file  # noqa: F401
 from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
 from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
@@ -89,6 +89,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _record_http_bridge_denied_anchor_fence,
     _record_http_bridge_stuck_retire,
     _record_http_bridge_unmatched_upstream_liveness,
+    _reserve_http_bridge_unanchored_handoff,
     _schedule_http_bridge_background_cleanup,
 )
 from app.modules.proxy._service.http_bridge.quarantine import (
@@ -227,6 +228,7 @@ from app.modules.proxy.helpers import (
     classify_upstream_failure,
     is_upstream_model_capacity_error,
 )
+from app.modules.proxy.owner_quota import SUBSCRIPTION_QUOTA_CODES
 from app.modules.proxy.tool_call_dedupe import (
     mark_duplicate_tool_call_downstream_event,
     rewrite_parallel_tool_call_text,
@@ -3464,6 +3466,30 @@ class _HTTPBridgeUpstreamEventsMixin:
             payload=payload,
         )
         retry_error_message = _websocket_event_error_message(event_type, payload)
+        if (
+            status_request_state is not None
+            and status_request_state is terminal_request_state
+            and status_request_state.quota_evidence is not None
+            and status_request_state.codex_bridge_prefix is not None
+            and event_type in {"error", "response.failed"}
+            and not has_other_pending_requests
+            and status_request_state.awaiting_response_created
+            and status_request_state.response_id is None
+            and not status_request_state.response_event_count
+            and not status_request_state.upstream_model_output_seen
+            and not is_upstream_model_capacity_error(retry_error_message)
+            and _normalize_error_code(
+                _websocket_event_error_code(event_type, payload), _websocket_event_error_type(event_type, payload)
+            )
+            in SUBSCRIPTION_QUOTA_CODES
+        ):
+            # The replacement also rejected this turn. Keep both observations
+            # until the HTTP caller can check the entire eligible pool.
+            refusal = _websocket_event_health_error(event_type, payload, retry_error_message, now=received_at)
+            status_request_state.quota_evidence += (
+                UpstreamQuotaRejection(session.account.id, refusal.get("resets_at"), received_at),
+            )
+            retry_error_code = None
         # An accepted anchored request waits only when the pre-created retry
         # can actually re-send it (proxy-injected anchor); a client-supplied
         # anchor falls through to the transparent-code branch, which forwards
@@ -3608,15 +3634,11 @@ class _HTTPBridgeUpstreamEventsMixin:
                         session, status_request_state, claimed_terminal_request_states
                     )
         elif owner_pinned_quota_error is not None and not is_previous_response_not_found_event:
+            health_error = _websocket_event_health_error(event_type, payload, retry_error_message, now=received_at)
             await self._handle_or_defer_precreated_stream_health(
                 status_request_state,
                 session.account,
-                _websocket_event_health_error(
-                    event_type,
-                    payload,
-                    retry_error_message,
-                    now=received_at,
-                ),
+                health_error,
                 owner_pinned_quota_error,
                 received_at=received_at,
             )
@@ -3662,7 +3684,39 @@ class _HTTPBridgeUpstreamEventsMixin:
                         event_type,
                     ) = _build_stream_incomplete_terminal_event_for_request(status_request_state)
                 else:
+                    status_request_state.bridge_owner_quota_rejected = (
+                        not has_other_pending_requests
+                        and status_request_state is terminal_request_state
+                        and status_request_state.preferred_account_id == session.account.id
+                        and not status_request_state.upstream_model_output_seen
+                        and not is_upstream_model_capacity_error(retry_error_message)
+                        and classify_upstream_failure(
+                            error_code=owner_pinned_quota_error,
+                            error=health_error,
+                            http_status=None,
+                            phase="first_event",
+                        )["failure_class"]
+                        in {"quota", "rate_limit"}
+                    )
                     status_request_state.error_http_status_override = 502
+                    if (
+                        status_request_state.bridge_owner_quota_rejected
+                        and status_request_state.quota_evidence is not None
+                        and owner_pinned_quota_error in SUBSCRIPTION_QUOTA_CODES
+                    ):
+                        status_request_state.quota_evidence += (
+                            UpstreamQuotaRejection(session.account.id, health_error.get("resets_at"), received_at),
+                        )
+                    scope = status_request_state.bridge_quota_recovery_scope
+                    if (
+                        scope is not None
+                        and status_request_state.bridge_owner_quota_rejected
+                        and status_request_state.event_queue is not None
+                        and session.unanchored_reservation_id is None
+                    ):
+                        # Preserve the operation's owner epoch until the HTTP caller
+                        # can fence its single fresh retry, even if the reader drains.
+                        _reserve_http_bridge_unanchored_handoff(session, request_scope_id=scope)
                     session.upstream_control.reconnect_requested = True
                     session.upstream_control.retire_after_drain = True
                     event, payload, event_type, rewritten_text = (
@@ -4147,6 +4201,18 @@ class _HTTPBridgeUpstreamEventsMixin:
                 session.output_prefix = terminal_request_state.completed_outputs.finish(
                     response_id, completed_response.get("output") if isinstance(completed_response, dict) else None
                 )
+                if terminal_request_state.codex_bridge_scope is not None and isinstance(completed_response, dict):
+                    self._codex_bridge_history.remember(
+                        session_id=session.durable_session_id,
+                        account_id=session.account.id,
+                        scope=terminal_request_state.codex_bridge_scope,
+                        response_id=response_id,
+                        input_fingerprint=terminal_request_state.input_full_fingerprint,
+                        output=completed_response.get("output"),
+                        prefix=terminal_request_state.codex_bridge_prefix,
+                        session_kind=session.key.affinity_kind,
+                        session_key=session.key.affinity_key,
+                    )
                 # This response was completed on the session's current account, so
                 # that account owns the anchor. Record it so the anchor is only
                 # replayed on the same account (never after a cross-account failover).

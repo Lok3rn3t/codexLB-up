@@ -365,6 +365,7 @@ from app.modules.proxy._service.support import (
     _WebSocketUpstreamControl,
     clear_upstream_websocket_transport_failure,
     mark_upstream_websocket_transport_failure,
+    opportunistic_admission_account_scope,
     websocket_connect_transport_failure_code,
 )
 from app.modules.proxy._service.support import (
@@ -472,6 +473,7 @@ from app.modules.proxy._service.websocket.quota_reconnect import (
     native_lite_reconnect_allowed,
     project_quota_reconnect,
     record_quota_rejection,
+    websocket_subscription_refusal,
 )
 from app.modules.proxy.account_cache import get_routing_availability_cache, is_account_routing_unavailable
 from app.modules.proxy.account_eligibility import account_access_token_expires_at, reauth_account_is_routing_blocked
@@ -518,9 +520,15 @@ from app.modules.proxy.http_bridge_forwarding import (
 )
 from app.modules.proxy.lite_handoff import transferred_prefix
 from app.modules.proxy.load_balancer import (
+    CONTINUITY_OWNER_UNAVAILABLE,
     AccountLease,
     _effective_model_service_tier,
     effective_account_concurrency_caps,
+)
+from app.modules.proxy.owner_quota import (
+    codex_context_required,
+    native_codex_quota_request,
+    observe_owner_pool_exhaustion,
 )
 from app.modules.proxy.request_policy import (
     apply_api_key_enforcement,
@@ -536,7 +544,7 @@ from app.modules.proxy.request_policy import (
     validate_top_level_compaction_trigger_input_shape,
 )
 from app.modules.proxy.reserve_guard import dispatch_reserve_failure, reserve_refusal
-from app.modules.proxy.selection_errors import TERMINAL_QUOTA_CODES, selection_failure_response
+from app.modules.proxy.selection_errors import TERMINAL_QUOTA_CODES, USAGE_LIMIT_REACHED, selection_failure_response
 from app.modules.proxy.tool_call_dedupe import (
     mark_duplicate_tool_call_downstream_event,
     rewrite_parallel_tool_call_text,
@@ -603,6 +611,16 @@ def _log_websocket_persist_conflict(context: str, exc: RefreshError, account_id:
             exc.code,
             account_id,
         )
+
+
+def _native_turn_requires_context(request: _WebSocketRequestState) -> bool:
+    # A verified full resend has already removed the old response ID by selection.
+    return (
+        request.quota_evidence is not None
+        and request.previous_response_id is not None
+        and not request.file_required_preferred_account
+        and not request.require_security_work_authorized
+    )
 
 
 def _websocket_service_tier_requires_reselection(
@@ -2496,39 +2514,77 @@ class _WebSocketMixin:
                                 if key.lower() != "x-codex-turn-state"
                             }
 
+                pinned_continuation = (
+                    request_state is not None
+                    and account is not None
+                    and request_state.previous_response_id is not None
+                    and request_state.previous_response_owner_account_id == account.id
+                    and not request_state.file_required_preferred_account
+                )
                 if (
                     request_state is not None
                     and upstream is not None
                     and account is not None
-                    and request_state.affinity_policy.require_unambiguous_account
+                    and (request_state.affinity_policy.require_unambiguous_account or pinned_continuation)
                 ):
-                    # Socket reuse bypasses connect-time selection. Re-run the
-                    # ownership-only check for every conversation frame; the
-                    # existing socket account is a route, not owner proof.
-                    ownership_selection = await proxy._select_account_with_budget_compatible(
-                        request_state.started_at + runtime_settings.proxy_request_budget_seconds,
-                        request_id=request_state.request_log_id or request_state.request_id,
-                        kind="websocket",
-                        request_stage=request_state.request_stage,
-                        api_key=request_state.api_key or api_key,
-                        affinity_policy=request_state.affinity_policy,
-                        model=request_state.model,
-                        preferred_account_id=account.id,
-                        require_security_work_authorized=request_state.require_security_work_authorized,
-                        fallback_on_preferred_account_unavailable=False,
-                    )
-                    if ownership_selection.account is None:
-                        await proxy._release_websocket_request_state_reservation(request_state)
-                        await proxy._emit_websocket_terminal_error(
-                            websocket,
-                            client_send_lock=client_send_lock,
-                            request_state=request_state,
-                            error_code=ownership_selection.error_code or "conversation_owner_unavailable",
-                            error_message=ownership_selection.error_message
-                            or "Conversation owner account is unavailable",
-                            error_type="server_error",
-                            downstream_activity=downstream_activity,
+                    # Socket reuse bypasses connect-time selection. Preserve
+                    # conversation checks and surface a proven pool limit.
+                    if request_state.affinity_policy.require_unambiguous_account:
+                        ownership_selection = await proxy._select_account_with_budget_compatible(
+                            request_state.started_at + runtime_settings.proxy_request_budget_seconds,
+                            request_id=request_state.request_log_id or request_state.request_id,
+                            kind="websocket",
+                            request_stage=request_state.request_stage,
+                            api_key=request_state.api_key or api_key,
+                            affinity_policy=request_state.affinity_policy,
+                            model=request_state.model,
+                            preferred_account_id=account.id,
+                            preferred_account_is_continuity_owner=pinned_continuation,
+                            require_security_work_authorized=request_state.require_security_work_authorized,
+                            fallback_on_preferred_account_unavailable=False,
                         )
+                    else:
+                        ownership_selection = await observe_owner_pool_exhaustion(
+                            proxy._load_balancer,
+                            owner_id=account.id,
+                            model=request_state.model,
+                            service_tier=request_state.requested_service_tier,
+                            account_ids=opportunistic_admission_account_scope(
+                                await _facade().get_settings_cache().get(), request_state.api_key or api_key
+                            ),
+                            require_security_work_authorized=request_state.require_security_work_authorized,
+                        )
+                    if ownership_selection is not None and ownership_selection.account is None:
+                        quota_failure = (
+                            ownership_selection.error_code == USAGE_LIMIT_REACHED
+                            and ownership_selection.exhausted_owner_id == account.id
+                        )
+                        if quota_failure and request_state.quota_evidence is not None:
+                            status, error_payload = selection_failure_response(ownership_selection)
+                            await proxy._emit_websocket_connect_failure(
+                                websocket,
+                                client_send_lock=client_send_lock,
+                                account_id=account.id,
+                                api_key=request_state.api_key or api_key,
+                                request_state=request_state,
+                                status_code=status,
+                                payload=error_payload,
+                                error_code=USAGE_LIMIT_REACHED,
+                                error_message=ownership_selection.error_message or "Usage limit reached",
+                            )
+                        else:
+                            await proxy._release_websocket_request_state_reservation(request_state)
+                            await proxy._emit_websocket_terminal_error(
+                                websocket,
+                                client_send_lock=client_send_lock,
+                                request_state=request_state,
+                                error_code=ownership_selection.error_code or "conversation_owner_unavailable",
+                                error_message=ownership_selection.error_message
+                                or "Conversation owner account is unavailable",
+                                error_type=USAGE_LIMIT_REACHED if quota_failure else "server_error",
+                                resets_at=ownership_selection.resets_at if quota_failure else None,
+                                downstream_activity=downstream_activity,
+                            )
                         request_state = None
                         text_data = None
                         payload = None
@@ -3533,7 +3589,9 @@ class _WebSocketMixin:
             and rewritten_file_account_id is None
             and not capability_intent.required_capabilities
         ):
-            fresh_input = project_quota_reconnect(continuity_state, responses_payload, headers)
+            fresh_input = project_quota_reconnect(
+                continuity_state, responses_payload, headers, now=clock_for(proxy).time()
+            )
             if fresh_input is not None:
                 quota_rejection = continuity_state.quota_rejection
                 client_items = cast(list[JsonValue], responses_payload.input)
@@ -3635,8 +3693,12 @@ class _WebSocketMixin:
         request_state.raw_source_model = raw_source_model
         request_state.source_route_excluded = source_route_excluded
         request_state.responses_lite_model = next_responses_lite_model
+        if codex_session_affinity and native_codex_quota_request(headers):
+            request_state.quota_evidence = ()
         if quota_rejection is not None:
             request_state.excluded_account_ids.add(quota_rejection.account_id)
+            if quota_rejection.refusal is not None:
+                request_state.quota_evidence = (quota_rejection.refusal,)
             request_state.lite_client_input = quota_reconnect_input
             request_state.lite_handoff = lite_handoff
         elif allow_quota_reconnect and next_responses_lite_model and request_state.input_full_fingerprint:
@@ -4235,6 +4297,11 @@ class _WebSocketMixin:
                     service_tier=request_state.requested_service_tier,
                     exclude_account_ids=exclude_account_ids,
                     preferred_account_id=preferred_account_id,
+                    preferred_account_is_continuity_owner=(
+                        require_preferred_account
+                        and request_state.previous_response_id is not None
+                        and not request_state.file_required_preferred_account
+                    ),
                     require_security_work_authorized=require_security_work_authorized,
                     lease_kind="stream",
                     request_stage=request_state.request_stage,
@@ -4258,7 +4325,11 @@ class _WebSocketMixin:
             account = selection.account
             if account is not None:
                 break
-            if selection.error_code in TERMINAL_QUOTA_CODES:
+            if selection.error_code in TERMINAL_QUOTA_CODES or (
+                selection.error_code == CONTINUITY_OWNER_UNAVAILABLE
+                and require_preferred_account
+                and _native_turn_requires_context(request_state)
+            ):
                 break
 
             async def _heartbeat(remaining_seconds: float) -> None:
@@ -4377,7 +4448,9 @@ class _WebSocketMixin:
             )
             return None
         if require_preferred_account and preferred_account_id is not None:
-            if _facade()._is_local_account_cap_code(error_code):
+            if (
+                error_code == USAGE_LIMIT_REACHED and selection.exhausted_owner_id == preferred_account_id
+            ) or _facade()._is_local_account_cap_code(error_code):
                 status_code, error_payload = selection_failure_response(selection)
                 await proxy._emit_websocket_connect_failure(
                     websocket,
@@ -4391,7 +4464,17 @@ class _WebSocketMixin:
                     error_message=error_message,
                 )
                 return None
-            message = "Previous response owner account is unavailable; retry later."
+            failure = (
+                codex_context_required()
+                if error_code == CONTINUITY_OWNER_UNAVAILABLE and _native_turn_requires_context(request_state)
+                else ProxyResponseError(
+                    502,
+                    openai_error(
+                        "previous_response_owner_unavailable",
+                        "Previous response owner account is unavailable; retry later.",
+                    ),
+                )
+            )
             _record_continuity_fail_closed(
                 surface="websocket_connect",
                 reason="owner_account_unavailable",
@@ -4405,14 +4488,10 @@ class _WebSocketMixin:
                 account_id=preferred_account_id,
                 api_key=api_key,
                 request_state=request_state,
-                status_code=502,
-                payload=openai_error(
-                    "previous_response_owner_unavailable",
-                    message,
-                    error_type="server_error",
-                ),
+                status_code=failure.status_code,
+                payload=failure.payload,
                 error_code="previous_response_owner_unavailable",
-                error_message=message,
+                error_message=failure.payload["error"]["message"],
             )
             return None
         _facade().logger.warning(
@@ -6168,11 +6247,33 @@ class _WebSocketMixin:
                 payload=payload,
                 has_other_pending_requests=has_other_pending_requests,
             )
-        # An accepted lifecycle is classified only by the output-free capacity
-        # rule and never takes the pre-created anchored branches below: its
-        # anchor is handled where the replay is staged, so an anchored turn the
-        # owner-switch prep cannot move is re-sent to its owner instead of
-        # being failed closed as ``previous_response_owner_unavailable``.
+        refusal = None
+        if not has_other_pending_requests and event_type in {"error", "response.failed"}:
+            refusal = websocket_subscription_refusal(request_state, account.id, event_type, payload, now=clock.time())
+        if refusal is not None:
+            request_state.quota_evidence = (*(request_state.quota_evidence or ()), refusal)
+            exhaustion = await observe_owner_pool_exhaustion(
+                proxy._load_balancer,
+                owner_id=account.id,
+                model=request_state.model,
+                service_tier=request_state.requested_service_tier,
+                account_ids=opportunistic_admission_account_scope(
+                    await _facade().get_settings_cache().get(), request_state.api_key or api_key
+                ),
+                require_security_work_authorized=request_state.require_security_work_authorized,
+                rejections=request_state.quota_evidence,
+            )
+            if exhaustion is not None:
+                # Change only the public envelope. Settlement and account health
+                # must use the real upstream error and that account's deadline.
+                retry_error_code = None
+                # Codex retries response.failed as a broken stream. Before
+                # creation a status-bearing error ends the turn as HTTP 429.
+                downstream_text = _serialize_websocket_error_event(
+                    _wrapped_websocket_error_event(*selection_failure_response(exhaustion))
+                )
+        # After acceptance, only an output-free capacity error can trigger
+        # replay. Keep a non-portable anchor on its original account.
         accepted_lifecycle_replay = (
             retry_error_code is not None
             and request_state.response_id is not None
@@ -6203,6 +6304,7 @@ class _WebSocketMixin:
                     connection_id=upstream_control.connection_id,
                     account_id=account.id,
                     code=retry_error_code,
+                    refusal=refusal,
                 )
             await _record_or_defer_websocket_accepted_replay_health(
                 proxy,
@@ -6210,6 +6312,7 @@ class _WebSocketMixin:
                 account=account,
                 error_message=_websocket_event_error_message(event_type, payload),
                 error_code=retry_error_code,
+                resets_at=refusal.resets_at if refusal else None,
             )
             event, payload, event_type, downstream_text = _rewrite_websocket_previous_response_owner_unavailable_event(
                 request_state=request_state,
@@ -7371,6 +7474,9 @@ class _WebSocketMixin:
                                 error_type=request_error_type,
                                 response_id=_websocket_downstream_response_id(request_state),
                                 error_param=request_error_param,
+                                resets_at=request_state.error_resets_at_override
+                                if request_error_code == USAGE_LIMIT_REACHED
+                                else None,
                             )
                         )
                     )
@@ -7397,6 +7503,7 @@ class _WebSocketMixin:
                         error_message=request_error_message,
                         error_type=request_error_type,
                         error_param=request_error_param,
+                        resets_at=request_state.error_resets_at_override,
                         downstream_activity=downstream_activity,
                     )
                 except Exception:
@@ -7527,6 +7634,7 @@ class _WebSocketMixin:
         error_message: str,
         error_type: str = "server_error",
         error_param: OpenAIErrorParam | JsonValue | None = None,
+        resets_at: int | float | None = None,
         downstream_activity: _DownstreamWebSocketActivity | None = None,
     ) -> None:
         proxy = cast(_WebSocketServiceProtocol, self)
@@ -7544,6 +7652,7 @@ class _WebSocketMixin:
             error_type=error_type,
             response_id=_websocket_downstream_response_id(request_state),
             error_param=error_param,
+            resets_at=resets_at if error_code == USAGE_LIMIT_REACHED else None,
         )
         response_create_gate = request_state.response_create_gate
         if response_create_gate is not None:

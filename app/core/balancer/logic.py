@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from typing import Collection, Iterable, Literal
 
-from app.core.balancer.types import FailureClass, UpstreamError
+from app.core.balancer.types import FailureClass, UpstreamError, UpstreamQuotaRejection
 from app.core.plan_types import normalize_account_plan_type
 from app.core.usage import PLAN_CAPACITY_CREDITS_SECONDARY
 from app.core.utils.retry import backoff_seconds, parse_retry_after
@@ -192,6 +192,7 @@ class AccountState:
     # neutral. The balancer derives it from the account's recent upstream
     # error rate. Deterministic strategies ignore it.
     selection_weight_multiplier: float = 1.0
+    has_usable_credits: bool = False
 
     @property
     def blocks_routing(self) -> bool:
@@ -215,16 +216,30 @@ def pool_usage_exhaustion(
     current: float,
     ignore_standard_quota: bool = False,
     ignore_standard_quota_account_ids: Collection[str] | None = None,
+    rejections: Collection[UpstreamQuotaRejection] = (),
 ) -> SelectionResult | None:
     """Describe pool-wide subscription exhaustion without parsing retry text."""
     if ignore_standard_quota:
         return None
     ignored_account_ids = set(ignore_standard_quota_account_ids or ())
+    # Rejections are scoped to this one operation. Never turn a stored
+    # account health penalty into evidence of subscription exhaustion.
+    refused = {item.account_id: item.resets_at for item in rejections if item.is_current(current)}
 
     def _primary_usage_evidence(state: AccountState) -> float | None:
-        return state.priority_used_percent if state.priority_used_percent is not None else state.used_percent
+        if state.primary_reset_at is not None and state.primary_reset_at <= current:
+            return None
+        # Routing pressure and a full long window can both raise the displayed
+        # percentage. Prefer measured windows, even when only one is present.
+        if state.priority_used_percent is not None or state.priority_secondary_used_percent is not None:
+            return state.priority_used_percent
+        return state.used_percent
 
     def _secondary_usage_evidence(state: AccountState) -> float | None:
+        if state.secondary_reset_at is not None and state.secondary_reset_at <= current:
+            return None
+        if state.has_usable_credits:
+            return None
         if state.limit_scoped_usage and state.priority_secondary_used_percent is None:
             return _primary_usage_evidence(state)
         return (
@@ -234,15 +249,17 @@ def pool_usage_exhaustion(
         )
 
     def _usage_exhausted(state: AccountState) -> bool:
+        if state.account_id in refused:
+            return True
         if state.status not in (AccountStatus.QUOTA_EXCEEDED, AccountStatus.RATE_LIMITED):
             return False
         usage_values = (_primary_usage_evidence(state), _secondary_usage_evidence(state))
         return any(value is not None and float(value) >= 100.0 for value in usage_values)
 
     def _usage_exhausted_reset_at(state: AccountState) -> float | None:
-        if state.status not in (AccountStatus.QUOTA_EXCEEDED, AccountStatus.RATE_LIMITED):
-            return None
         candidates: list[float] = []
+        if (deadline := refused.get(state.account_id)) is not None:
+            candidates.append(deadline)
         primary_evidence = _primary_usage_evidence(state)
         secondary_evidence = _secondary_usage_evidence(state)
         if primary_evidence is not None and float(primary_evidence) >= 100.0 and state.primary_reset_at is not None:
@@ -275,7 +292,7 @@ def pool_usage_exhaustion(
     # earliest reset for an actually exhausted window so the structured 429
     # does not retry a secondary-window exhaustion at the primary reset time.
     reset_candidates = [reset_at for state in eligible if (reset_at := _usage_exhausted_reset_at(state)) is not None]
-    resets_at = int(min(reset_candidates)) if reset_candidates else None
+    resets_at = math.ceil(min(reset_candidates)) if reset_candidates else None
     message = "Usage limit reached"
     if resets_at is not None:
         message = _format_retry_hint(max(0.0, resets_at - current))

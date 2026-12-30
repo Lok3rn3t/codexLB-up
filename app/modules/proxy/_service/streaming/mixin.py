@@ -705,7 +705,7 @@ class _StreamingMixin(_StreamingRetryMixin):
                         UpstreamError, {"message": rewritten_message, "type": "upstream_error", "code": rewritten_code}
                     )
                 else:
-                    error_code = code
+                    settlement.error_code = error_code = code
                     error_message = raw_error_message
                     if error_code == "stream_incomplete":
                         failure_metadata = _RequestLogFailureMetadata(

@@ -96,7 +96,6 @@ class OpportunisticAdmissionOwner(Protocol):
         self,
         selection_inputs: SelectionInputsProtocol,
         *,
-        required_account_id: str | None,
         redact_sensitive_details: bool,
         routing_tunables: RoutingTunables,
         soft_drain_enabled: bool | None = None,
@@ -306,7 +305,6 @@ async def run_opportunistic_admission(
         async with owner._runtime_lock:
             states, account_map = owner._prepare_sticky_selection_states(
                 selection_inputs,
-                required_account_id=None,
                 redact_sensitive_details=False,
                 routing_tunables=request.routing_tunables,
                 soft_drain_enabled=request.soft_drain_enabled,

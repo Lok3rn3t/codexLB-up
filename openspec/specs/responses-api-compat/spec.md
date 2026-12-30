@@ -10617,13 +10617,39 @@ their unrelated fields do not participate in effort authorization.
 
 ### Requirement: Verified full resend can recover from selection-time owner loss
 
-An HTTP bridge request MAY move from an unavailable continuity owner to another account only after a typed pre-visible `continuity_owner_unavailable` account-selection result, which the HTTP bridge maps to `previous_response_owner_unavailable`, and positive durable proof that the request contains the complete retained input history. A missing durable owner is not a selector result and MUST fail closed without replay. The durable row MUST provide a positive input-item count and full fingerprint, and the corresponding raw prefix of the incoming list-shaped input MUST match both before any projection occurs.
+For selection-time recovery the HTTP bridge MUST require a typed pre-output `continuity_owner_unavailable` result and durable proof of the full input. The proxy MUST match the original input prefix against the stored positive item count and fingerprint before projection. A missing owner, policy conflict or incomplete history MUST fail closed. The separately verified native Codex path also covers a live pre-output quota rejection.
 
-After the raw prefix proof, the service MUST construct a deterministic plaintext projection by omitting `reasoning` and completed `web_search_call` items and removing upstream `id` fields from every retained input item. A retained `tool_search_call` and `tool_search_output` MUST satisfy the portable tool search requirement. Retained `internal_chat_message_metadata_passthrough` MUST contain only a nonblank string `turn_id` when present. The projected suffix after the projected prefix MUST contain a completed assistant `output_text` or `refusal` boundary with nonblank content followed by nonblank fresh text or valid fresh file/image input. The suffix MAY contain multiple intervening turns only when every non-final user-input sequence is followed by another completed assistant boundary and the final sequence ends in fresh input. Direct intrinsic calls MAY precede an assistant boundary only when terminal completed or failed outputs settle every represented call in order. A call at the end of the verified raw prefix MAY be settled by its matching output at the start of the suffix. A direct-call/output sequence alone MUST NOT prove completeness because the persisted metadata does not identify omitted parallel calls. A matching prefix followed only by new user input, empty content, tool-call-only output, in-progress or partial retained output, duplicate, unmatched, or unresolved calls, or misordered call output MUST fail closed.
+#### Scenario: Verify the complete projected conversation
 
-The service MUST validate the complete projected request after removing `previous_response_id`; it MUST reject nonblank conversation or prompt handles, remaining encrypted content, compaction, opaque account-scoped file/container/vector handles, nonportable file schemes, hosted, MCP, program-mediated, or unknown call or tool-choice state, unknown top-level fields, unknown or malformed top-level reasoning configuration, malformed message/content shapes, and tool outputs without exactly one matching intrinsic call. Assistant messages MUST contain only supported output parts, while user, system, and developer messages MUST contain only supported input parts. Inline data images and HTTP(S) file/image content MAY remain eligible. Eligible declared tools, tool choices, and retained direct calls MUST be shape-validated, account-neutral, and self-contained. Web-search filters, context size, and approximate location MUST use only the recognized nested fields and value types. An apply-patch call MUST use exactly one representation: a recognized structured `operation` with its exact discriminated fields, a nonblank legacy `patch`, or a nonblank legacy `input`.
+- **WHEN** the proxy evaluates a matching list-shaped input
+- **THEN** it removes historical reasoning, completed web search bookkeeping, upstream item IDs and the previous response ID from its validation copy
+- **AND** it checks retained tool searches and results against the portable tool search contract
+- **AND** generic `internal_chat_message_metadata_passthrough` may contain only a nonblank string `turn_id` unless the native Codex bridge verifies the additional metadata
+- **AND** the projected suffix must include a completed nonblank assistant output or refusal followed by fresh nonblank text or valid file or image input, except for the verified native call manifest case
+- **AND** each intervening user input sequence must end in a completed assistant answer before the next sequence
 
-For an eligible replay, the service MUST remove `previous_response_id`, strip every downstream session/turn alias, clear hard affinity, exclude the unavailable owner, prevent initial bridge-owner forwarding, and submit the complete projected request through a fresh server-namespaced recovery lane. It MUST NOT replay after downstream-visible output. Selection policy conflicts, authentication/connection failures after selection, incomplete history, or any unsafe request state MUST remain fail-closed.
+#### Scenario: Verify local calls across the original input boundary
+
+- **WHEN** retained intrinsic calls precede a completed assistant boundary
+- **THEN** every call requires exactly one terminal completed or failed output in order, including a call at the end of the raw prefix settled at the start of the suffix
+- **AND** missing, duplicate, misordered, unmatched and unresolved results fail closed
+- **AND** calls and results alone cannot establish that all parallel calls were included
+
+#### Scenario: Validate the entire projected request
+
+- **WHEN** a fresh replay is considered
+- **THEN** reject unknown top-level fields, malformed or unknown reasoning configuration, unknown request state, nonportable file schemes and invalid tool choices
+- **AND** assistant messages use supported output parts and other supported roles use supported input parts
+- **AND** inline data images and HTTP(S) file or image content may remain eligible
+- **AND** tools, choices and direct calls must be self-contained with validated shapes and no account dependencies
+- **AND** web search filters, context size and approximate location accept only the recognized fields and value types
+- **AND** an apply-patch call requires exactly one supported representation, either a strictly shaped discriminated operation or a nonblank legacy patch or input
+
+#### Scenario: Start a single recovery on a new account
+
+- **WHEN** eligibility is proven before output
+- **THEN** remove the previous response ID and downstream session and turn aliases, clear hard affinity and exclude the old account
+- **AND** bypass initial bridge owner forwarding and submit the complete projection on a new server-namespaced recovery session
 
 #### Scenario: Client-supplied full resend moves from A to B
 
@@ -10667,7 +10693,7 @@ For an eligible replay, the service MUST remove `previous_response_id`, strip ev
 #### Scenario: Matching input prefix omits the prior response output
 
 - **GIVEN** the incoming input prefix matches the durable count and fingerprint
-- **AND** the suffix contains only a new user message, a direct-call/output sequence without a later completed assistant boundary, partial retained output, or unresolved direct calls
+- **AND** the suffix contains only a new user message, a direct-call/output sequence without a later completed assistant boundary or a verified native call manifest, partial retained output, or unresolved direct calls
 - **WHEN** the required owner is unavailable
 - **THEN** replay eligibility fails closed with `previous_response_owner_unavailable`
 - **AND** the proxy does not drop the previous-response anchor or send the incomplete transcript to another account
@@ -11441,7 +11467,7 @@ After a verified native Lite quota handoff over HTTP or WebSocket, a direct nati
 
 ### Requirement: Quota handoff never weakens hard context ownership
 
-Quota handoff SHALL retain explicit previous-response and conversation anchors, turn-state and file owners, single-account policy, and visible-output retry boundaries. Incomplete history, unsupported opaque state, or replay validation failure SHALL preserve the original failure rather than silently discard required context. Disabling deterministic failover SHALL prevent the new handoff for both HTTP and event-based quota errors.
+Quota handoff MUST respect previous-response, conversation, provider turn-state and file owners, single-account routing and visible-output boundaries. Only a verified complete resend in the original scope can release a matching response anchor. Unsafe requests MUST fail closed. Disabling deterministic failover MUST prevent cross-account quota recovery for HTTP and stream errors.
 
 #### Scenario: Missing context cannot be invented
 
@@ -11793,3 +11819,114 @@ When a reader provides one buffered event per event-loop turn and the downstream
 
 - **WHEN** cancellation reaches a consumer after the outstanding read fails but before a waiter observes the failure
 - **THEN** the wrapper retrieves the read exception and closes the source without masking cancellation
+
+### Requirement: Verified Codex history survives a quota rejection on the HTTP session bridge
+
+With deterministic failover enabled, the native bridge MUST allow one fresh dispatch on another eligible account after a proven pre-output quota rejection when the client resends complete portable history. The bridge MUST check the original scope, model, input prefix, prior completed output and current input before removing stale state. A stored owner, tool result, or client metadata alone MUST NOT authorize the transfer.
+
+#### Scenario: Codex falls back to HTTP after WebSocket negotiation
+
+- **GIVEN** account A completed a native turn with a supported local tool bundle and consecutive developer instructions
+- **WHEN** Codex sends the full next turn through session-aware HTTP and A is out of quota
+- **THEN** an eligible B receives the instructions, previous input and answer and the new question once without A's response ID
+- **AND** the handoff works with recording disabled and requires no new persistent transcript
+
+#### Scenario: Evidence expires or an explicit owner conflicts
+
+- **GIVEN** a process retains at most 4,096 input and output proofs and 4,096 transfer records for at most one hour each
+- **WHEN** the matching proof expires, is evicted, is missing from the current process or conflicts with the durable account, session or explicit response
+- **THEN** that proof cannot remove an anchor or redirect a request
+- **AND** the evidence stores digests, deadlines, counts and an internal recovery key without copying messages, tool arguments or file contents
+
+#### Scenario: Retain local tool results
+
+- **WHEN** verified history includes completed tool calls, results and a subsequent answer
+- **THEN** the replacement receives each pair in order with the original call ID and result
+- **AND** missing, duplicated, pending or mismatched results cannot authorize recovery
+
+#### Scenario: The client sends the next full turn without a response ID
+
+- **GIVEN** the replacement completed a transferred turn and the original thread still identifies its former owner
+- **WHEN** the native client resends its original input and the verified answer in the same key, session, thread and model
+- **THEN** route the next turn to the replacement using its isolated bridge session and the already transferred view of the history
+- **AND** a different caller or a changed transcript cannot reuse that association
+
+#### Scenario: Validate modern Codex metadata narrowly
+
+- **WHEN** a complete native transcript contains supported local message metadata or a supported reasoning update in an all-turns conversation
+- **THEN** the validator accepts a UUID turn ID, optional numeric creation time, lists of nonblank content kinds and typed provenance with optional boolean hook and string namespace
+- **AND** unknown handles, files, opaque compaction, changed history and a partial assistant response still prevent a cross-account replay
+
+#### Scenario: Preserve portable client updates
+
+- **WHEN** the native client interleaves plain-text developer instructions, local tool exchanges and reasoning updates
+- **THEN** preserve instruction order, supported reasoning controls, call IDs, results and empty annotations or log probabilities
+- **AND** remove response item IDs and historical reasoning items only after verification
+- **AND** reject foreign identifiers on the developer instructions, tool declarations or returned local tool results
+
+#### Scenario: A local tool just finished when its owner ran out of quota
+
+- **GIVEN** a terminal response contains only completed local calls, the bridge saw each call start and finish, and the stored manifest matches
+- **WHEN** Codex returns the complete original input, the exact calls and one matching local result per call in order
+- **THEN** the new account can consume the completed exchanges without executing a tool again
+- **AND** an edited argument, orphan result, duplicate, reordered result, incomplete lifecycle or missing call prevents the transfer
+
+### Requirement: Pinned Responses requests report verified pool exhaustion
+
+A required owner MUST remain the only dispatch candidate for an owner-bound request. When that owner and the entire model- and key-eligible pool are demonstrably out of quota, the proxy MUST preserve a typed usage-limit failure on HTTP and WebSocket paths. It MUST return a known upstream reset time when available. Local capacity, stale windows, unknown owners and unexhausted alternatives MUST NOT count as proof.
+
+#### Scenario: No eligible account has quota
+
+- **GIVEN** each eligible account is exhausted until a known reset
+- **WHEN** an anchored turn arrives or an eligible reconnect is attempted
+- **THEN** HTTP returns 429 with both error code and type set to `usage_limit_reached` and the first usable pool reset in `resets_at`
+- **AND** an equivalent WebSocket failure preserves the same quota information
+
+#### Scenario: Both accounts reject the operation before output
+
+- **GIVEN** neither A nor B has a usage snapshot proving a limit
+- **WHEN** the owner reports a subscription limit and the single authorized replacement also reports a subscription limit
+- **THEN** the bridge checks those observations against the current eligible pool before starting the HTTP stream
+- **AND** for a pool of A and B it returns HTTP 429 with the earlier verified reset time
+- **AND** a capacity error, authentication failure or untested eligible account cannot complete that proof
+
+#### Scenario: Native retries collect only live refusals for the current turn
+
+- **WHEN** direct HTTP fails over between eligible accounts or the native client reconnects with the verified full turn after a rejected WebSocket delta
+- **THEN** combine live subscription refusals with unexpired usage windows for the same eligible pool
+- **AND** return the first usable reset regardless of which account refused last, without retrying a proven exhausted pool
+- **AND** preserve each account's own penalty and discard a prior refusal on a changed turn, expired reset or unverified resend
+
+#### Scenario: Codex reuses an idle upstream socket after the whole pool reaches its limits
+
+- **WHEN** a native WebSocket or session-aware HTTP continuation would reuse its completed owner's socket and every eligible account has a current exhausted usage window
+- **THEN** reject before the next upstream send, release any request reservation and leave the completed anchor intact
+- **AND** use a status-bearing 429 WebSocket error for the native client before creation so it does not retry a broken stream
+
+#### Scenario: Only the owner is exhausted
+
+- **WHEN** a different eligible account has capacity
+- **THEN** the proxy never reports pool exhaustion solely because the required owner has exhausted its limit
+- **AND** it never dispatches a partial conversation to the other account
+
+### Requirement: Permanent replay refusals terminate without a reconnect loop
+
+A native Codex continuation whose owner is unavailable and whose submitted history cannot safely move MUST terminate repeated automatic recovery for the same failed input. A verified full-context retry MUST remain possible. The proxy MUST avoid reissuing visible output or a tool invocation. Public SDK errors outside this native recovery case MUST retain their existing contract.
+
+#### Scenario: Hard session owner is outside the fixed account scope
+
+- **GIVEN** a hard Codex session resolves to an account outside the request's explicit set of allowed accounts
+- **WHEN** selection refuses the session with `hard_affinity_saturated`
+- **THEN** the proxy returns the same refusal without repeatedly waiting for capacity, changing the mapping or contacting another account
+- **AND** a temporarily unavailable owner within scope keeps its recovery wait
+
+#### Scenario: A retry still requires state on the original account
+
+- **WHEN** the native continuation cannot safely recover on an otherwise available pool
+- **THEN** the client receives a bounded, actionable failure explaining how to retry with the original account or supply the necessary full context
+- **AND** retrying the same incomplete input never starts a blank conversation
+
+#### Scenario: A partial answer was delivered
+
+- **WHEN** quota fails after a visible event or action
+- **THEN** recovery does not send a second generation to another account

@@ -20,6 +20,7 @@ from app.core.balancer import (
     RoutingStrategy,
     SelectionResult,
     TrafficClass,
+    pool_usage_exhaustion,
     select_account,
 )
 from app.core.clock import Clock
@@ -51,6 +52,7 @@ from app.modules.proxy.fair_share import (
     fair_share_denial_message,
 )
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
+from app.modules.proxy.selection_errors import USAGE_LIMIT_REACHED
 from app.modules.proxy.sticky_repository import StickyOwnerLookup, StickySessionsRepository
 from app.modules.quota_planner.logic import PlannerSettings, build_routing_costs
 from app.modules.usage.reserves import ReserveBlock, reserve_failure
@@ -144,7 +146,6 @@ def prepare_selection_states(
     selection_inputs: SelectionInputsProtocol,
     *,
     build_states: Callable[..., tuple[list[AccountState], dict[str, Account]]],
-    required_account_id: str | None,
     redact_sensitive_details: bool,
     routing_tunables: RoutingTunables,
     soft_drain_enabled: bool | None = None,
@@ -155,8 +156,7 @@ def prepare_selection_states(
     Runs under the owner's runtime lock: reclaims stale leases, prunes runtime
     entries for accounts that left the pool, builds the states over the live
     runtime with ``build_states`` (``load_balancer._build_states``; passed in
-    so the balancer module stays the seam tests patch) and, when the path is
-    pinned to ``required_account_id``, narrows the result to that account.
+    so the balancer module stays the seam tests patch).
     ``model`` is the requested model the latency cohort weight is scoped to.
     """
     owner._reclaim_stale_account_leases_locked(
@@ -184,11 +184,33 @@ def prepare_selection_states(
         ),
         model=model,
     )
+    return states, account_map
+
+
+def _scope_required_account(
+    states: list[AccountState],
+    account_map: dict[str, Account],
+    required_account_id: str | None,
+    *,
+    check_owner_pool: bool,
+    now: float,
+) -> tuple[list[AccountState], dict[str, Account], list[AccountState]]:
+    """Restrict dispatch without losing the scoped pool used to prove exhaustion."""
     if required_account_id is None:
-        return states, account_map
+        return states, account_map, states
+    pinned = [state for state in states if state.account_id == required_account_id]
+    # A configured single account defines its own pool. A continuity pin
+    # also needs quota evidence for its owner, even if the pool excludes it.
+    quota_states = pinned
+    if check_owner_pool:
+        exhausted = (
+            bool(pinned) and not pinned[0].blocks_routing and pool_usage_exhaustion(pinned, current=now) is not None
+        )
+        quota_states = states if exhausted else []
     return (
-        [state for state in states if state.account_id == required_account_id],
-        {account_id: account for account_id, account in account_map.items() if account_id == required_account_id},
+        pinned,
+        {required_account_id: account_map[required_account_id]} if required_account_id in account_map else {},
+        quota_states,
     )
 
 
@@ -202,7 +224,6 @@ class StickySelectionOwner(Protocol):
         self,
         selection_inputs: SelectionInputsProtocol,
         *,
-        required_account_id: str | None,
         redact_sensitive_details: bool,
         routing_tunables: RoutingTunables,
         model: str | None = None,
@@ -352,12 +373,14 @@ class StickySelectionRequest(Generic[SelectionInputsT]):
     reload_inputs: Callable[[], Awaitable[SelectionInputsT]]
     record_account_cap_rejection: AccountCapRejectionCallback
     allow_usage_exhaustion_error: bool = True
+    check_owner_pool: bool = False
     api_key_id: str | None = None
     api_key_stream_fair_share_threshold_pct: int = 0
     # Accounts this request's retry loop already failed over from. Distinct
     # from the pre-exclusion continuity pool, which also differs from the
     # routable pool by catalog-evidence model filtering.
     exclude_account_ids: frozenset[str] = frozenset()
+    allowed_account_ids: frozenset[str] | None = None
     # Requested model; scopes the per-model latency cohort weight of fresh draws.
     model: str | None = None
     # First-iteration owner read performed by the caller inside its shared
@@ -408,6 +431,7 @@ class StickySelectionOutcome(Generic[SelectionInputsT]):
     # owner is one of the caller's own ``exclude_account_ids``
     # (``_hard_affinity_owner_excluded_by_caller``).
     hard_affinity_owner_excluded: bool = False
+    hard_affinity_owner_out_of_scope: bool = False
 
 
 def _hard_affinity_owner_excluded_by_caller(
@@ -589,7 +613,6 @@ async def run_sticky_selection_path(
         async with owner._runtime_lock:
             states, account_map = owner._prepare_sticky_selection_states(
                 selection_inputs,
-                required_account_id=required_account_id,
                 redact_sensitive_details=redact_sensitive_details,
                 routing_tunables=routing_tunables,
                 model=request.model,
@@ -605,6 +628,13 @@ async def run_sticky_selection_path(
                     for account_id, account in account_map.items()
                     if account_id not in retired_legacy_owner_account_ids
                 }
+            states, account_map, quota_states = _scope_required_account(
+                states,
+                account_map,
+                required_account_id,
+                check_owner_pool=request.check_owner_pool,
+                now=owner._clock.time(),
+            )
             effective_routing_costs = (
                 routing_costs_by_account_id
                 if routing_costs_by_account_id is not None
@@ -872,9 +902,14 @@ async def run_sticky_selection_path(
             selection_error_code = API_KEY_STREAM_FAIR_SHARE_ERROR_CODE
             result = SelectionResult(None, fair_share_denial_message(fair_share_denial))
         elif hard_sticky and not selection_states:
-            selection_error_code = "hard_affinity_saturated"
-            selection_resets_at = None
-            result = SelectionResult(None, "Hard affinity owner account is unavailable")
+            exhaustion = (
+                pool_usage_exhaustion(quota_states, current=owner._clock.time()) if request.check_owner_pool else None
+            )
+            result = exhaustion or SelectionResult(
+                None, "Hard affinity owner account is unavailable", error_code="hard_affinity_saturated"
+            )
+            selection_error_code = result.error_code
+            selection_resets_at = result.resets_at
         elif not selection_states and states:
             selection_error_code = _account_cap_error_code(lease_kind)
             selection_resets_at = None
@@ -903,15 +938,15 @@ async def run_sticky_selection_path(
                 ignore_standard_quota=False,
                 routing_costs_by_account_id=effective_routing_costs,
                 allow_usage_exhaustion_error=allow_usage_exhaustion_error,
-                usage_exhaustion_states=states,
-                # The pool is exactly the resolved owner, so a transient
+                usage_exhaustion_states=quota_states,
+                # The dispatch pool is exactly the resolved owner, so a transient
                 # backoff on it leaves nothing to fail over to. Persisted
                 # unavailability (paused, deactivated, rate limited, quota
                 # exceeded, expired reauth) filters the owner out earlier and
                 # still fails closed here.
                 hard_owner_pool=True,
             )
-            if result.account is None:
+            if result.account is None and not (request.check_owner_pool and result.error_code == USAGE_LIMIT_REACHED):
                 selection_error_code = "hard_affinity_saturated"
                 selection_resets_at = None
                 result = SelectionResult(
@@ -953,10 +988,10 @@ async def run_sticky_selection_path(
                         ignore_standard_quota=False,
                         routing_costs_by_account_id=effective_routing_costs,
                         allow_usage_exhaustion_error=allow_usage_exhaustion_error,
-                        usage_exhaustion_states=states,
+                        usage_exhaustion_states=quota_states,
                         sticky_refresh_skip_deadline=sticky_refresh_skip_deadline,
                         # ``required_account_id`` narrowed ``states`` to the
-                        # resolved owner in ``_prepare_sticky_selection_states``
+                        # resolved owner in ``_scope_required_account``
                         # before this path ran, so the pool is one account by
                         # construction exactly as in the ``hard_sticky`` branch.
                         hard_owner_pool=required_account_id is not None,
@@ -1440,6 +1475,12 @@ async def run_sticky_selection_path(
             error_code=selection_error_code,
             owner_account_id=sticky_existing_account_id,
             exclude_account_ids=request.exclude_account_ids,
+        ),
+        hard_affinity_owner_out_of_scope=(
+            selection_error_code == "hard_affinity_saturated"
+            and isinstance(sticky_existing_account_id, str)
+            and request.allowed_account_ids is not None
+            and sticky_existing_account_id not in request.allowed_account_ids
         ),
     )
 

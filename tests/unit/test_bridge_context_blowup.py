@@ -179,6 +179,7 @@ class TestMidRequestFailurePreservesPreviousResponseId:
     (around the websocket send) was returning 400 previous_response_not_found,
     telling the CLI to drop previous_response_id and resend full conversation."""
 
+    @pytest.mark.usefixtures("db_setup")
     async def test_mid_request_failure_with_previous_response_id_raises_502(
         self,
         monkeypatch,
@@ -192,13 +193,13 @@ class TestMidRequestFailurePreservesPreviousResponseId:
         """
         service = proxy_service.ProxyService(cast(Any, nullcontext()))
         session = _make_session(closed=False)
+        service._http_bridge_sessions[session.key] = session
         request_state = _make_request_state(
             previous_response_id="resp_abc123",
         )
 
         # Mock the upstream websocket to fail on send
-        async def failing_send(*args, **kwargs):
-            raise ConnectionError("upstream websocket died")
+        failing_send = AsyncMock(side_effect=ConnectionError("upstream websocket died"))
 
         session.upstream = cast(
             Any,
@@ -222,6 +223,7 @@ class TestMidRequestFailurePreservesPreviousResponseId:
                 queue_limit=10,
             )
 
+        failing_send.assert_awaited_once()
         # MUST be 502 (retriable), NOT 400 (previous_response_not_found)
         assert exc_info.value.status_code == 502, (
             f"Expected 502 upstream_unavailable but got {exc_info.value.status_code}. "

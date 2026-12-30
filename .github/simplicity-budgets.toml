@@ -92,6 +92,7 @@ allowed = [
   "PRINCIPLES.md",
   "README.md",
   "README.zh-CN.md",
+  "ROADMAP.md",
   "app",
   "config",
   "crates",

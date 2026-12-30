@@ -188,6 +188,7 @@ from app.modules.proxy._service.support import (
     _request_log_client_fields,
     _websocket_request_can_replay_before_visible_output,
     _WebSocketRequestState,
+    opportunistic_admission_account_scope,
 )
 from app.modules.proxy._service.support import (
     _websocket_route_log_kwargs as _websocket_route_log_kwargs,
@@ -253,7 +254,9 @@ from app.modules.proxy.load_balancer import (
     effective_account_concurrency_caps,
     effective_routing_tunables,
 )
+from app.modules.proxy.owner_quota import observe_owner_pool_exhaustion
 from app.modules.proxy.reserve_guard import dispatch_reserve_failure, reserve_refusal
+from app.modules.proxy.selection_errors import USAGE_LIMIT_REACHED, selection_failure_response
 from app.modules.proxy.tool_call_dedupe import (
     dedupe_replayed_side_effect_input_items,
 )
@@ -1053,6 +1056,23 @@ class _HTTPBridgeRequestSubmitMixin:
         _enforce_response_create_size_limit(request_state)
         return updated_text
 
+    async def _raise_if_bridge_pool_exhausted(
+        self: Any, session: _HTTPBridgeSession, request_state: _WebSocketRequestState
+    ) -> None:
+        exhaustion = await observe_owner_pool_exhaustion(
+            self._load_balancer,
+            owner_id=session.account.id,
+            model=request_state.model,
+            service_tier=request_state.requested_service_tier,
+            account_ids=opportunistic_admission_account_scope(
+                await _service_get_settings_cache().get(), request_state.api_key
+            ),
+            require_security_work_authorized=request_state.require_security_work_authorized,
+            rejections=request_state.quota_evidence or (),
+        )
+        if exhaustion is not None:
+            raise ProxyResponseError(*selection_failure_response(exhaustion))
+
     async def _submit_http_bridge_request(
         self: Any,
         session: "_HTTPBridgeSession",
@@ -1068,6 +1088,15 @@ class _HTTPBridgeRequestSubmitMixin:
             # A new connection can predate the account's first replica refresh.
             # Only a missing entry needs a bounded read, outside all session locks.
             await get_routing_availability_cache().observe_missing_status(session.account.id)
+            # An open socket skips selection. Check the pool before sending
+            # another anchored native turn on a known exhausted owner.
+            if (
+                request_state.propagate_http_errors
+                and request_state.quota_evidence is not None
+                and request_state.previous_response_id
+                and request_state.previous_response_id == session.last_completed_response_id
+            ):
+                await self._raise_if_bridge_pool_exhausted(session, request_state)
             await self._submit_http_bridge_request_with_handoff(
                 session,
                 request_state=request_state,
@@ -3816,6 +3845,28 @@ class _HTTPBridgeRequestSubmitMixin:
         except Exception:
             logger.warning("HTTP bridge retry on fresh upstream failed", exc_info=True)
             return False
+
+    async def _finish_http_bridge_quota_handoff(
+        self: Any,
+        session: _HTTPBridgeSession,
+        request_state: _WebSocketRequestState,
+        failure: ProxyResponseError,
+    ) -> None:
+        """Settle a failed reconnect without sharing one turn's quota with siblings."""
+        error = failure.payload["error"]
+        async with session.pending_lock:
+            if request_state in session.pending_requests and not request_state.downstream_visible:
+                request_state.error_http_status_override = failure.status_code
+                request_state.error_code_override = USAGE_LIMIT_REACHED
+                request_state.error_type_override = USAGE_LIMIT_REACHED
+                request_state.error_message_override = error["message"]
+                request_state.error_param_override = None
+                request_state.error_resets_at_override = error.get("resets_at")
+        await self._reset_http_bridge_session_after_local_terminal_error(
+            session,
+            error_code="previous_response_owner_unavailable",
+            error_message="Previous response owner account is unavailable; retry later.",
+        )
 
     async def _retry_http_bridge_precreated_request(
         self: Any,

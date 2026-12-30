@@ -17,7 +17,7 @@ from app.core.balancer.logic import (
     BURST_SURFACE_RETRY_AFTER_SECONDS,
     burst_same_account_backoff_seconds,
 )
-from app.core.balancer.types import ClassifiedFailure, UpstreamError
+from app.core.balancer.types import ClassifiedFailure, UpstreamError, UpstreamQuotaRejection
 from app.core.clients.proxy import (
     ProxyResponseError,
     _is_native_codex_request,
@@ -83,6 +83,7 @@ from app.modules.proxy._service.support import (
     _TransientStreamError,
     _WebSocketUpstreamControl,
     configured_upstream_stream_transport,
+    opportunistic_admission_account_scope,
     upstream_websocket_transport_recently_failed,
 )
 from app.modules.proxy._service.websocket.helpers import (
@@ -115,6 +116,12 @@ from app.modules.proxy.helpers import (
 from app.modules.proxy.http_continuation import http_continuation_signal
 from app.modules.proxy.lite_handoff import LiteDispatch, LiteHandoffPrefix, transferred_prefix
 from app.modules.proxy.load_balancer import AccountLease, AccountSelection
+from app.modules.proxy.owner_quota import (
+    SUBSCRIPTION_QUOTA_CODES,
+    native_codex_quota_request,
+    observe_owner_pool_exhaustion,
+    subscription_refusal,
+)
 from app.modules.proxy.replay_safety import (
     project_native_lite_quota_replay,
     project_responses_input_retaining_prior_output,
@@ -575,7 +582,12 @@ class _StreamingRetryMixin:
         lite_handoff: LiteHandoffPrefix | None = None
         lite_dispatch: LiteDispatch | None = None
         socket_reconnect: HttpQuotaReconnect | None = None
-        native_http = preserve_native_failure_lifecycle and request_transport == _REQUEST_TRANSPORT_HTTP
+        native_http = (
+            not enforce_openai_sdk_contract
+            and request_transport == _REQUEST_TRANSPORT_HTTP
+            and native_codex_quota_request(headers)
+        )
+        quota_refusals: list[UpstreamQuotaRejection] = []
         file_preferred_account_id: str | None = rewritten_file_account_id
         require_preferred_account = False
         last_retryable_stream_error: _RetryableStreamError | None = None
@@ -749,6 +761,28 @@ class _StreamingRetryMixin:
                 return
             await proxy._load_balancer.record_error_backoff(account)
 
+        def _note_quota_refusal(account_id: str, code: str, error: UpstreamError) -> bool:
+            if not native_http or code not in SUBSCRIPTION_QUOTA_CODES:
+                return False
+            refusal = subscription_refusal(account_id, code, error, now=clock.time())
+            if refusal is None:
+                return False
+            quota_refusals.append(refusal)
+            return True
+
+        async def _confirmed_pool_limit() -> AccountSelection | None:
+            if not quota_refusals:
+                return None
+            return await observe_owner_pool_exhaustion(
+                proxy._load_balancer,
+                owner_id=quota_refusals[-1].account_id,
+                model=payload.model,
+                service_tier=payload.service_tier,
+                account_ids=opportunistic_admission_account_scope(settings, api_key),
+                require_security_work_authorized=require_security_work_authorized,
+                rejections=quota_refusals,
+            )
+
         async def _handle_or_defer_keyed_stream_health(
             failed_account: Account,
             failed_error: UpstreamError,
@@ -768,6 +802,8 @@ class _StreamingRetryMixin:
             ``_settle_stream_usage_before_pending_penalty`` flushes health
             after settlement (same ordering as compact keyed mid-loop health).
             """
+            if not settlement.downstream_visible:
+                _note_quota_refusal(failed_account.id, failed_code, failed_error)
             if api_key is not None and api_key_reservation is not None:
                 classified = classify_upstream_failure(
                     error_code=failed_code,
@@ -1497,11 +1533,14 @@ class _StreamingRetryMixin:
                     proxy._websocket_continuity_index,
                     payload,
                     headers,
+                    now=clock.time(),
                     api_key_id=api_key_id,
                     issued_turn_state=issued_turn_state,
                 )
                 if socket_reconnect is not None:
                     excluded_account_ids.add(socket_reconnect.rejection.account_id)
+                    if socket_reconnect.rejection.refusal is not None:
+                        quota_refusals.append(socket_reconnect.rejection.refusal)
                     affinity = replace(affinity, reallocate_sticky=True)
                     lite_handoff = socket_reconnect.prefix
                     payload = socket_reconnect.payload
@@ -1571,6 +1610,9 @@ class _StreamingRetryMixin:
                             service_tier=payload.service_tier,
                             exclude_account_ids=excluded_account_ids,
                             preferred_account_id=effective_preferred_account_id,
+                            preferred_account_is_continuity_owner=(
+                                require_preferred_account and not file_required_preferred_account
+                            ),
                             require_security_work_authorized=require_security_work_authorized,
                             lease_kind="stream",
                             estimated_lease_tokens=estimated_lease_tokens,
@@ -1702,6 +1744,8 @@ class _StreamingRetryMixin:
                         await _release_tracked_stream_lease(deferred_capacity_lease)
                         deferred_capacity_account = None
                         deferred_capacity_lease = None
+                    if not account and quota_refusals and selection.error_code not in TERMINAL_QUOTA_CODES:
+                        selection = await _confirmed_pool_limit() or selection
                     if (
                         not account
                         and selection.error_code == "hard_affinity_saturated"
@@ -2416,6 +2460,7 @@ class _StreamingRetryMixin:
                         return
                     transient_retries = 0
                     allow_retry_flag = attempt < max_attempts - 1
+                    terminal_quota: AccountSelection | None = None
                     while True:
                         set_resilience_toggles(resilience)  # rebind per attempt (task handoff)
                         stream_timeout_tokens = _facade()._push_stream_attempt_timeout_overrides(
@@ -2468,7 +2513,27 @@ class _StreamingRetryMixin:
                             )
                             try:
                                 try:
+                                    first_frame = True
                                     async for line in inner_stream:
+                                        # The last attempt yields its initial SSE error before
+                                        # raising _TerminalStreamError. Hold only a proven
+                                        # refusal until the terminal settles the reservation.
+                                        if (
+                                            first_frame
+                                            and native_http
+                                            and propagate_http_errors
+                                            and settlement.error_code in SUBSCRIPTION_QUOTA_CODES
+                                            and _note_quota_refusal(
+                                                account.id,
+                                                settlement.error_code,
+                                                _stream_settlement_error_payload(settlement),
+                                            )
+                                        ):
+                                            terminal_quota = await _confirmed_pool_limit()
+                                            if terminal_quota is not None:
+                                                settlement.downstream_visible = False
+                                                continue
+                                        first_frame = False
                                         if register_payload_owner:
                                             payload_replay_required_account_id = account.id
                                             register_payload_owner = False
@@ -2900,10 +2965,11 @@ class _StreamingRetryMixin:
                                             outcome="owner_previsible_quota_rejection",
                                         )
                                     break
-                                # Workspace failures are terminal for this
-                                # owner; defer keyed health until settlement.
-                                # Preserve the existing policy for other codes.
-                                if classified["failure_class"] == "account_unavailable":
+                                # Workspace failures and native quota refusals must
+                                # settle the key before changing account health.
+                                if classified["failure_class"] == "account_unavailable" or (
+                                    native_http and code in SUBSCRIPTION_QUOTA_CODES
+                                ):
                                     await _handle_or_defer_keyed_stream_health(
                                         account,
                                         _upstream_error_from_openai(error),
@@ -3095,6 +3161,8 @@ class _StreamingRetryMixin:
                                 _stream_settlement_error_payload(settlement),
                                 settlement.error_code or "upstream_error",
                             )
+                    if terminal_quota is not None:
+                        raise ProxyResponseError(*selection_failure_response(terminal_quota))
                     return
                 except ProxyResponseError as exc:
                     if exc.local_pre_dispatch_refusal:
@@ -3688,6 +3756,12 @@ class _StreamingRetryMixin:
                             if burst:
                                 _stamp_surfaced_burst_retry_after(retry_exc)
                             if propagate_http_errors:
+                                if not settlement.downstream_visible and _note_quota_refusal(
+                                    account.id, current_error_code, current_error_payload
+                                ):
+                                    limit = await _confirmed_pool_limit()
+                                    if limit is not None:
+                                        raise ProxyResponseError(*selection_failure_response(limit)) from retry_exc
                                 raise
                             error_message = error.message if error else None
                             event = response_failed_event(
@@ -3779,6 +3853,12 @@ class _StreamingRetryMixin:
                             upstream_http_status=exc.status_code,
                         )
                     if propagate_http_errors:
+                        if not settlement.downstream_visible and error_code in SUBSCRIPTION_QUOTA_CODES:
+                            if not getattr(exc, _STREAM_HEALTH_RECORDED_ATTR, False):
+                                _note_quota_refusal(account.id, error_code, _upstream_error_from_openai(error))
+                            limit = await _confirmed_pool_limit()
+                            if limit is not None:
+                                raise ProxyResponseError(*selection_failure_response(limit)) from exc
                         raise
                     event = response_failed_event(
                         error_code,
@@ -3823,6 +3903,10 @@ class _StreamingRetryMixin:
                     account_id=last_account_model_rejection_account_id,
                 )
                 return
+            if propagate_http_errors and quota_refusals and not settlement.downstream_visible:
+                limit = await _confirmed_pool_limit()
+                if limit is not None:
+                    raise ProxyResponseError(*selection_failure_response(limit))
             if propagate_http_errors and last_transient_exc is not None:
                 raise last_transient_exc
             if last_pre_dispatch_transport_error is not None:

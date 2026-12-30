@@ -7,22 +7,25 @@ import json
 from dataclasses import dataclass, field
 
 from app.core.types import JsonValue
-from app.modules.proxy.replay_safety import is_retained_response_message
+from app.modules.proxy.replay_safety import is_retained_response_message, normalized_assistant_content
 
 _MAX_OUTPUTS = 128
 
 
-def _fingerprint(item: JsonValue) -> bytes | None:
+def completed_output_fingerprint(item: JsonValue) -> bytes | None:
     if not isinstance(item, dict) or item.get("status", "completed") != "completed":
         return None
     kind = item.get("type", "message")
+    normalized = {**item, "type": kind}
     if kind == "message":
         content = item.get("content")
         if item.get("role") != "assistant" or not content:
             return None
         # Structured content can carry file citations or other owner state.
         # Keep the same boundary as the full-history reconnect check.
-        if not isinstance(content, str) and not is_retained_response_message(item):
+        if isinstance(content, list):
+            normalized["content"] = normalized_assistant_content(content)
+        if not isinstance(content, str) and not is_retained_response_message(normalized):
             return None
     elif kind in ("function_call", "custom_tool_call", "apply_patch_call"):
         call_id = item.get("call_id")
@@ -31,9 +34,8 @@ def _fingerprint(item: JsonValue) -> bytes | None:
     else:
         # Keep opaque state and client tool searches with their results.
         return None
-    # The input discriminator is optional for assistant messages. Include all
+    # Codex can omit the discriminator and empty text decorations. Keep all
     # other fields, especially IDs, arguments and phase, in the equality proof.
-    normalized = {**item, "type": kind}
     try:
         data = json.dumps(normalized, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
     except (ValueError, TypeError, RecursionError):
@@ -53,7 +55,7 @@ class CompletedOutputs:
     def add(self, item: JsonValue) -> None:
         if len(self._items) >= _MAX_OUTPUTS:
             return
-        digest = _fingerprint(item)
+        digest = completed_output_fingerprint(item)
         if digest is not None:
             self._items.append(digest)
 
@@ -80,7 +82,7 @@ class OutputPrefix:
         position = 0
         count = 0
         for item in suffix:
-            if position == len(self.items) or (digest := _fingerprint(item)) is None:
+            if position == len(self.items) or (digest := completed_output_fingerprint(item)) is None:
                 break
             while position < len(self.items) and self.items[position] != digest:
                 position += 1

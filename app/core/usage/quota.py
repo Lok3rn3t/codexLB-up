@@ -28,7 +28,7 @@ def apply_usage_quota(
     if status in (AccountStatus.REAUTH_REQUIRED, AccountStatus.DEACTIVATED, AccountStatus.PAUSED):
         return status, used_percent, reset_at
 
-    has_credit_override = _has_credit_override(
+    has_credit_override = has_usable_credits(
         credits_has=credits_has,
         credits_unlimited=credits_unlimited,
         credits_balance=credits_balance,
@@ -104,20 +104,7 @@ def _fallback_primary_reset(primary_window_minutes: int | None, *, now: float) -
     return now + float(window_minutes) * 60.0
 
 
-def _has_credit_override(
-    *,
-    credits_has: bool | None,
-    credits_unlimited: bool | None,
-    credits_balance: float | None,
-) -> bool:
-    return _has_usable_credits(
-        credits_has=credits_has,
-        credits_unlimited=credits_unlimited,
-        credits_balance=credits_balance,
-    )
-
-
-def _has_usable_credits(
+def has_usable_credits(
     *,
     credits_has: bool | None,
     credits_unlimited: bool | None,
