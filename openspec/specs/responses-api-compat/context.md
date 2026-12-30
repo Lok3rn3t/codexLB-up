@@ -657,3 +657,7 @@ For example, with 11.2 seconds of cooldown left, a blocked continuation receives
 ## Standalone search with a versioned base URL
 
 Codex can append `alpha/search` to a configured base URL ending in `/v1`. Both `POST /v1/alpha/search` and `POST /backend-api/codex/alpha/search` accept a final slash without redirecting the body. Both paths use the authenticated control handler, including its capability checks, original media type, repeated query parameters and upstream error status. A supported client and model are still necessary for search. See [#2128](https://github.com/Soju06/codex-lb/issues/2128).
+
+## Buffered response events
+
+A native reader can deliver a frame every time it gets the event loop. Installing a waiter before each already buffered read lets a small queue fill even with a fast consumer. Let the pull run inside the heartbeat deadline before attaching a waiter. A quiet read remains shared across heartbeats and teardown retrieves a completed failure even if the caller cancels in the same turn. The burst regression comes from [#2896](https://github.com/Soju06/codex-lb/pull/2896).

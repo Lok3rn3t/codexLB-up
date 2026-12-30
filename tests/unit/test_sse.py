@@ -115,6 +115,74 @@ async def test_inject_sse_keepalives_no_pings_when_source_is_fast():
 
 
 @pytest.mark.asyncio
+async def test_keepalives_drain_a_bounded_burst_without_backpressure() -> None:
+    """Mirror the native reader: one nonblocking dispatch per event-loop turn."""
+    queue: asyncio.Queue[str] = asyncio.Queue(maxsize=32)
+    chunks = [f"data: {i}\n\n" for i in range(256)]
+
+    async def dispatch() -> None:
+        for chunk in chunks:
+            queue.put_nowait(chunk)
+            await asyncio.sleep(0)
+
+    async def source() -> AsyncIterator[str]:
+        for _ in chunks:
+            yield await queue.get()
+
+    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+        tasks.create_task(dispatch())
+        received = [chunk async for chunk in inject_sse_keepalives(source(), 30)]
+    assert received == chunks
+
+
+@pytest.mark.asyncio
+async def test_keepalives_retrieve_a_read_failure_racing_cancellation() -> None:
+    loop = asyncio.get_running_loop()
+    previous = loop.get_exception_handler()
+    errors: list[str] = []
+    closed = asyncio.Event()
+
+    class ReadFailed(RuntimeError):
+        pass
+
+    consumer: asyncio.Task[str]
+
+    async def source() -> AsyncIterator[str]:
+        try:
+            yield "first"
+            consumer.cancel()
+            raise ReadFailed("cancelled reader")
+        finally:
+            closed.set()
+
+    def observe(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        if isinstance(context.get("exception"), ReadFailed):
+            errors.append(context["message"])
+        elif previous is not None:
+            previous(loop, context)
+        else:
+            loop.default_exception_handler(context)
+
+    loop.set_exception_handler(observe)
+    try:
+        stream = inject_sse_keepalives(source(), 30)
+        assert await anext(stream) == "first"
+
+        async def read_next() -> str:
+            return await anext(stream)
+
+        consumer = asyncio.create_task(read_next())
+        with pytest.raises(asyncio.CancelledError):
+            await consumer
+        assert closed.is_set()
+        await asyncio.sleep(0)
+        gc.collect()
+        assert not errors
+    finally:
+        loop.set_exception_handler(previous)
+
+
+@pytest.mark.asyncio
 async def test_inject_sse_keepalives_emits_pings_on_idle_gap():
     callbacks: list[str] = []
     out = [
