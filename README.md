@@ -39,10 +39,11 @@ Maintained fork of [Soju06/codex-lb](https://github.com/Soju06/codex-lb). See th
 
 ## Quick Start
 
-**Upgrading an existing installation?** Follow the [1.27.13 maintenance steps](docs/distribution.md#upgrading-to-12713).
+**Upgrading an existing installation?** Follow the [1.28.0 maintenance steps](docs/distribution.md#upgrading-to-1280).
 Back up any [conversation archives](docs/configuration.md#conversation-archive) you want to keep. Automatic cleanup applies a 14-day default to existing files even when recording is off.
-Back up your database and encryption key. Stop all writers before crossing the
-1.27.5 credit migration. Install releases manually. If you configured the
+Stop all writers and back up your database and encryption key. Two API key
+policies start disabled. Check [quota recovery](docs/routing.md#codex-quota-recovery)
+before retrying an interrupted turn. Install releases manually. If you configured the
 [optional 1.27.7 service](docs/updates.md#retire-the-1277-service), retire it before upgrading.
 
 ```bash
@@ -70,11 +71,11 @@ see [Getting started](https://lok3rn3t.github.io/codexLB-up/getting-started/).
 ### Migrating from the original codex-lb
 
 For `codex-lb==1.25.0b9` (`ghcr.io/soju06/codex-lb:1.25.0-beta.9`),
-replace the application image with `ghcr.io/lok3rn3t/codexlb-up:1.27.13`.
+replace the application image with `ghcr.io/lok3rn3t/codexlb-up:1.28.0`.
 Drain requests and pending credit reservations. Stop all writers, then back up
 the database, encryption key and data directory. Keep the existing mounts,
 environment, ports and networks. Normal startup applies the schema updates.
-Follow the [maintenance steps](docs/distribution.md#upgrading-to-12713) and
+Follow the [maintenance steps](docs/distribution.md#upgrading-to-1280) and
 [Docker migration and rollback instructions](docs/distribution.md#upgrading-from-the-original-beta9)
 before changing the image. Older versions use incompatible credit units.
 
@@ -140,6 +141,7 @@ Full docs live at **<https://lok3rn3t.github.io/codexLB-up/>**:
 - [Database](https://lok3rn3t.github.io/codexLB-up/database/) — SQLite / PostgreSQL, Postgres 16 → 18 upgrade
 - [Deployment](https://lok3rn3t.github.io/codexLB-up/deployment/docker/) — [Docker](https://lok3rn3t.github.io/codexLB-up/deployment/docker/), [Kubernetes](https://lok3rn3t.github.io/codexLB-up/deployment/kubernetes/), [remote access](https://lok3rn3t.github.io/codexLB-up/deployment/remote/)
 - [Troubleshooting](https://lok3rn3t.github.io/codexLB-up/troubleshooting/)
+- [Roadmap and release checks](ROADMAP.md)
 
 ### Community companions
 
@@ -389,6 +391,7 @@ Thanks to everyone who contributed to [Soju06/codex-lb](https://github.com/Soju0
     </tr>
     <tr>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/SunkenCost"><img src="https://avatars.githubusercontent.com/u/130772408?v=4&size=100" width="100px" height="100px" alt="xieqiying"/><br /><sub><b>xieqiying</b></sub></a><br /><a href="https://github.com/Soju06/codex-lb/pull/2878" title="Code">💻</a> <a href="https://github.com/Soju06/codex-lb/pull/2882" title="Tests">⚠️</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/McHersheys"><img src="https://avatars.githubusercontent.com/u/285552078?v=4&size=100" width="100px" height="100px" alt="McHersheys"/><br /><sub><b>McHersheys</b></sub></a><br /><a href="https://github.com/Soju06/codex-lb/pull/2896" title="Code">💻</a> <a href="https://github.com/Soju06/codex-lb/pull/2896" title="Tests">⚠️</a></td>
     </tr>
   </tbody>
 </table>

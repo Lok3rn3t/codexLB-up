@@ -6,7 +6,7 @@ dashboard. This distribution includes audited security and compatibility fixes.
 It is published independently by [Lok3rn3t](https://github.com/Lok3rn3t/codexLB-up).
 
 **Existing installations need a maintenance window.** Read the
-[1.27.13 upgrade steps](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/distribution.md#upgrading-to-12713)
+[1.28.0 upgrade steps](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/distribution.md#upgrading-to-1280)
 before starting this release against an existing database.
 
 ## Install and run
@@ -14,13 +14,13 @@ before starting this release against an existing database.
 Requires Python 3.13 or newer. Run the release in an isolated environment with uv:
 
 ```sh
-uvx --from "https://github.com/Lok3rn3t/codexLB-up/releases/download/v1.27.13/codexlb_up-1.27.13-py3-none-any.whl" codex-lb
+uvx --from "https://github.com/Lok3rn3t/codexLB-up/releases/download/v1.28.0/codexlb_up-1.28.0-py3-none-any.whl" codex-lb
 ```
 
 Or install it inside a dedicated Python virtual environment:
 
 ```sh
-python -m pip install "https://github.com/Lok3rn3t/codexLB-up/releases/download/v1.27.13/codexlb_up-1.27.13-py3-none-any.whl"
+python -m pip install "https://github.com/Lok3rn3t/codexLB-up/releases/download/v1.28.0/codexlb_up-1.28.0-py3-none-any.whl"
 codex-lb --help
 codex-lb
 ```
@@ -42,7 +42,7 @@ docker run -d --name codex-lb --restart unless-stopped \
   --network codex-lb-net \
   -p 127.0.0.1:2455:2455 -p 127.0.0.1:1455:1455 \
   -v codex-lb-data:/var/lib/codex-lb \
-  ghcr.io/lok3rn3t/codexlb-up:1.27.13
+  ghcr.io/lok3rn3t/codexlb-up:1.28.0
 ```
 
 Open the dashboard at `http://localhost:2455`. The volume stores the database,
@@ -54,7 +54,7 @@ encryption key, and account data. Docker Compose examples are available in the
 Pull the chart from GHCR. It uses the fork image by default.
 
 ```sh
-helm pull oci://ghcr.io/lok3rn3t/charts/codex-lb --version 1.27.13
+helm pull oci://ghcr.io/lok3rn3t/charts/codex-lb --version 1.28.0
 ```
 
 Follow the [chart installation guide](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/deploy/helm/codex-lb/README.md)
@@ -83,31 +83,46 @@ Changing the application leaves that independent service running.
 
 <a id="upgrading-to-12712"></a>
 
-## Upgrading to 1.27.13
+<a id="upgrading-to-12713"></a>
 
-**Back up any conversation archives you need before starting 1.27.13.**
+## Upgrading to 1.28.0
+
+**From 1.27.13, schedule a maintenance window for two schema migrations.**
+The first adds `api_keys.sync_account_limit_resets` and the optional
+`api_key_limits.account_reset_sync_after` timestamp. The second adds
+`api_keys.conversation_archive_enabled`. Existing keys start with both
+options off. The upgrade preserves usage counters and the global recording
+setting. Neither migration backfills rows or reads the conversation archive.
+Schema locks can delay startup. See the [migration rehearsal](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/openspec/specs/release-management/releases/1.28.0.md#migration-rehearsal).
+
+To investigate one key, leave global recording off and enable
+**Archive full conversations** on that key. With global recording on, the proxy
+still records all supported traffic. [Quota recovery](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/routing.md#codex-quota-recovery)
+uses short-lived proofs and works with both recording switches off.
+
+**Back up any conversation archives you need before starting 1.28.0.**
 Recording stays off by default. Each replica starts checking its own directory
 about a minute after startup, including when recording is off. The first check
 can permanently delete existing files whose entire UTC hour or day ended at
 least 14 days ago. Downgrading cannot restore them. To preserve everything,
 move the archive outside the configured directory while writers are stopped,
 set both limits to zero after startup, then restore the files while stopped.
-See [archive settings and offline preview](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/configuration.md#conversation-archive).
+See [archive settings and offline preview](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/configuration.md#conversation-archive).
 
 **If you set up the separate 1.27.7 operator**, disable automatic installation
 and save the policy before upgrading. Confirm that it is idle and traffic
-is open, then [disable the service](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/updates.md#retire-the-1277-service).
+is open, then [disable the service](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/updates.md#retire-the-1277-service).
 A standard installation requires no service changes. The dashboard and
 Python package no longer include deployment controls.
 
 **Schedule one maintenance window for all writers sharing the database.**
 Install the release manually. Upgrades from **1.27.6 through 1.27.12**
-add two nullable columns to `dashboard_settings` for archive age and size.
+also add two nullable columns to `dashboard_settings` for archive age and size.
 The migration preserves the recording setting and leaves files untouched.
 From **1.27.5**, the [account migration](#upgrading-to-1276)
 adds two quota reserve settings and an optional subscription end date.
 
-**From 1.27.3 or 1.27.4**, you can go directly to 1.27.13. Complete the
+**From 1.27.3 or 1.27.4**, you can go directly to 1.28.0. Complete the
 [credit migration preflight](#upgrading-to-1275) below first. The new release
 applies all pending migrations in order. Old and new writers use different
 credit units, so running them together can corrupt counters.
@@ -119,36 +134,40 @@ credit units, so running them together can corrupt counters.
    database available. Back up the database, data directory, encryption key
    and deployment configuration together. Check that you can restore them.
 3. Upgrade the application and native worker together. For Python, run
-   `python -m pip install --upgrade "codexLB-up==1.27.13"` in the service
-   environment. For Docker, use `ghcr.io/lok3rn3t/codexlb-up:1.27.13` with the
-   existing storage, network and secrets. For Helm, use chart version 1.27.13
-   and follow the [maintenance steps](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/deploy/helm/codex-lb/README.md#crossing-the-1275-credit-migration).
+   `python -m pip install --upgrade "codexLB-up==1.28.0"` in the service
+   environment. For Docker, use `ghcr.io/lok3rn3t/codexlb-up:1.28.0` with the
+   existing storage, network and secrets. For Helm, use chart version 1.28.0
+   and follow the [maintenance steps](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/deploy/helm/codex-lb/README.md#crossing-the-1275-credit-migration).
    Its migration job runs before the workload update.
 4. Apply any pending migrations once, on one upgraded instance at startup or
    in the Helm job. Check `/health/ready` before starting the other replicas.
-   Verify the account list, credit limits, request history and speed controls
+   Compare existing key counters and limits with the pre-upgrade values.
+   Check the global recording switch and the two new options in the key
+   editor. Verify the account list, request history and speed controls
    before restoring traffic. Reconnect long-lived clients.
 5. On Auto, check that your reverse proxy forwards
    `x-codex-websocket-max-message-bytes` on an ordinary Responses upgrade.
-   See [large Codex requests](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/routing.md#large-codex-requests)
+   See [large Codex requests](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/routing.md#large-codex-requests)
    for client fallback and HTTP 413 checks.
 6. Send a short Codex turn and a follow-up in the same thread. If a quota
-   rejection interrupts the turn, check [recovery conditions](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/routing.md#codex-quota-recovery)
+   rejection interrupts the turn, check [recovery conditions](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/routing.md#codex-quota-recovery)
    before retrying.
 7. For a speech client, request `GET /v1/models/gpt-4o-transcribe` with
-   its own key. Check the [audio setup](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/client-setup.md#audio-transcription)
+   its own key. Check the [audio setup](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/client-setup.md#audio-transcription)
    if the lookup returns 404. The subscription entry needs an active
    account in the key's scope. A key explicitly assigned to an enabled
    audio source serving the same ID can use that source independently.
 
-For rollback, stop all writers and restore the matching backup before
-starting the old software. Restoring a backup discards later writes. Keep
-an independent backup until you have verified the deployment.
+For rollback, stop all writers and restore the matching database, key and
+data backup before starting the old image or package. Downgrading the two
+new revisions removes the per-key settings and synchronization timestamp.
+Restoring a backup discards later writes. Keep an independent backup until
+you have verified the deployment.
 
 ## Upgrading to 1.27.6
 
 The same account migration runs when you upgrade directly from 1.27.5 to
-1.27.13. Existing accounts start with both reserves off and no end date.
+1.28.0. Existing accounts start with both reserves off and no end date.
 Downgrading this migration removes all three settings. A later upgrade
 recreates them with their defaults.
 [Migration timings](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.6/openspec/specs/release-management/releases/1.27.6.md#account-migration-rehearsal)
@@ -156,13 +175,13 @@ recreates them with their defaults.
 In **Accounts → Routing and reserves → Edit**, a weekly reserve of 15%
 stops new dispatches at 85% reported use. Zero disables that reserve.
 The subscription end date is optional and entered manually. It does not
-control routing. [Routing and quotas](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/routing.md)
-and [key usage periods](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/api-keys.md#view-usage-by-period)
-describe these controls. Continue with the [maintenance steps](#upgrading-to-12713).
+control routing. [Routing and quotas](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/routing.md)
+and [key usage periods](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/api-keys.md#view-usage-by-period)
+describe these controls. Continue with the [maintenance steps](#upgrading-to-1280).
 
 ## Upgrading to 1.27.5
 
-The following preflight applies when crossing 1.27.5 on the way to 1.27.13.
+The following preflight applies when crossing 1.27.5 on the way to 1.28.0.
 Version 1.27.5 introduced fractional credit counters. It converts
 existing whole credits once and builds a partial index for request history.
 Plan for extra time and disk space. Review existing credit limits before
@@ -184,11 +203,11 @@ Proceed when the query returns no rows. If it returns a count, check outstanding
 requests and allow the previous version to complete settlement or reclaim stale
 reservations. Never delete reservations or bypass the migration check.
 
-After the preflight, return to the [1.27.13 maintenance steps](#upgrading-to-12713).
+After the preflight, return to the [1.28.0 maintenance steps](#upgrading-to-1280).
 If you are upgrading from 1.27.3, the database also gains the optional
 reasoning mode column introduced in 1.27.4. A schema downgrade across 1.27.5
 loses fractional usage. Restoring only the application image is unsafe.
-[Credit accounting](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/api-keys.md#credit-limits) · [Credit migration measurements](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.5/openspec/specs/release-management/releases/1.27.5.md#database-migrations)
+[Credit accounting](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/api-keys.md#credit-limits) · [Credit migration measurements](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.5/openspec/specs/release-management/releases/1.27.5.md#database-migrations)
 
 ## GPT-6.3 Astra
 
@@ -198,12 +217,12 @@ by default, a configurable ceiling of 872,000 and reasoning effort up to
 `max`. The compatibility API reports up to 128,000 output tokens. Live
 account availability and API key restrictions still apply.
 
-For [Ultra and Persistent](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/client-setup.md#ultra-and-persistent-on-gpt-63-astra), use a compatible Codex client.
+For [Ultra and Persistent](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/client-setup.md#ultra-and-persistent-on-gpt-63-astra), use a compatible Codex client.
 On Astra, Ultra uses `xhigh` and can delegate work. Persistent uses the Codex
 `disabled` effort sentinel and a client-managed time budget. Check the live model
 catalog and reconnect after upgrading, especially if you pin a local catalog.
 
-In [OpenCode](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/docs/client-setup.md#opencode),
+In [OpenCode](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/docs/client-setup.md#opencode),
 select `openai/gpt-6.3-astra-persistent#persistent` to enable the session
 instructions. Setting the reasoning effort to `disabled` alone does not enable them.
 
@@ -234,7 +253,7 @@ existing amounts, including zero. See the [model reference](https://developers.o
 
 The supported source is upstream `codex-lb==1.25.0b9`, whose Docker tag is
 `ghcr.io/soju06/codex-lb:1.25.0-beta.9`. The target is
-`ghcr.io/lok3rn3t/codexlb-up:1.27.13`. Keep the existing database engine,
+`ghcr.io/lok3rn3t/codexlb-up:1.28.0`. Keep the existing database engine,
 data mounts, encryption key, environment, published ports, and Docker networks.
 There is no need to export and re-import accounts or create another database.
 
@@ -244,8 +263,9 @@ storage, remove the retired subscription-overflow storage, and merge their
 revision heads. The fork adds the default-off Prohibit Ultrafast setting, an
 optional reasoning mode column, fractional credit storage, a partial index
 for request history, two quota reserves, a subscription end date and two
-archive retention settings. Follow the [maintenance steps](#upgrading-to-12713) before
-switching images. Keep the backup if you used the retired overflow fields.
+archive retention settings. Version 1.28.0 also adds two per-key switches
+and a reset synchronization timestamp. Follow the [maintenance steps](#upgrading-to-1280)
+before switching images. Keep the backup if you used the retired overflow fields.
 
 ### Single container with SQLite
 
@@ -263,7 +283,7 @@ secrets and must not be shared publicly.
 
 ```bash
 set -e
-docker pull ghcr.io/lok3rn3t/codexlb-up:1.27.13
+docker pull ghcr.io/lok3rn3t/codexlb-up:1.28.0
 docker inspect codex-lb --format '{{.Config.Image}}'
 docker inspect codex-lb --format '{{range .Mounts}}{{println .Source "->" .Destination}}{{end}}'
 
@@ -290,7 +310,7 @@ docker run -d --name codex-lb --restart unless-stopped \
   --network codex-lb-net \
   -p 2455:2455 -p 1455:1455 \
   --volumes-from codex-lb-upstream-backup \
-  ghcr.io/lok3rn3t/codexlb-up:1.27.13
+  ghcr.io/lok3rn3t/codexlb-up:1.28.0
 
 docker logs --tail 100 codex-lb
 curl --fail --retry 30 --retry-delay 2 --retry-all-errors \
@@ -349,4 +369,4 @@ checksums. The Docker image and Helm chart are also available from GHCR.
 The original project and its contributors retain their attribution and MIT
 license. Use the installation commands above for this fork.
 
-[Release management specification](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/openspec/specs/release-management/spec.md) · [Deployment updates specification](https://github.com/Lok3rn3t/codexLB-up/blob/v1.27.13/openspec/specs/deployment-updates/spec.md)
+[Release management specification](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/openspec/specs/release-management/spec.md) · [Deployment updates specification](https://github.com/Lok3rn3t/codexLB-up/blob/v1.28.0/openspec/specs/deployment-updates/spec.md)
