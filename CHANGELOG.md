@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.28.0](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.13...v1.28.0) (2026-12-30)
+
+
+### Features
+
+* **api-keys:** integrate selective conversation archiving from [#86](https://github.com/Lok3rn3t/codexLB-up/issues/86) ([#87](https://github.com/Lok3rn3t/codexLB-up/issues/87)) ([109fbe9](https://github.com/Lok3rn3t/codexLB-up/commit/109fbe9323f0d7d6adff84b5bc1e929673ca0c3f))
+* **api-keys:** synchronize scoped limits with account quota resets ([#85](https://github.com/Lok3rn3t/codexLB-up/issues/85)) ([b352889](https://github.com/Lok3rn3t/codexLB-up/commit/b3528896052bb3d993ef122c9dd74697438ea604))
+
+
+### Bug Fixes
+
+* **proxy:** preserve verified Codex history across quota limits ([#91](https://github.com/Lok3rn3t/codexLB-up/issues/91)) ([ef12ccd](https://github.com/Lok3rn3t/codexLB-up/commit/ef12ccd12d0b6ded600c87e3d4f5afcb98d062a0))
+* **streaming:** keep pace with buffered SSE events ([#90](https://github.com/Lok3rn3t/codexLB-up/issues/90)) ([c51fbf9](https://github.com/Lok3rn3t/codexLB-up/commit/c51fbf9f3f3a21f01e46097f434c60e2e640cebc))
+
 ## [1.27.13](https://github.com/Lok3rn3t/codexLB-up/compare/v1.27.12...v1.27.13) (2026-12-27)
 
 

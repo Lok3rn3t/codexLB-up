@@ -2,10 +2,10 @@
 
 ## 1.28.0 · Continue a Codex thread after a quota limit
 
-Start from [1.27.13](https://github.com/Lok3rn3t/codexLB-up/releases/tag/v1.27.13).
-The target is a complete second turn on another eligible account when the
-client supplies verifiable history. A partial request must never silently
-start a new conversation.
+The [1.27.13 baseline](https://github.com/Lok3rn3t/codexLB-up/releases/tag/v1.27.13)
+could reject a complete follow-up after a quota limit. In 1.28.0 another
+eligible account can continue the thread when the client supplies verifiable
+history. A partial request must never silently start a new conversation.
 
 ### Recovery
 
@@ -30,10 +30,13 @@ start a new conversation.
 - [x] [#90](https://github.com/Lok3rn3t/codexLB-up/pull/90) keeps a fast SSE consumer from falling behind buffered bursts. Adapted from [upstream #2896](https://github.com/Soju06/codex-lb/pull/2896).
 - [x] Run focused regressions and repeat the client scenarios with conversation recording disabled. Check both a healthy alternative and an exhausted pool.
 - [x] Validate OpenSpec and document [quota recovery](docs/routing.md#codex-quota-recovery). Check SQLite and PostgreSQL upgrades, rollback and repeat upgrades.
-- [ ] Review the release artifacts and upgrade notes.
-- [ ] Review the pull requests, resolve findings and merge after CI passes.
-- [ ] Publish stable 1.28.0 and verify the tag, packages and container images.
+- [x] Review the feature and fix pull requests and merge after CI passes. [#91](https://github.com/Lok3rn3t/codexLB-up/pull/91) covers the native Codex recovery paths.
+- [x] Check the local release artifacts, installed package and [upgrade instructions](docs/distribution.md#upgrading-to-1280). See the [migration rehearsal](openspec/specs/release-management/releases/1.28.0.md#migration-rehearsal).
 
-The [routing guide](docs/routing.md#codex-quota-recovery) describes supported
-recovery paths. [GitHub releases](https://github.com/Lok3rn3t/codexLB-up/releases)
-record completed publications.
+### Stable publication
+
+Use the [1.28.0 release](https://github.com/Lok3rn3t/codexLB-up/releases/tag/v1.28.0)
+and its [workflow](https://github.com/Lok3rn3t/codexLB-up/actions/workflows/release.yml)
+to check publication. Match the tag to the release merge, compare GitHub
+and PyPI downloads, verify both Linux image architectures and compare the
+published Helm chart with the release checksum.

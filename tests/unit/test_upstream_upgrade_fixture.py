@@ -97,7 +97,7 @@ def test_upgrade_snapshot_preserves_original_account_columns_and_values(mutation
 
 def _api_keys(db: sqlite3.Connection, *, source: bool = False) -> str:
     cursor = db.execute("SELECT * FROM api_keys ORDER BY id")
-    return _table_digest(cursor, table="api_keys", version=SOURCE_VERSION if source else "1.27.13")
+    return _table_digest(cursor, table="api_keys", version=SOURCE_VERSION if source else "1.28.0")
 
 
 def _seed_api_keys(db: sqlite3.Connection) -> str:

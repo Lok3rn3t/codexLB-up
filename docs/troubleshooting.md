@@ -18,7 +18,8 @@ Use `POST /api/accounts/{account_id}/diagnostic` with account write permission. 
 
 Earlier versions kept old recordings indefinitely. Check **Settings → Advanced →
 Conversation archive** for the effective switch and its source. Leave it off
-unless you need full payloads for diagnosis. In 1.27.13, automatic cleanup
+unless you need full payloads for diagnosis. In 1.28.0, also check
+**Archive full conversations** on individual API keys. Automatic cleanup
 defaults to **14 days** even with recording off. For a busy replica, add a
 size limit and inspect the estimate before saving. For a full disk that
 prevents startup, see the [offline preview](configuration.md#offline-preview).
@@ -38,19 +39,25 @@ check the connection from the proxy to the client, including reverse proxy
 timeouts and compression.
 
 **Codex reconnects when an account reaches its limit.**
-The next account needs the same model and a complete, portable conversation.
-Check [quota recovery](routing.md#codex-quota-recovery) before changing the
-thread, removing images or forcing a transport.
+One WebSocket reconnect can let Codex send the complete conversation.
+Keep the same API key and thread. The next account needs the same model,
+the previous answer and any completed tool results. A 429 with
+`usage_limit_reached` means every eligible account is out of quota.
+Wait for `error.resets_at` when supplied. A 400 with
+`previous_response_owner_unavailable` means the proxy cannot verify the
+transfer. Keep the thread and retry with the full history or wait for the
+owner. Avoid repeating commands with side effects. See the
+[recovery conditions](routing.md#codex-quota-recovery).
 
 **On Windows, a socket reset leaves a server waiting for connections to close.**
 If a traceback shows `WinError 10054` in `_ProactorBasePipeTransport._call_connection_lost`
 and shutdown stalls, use CPython 3.14.11 or a newer compatible patch release.
 Stop the old process and keep the same application version, data directory,
 encryption key and configuration. For example, a Windows installation of
-1.27.13 using uv can start with
-`uvx --python 3.14.11 --from "codexLB-up==1.27.13" codex-lb`.
+1.28.0 using uv can start with
+`uvx --python 3.14.11 --from "codexLB-up==1.28.0" codex-lb`.
 If you also change the application version, follow the
-[upgrade guide](distribution.md#upgrading-to-12713) first.
+[upgrade guide](distribution.md#upgrading-to-1280) first.
 The interpreter change addresses [Windows socket cleanup](https://github.com/Lok3rn3t/codexLB-up/blob/codexLB-up/openspec/specs/release-management/context.md#windows-socket-cleanup).
 It cannot repair a lost network connection.
 

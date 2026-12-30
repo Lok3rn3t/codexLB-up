@@ -36,10 +36,14 @@ the request log. The proxy records full prompts, replies, streamed events
 and WebSocket frames, including embedded files and screenshots. It redacts
 credential headers. Treat the files and any backups as sensitive.
 
-Global recording defaults to **off**. To investigate a single key, use **Archive full conversations** in that key?s edit dialog while global recording is off. A saved dashboard choice takes precedence over
-the deprecated `CODEX_LB_CONVERSATION_ARCHIVE_ENABLED` fallback. Turning global
-recording off stops new capture for keys without the individual opt-in. Existing files follow the separate
-**Automatic cleanup** policy, even when the replica is idle.
+Global recording defaults to **off**. For a single key, keep it off and select
+**Archive full conversations** in the [key editor](api-keys.md#investigate-a-key-with-full-conversation-recording).
+Global recording covers every supported request, including keys with the
+individual option off. To stop recording altogether, turn off the global
+switch and each individual opt-in. A saved dashboard choice takes precedence
+over the deprecated `CODEX_LB_CONVERSATION_ARCHIVE_ENABLED` fallback.
+Existing files follow the separate **Automatic cleanup** policy even when
+the replica is idle.
 
 | Setting | Default | How it works |
 | --- | --- | --- |
@@ -57,7 +61,7 @@ select **Review changes**, then confirm to save them for every replica.
 Preview requires `conversations:read`. Saving also requires dashboard write
 access. File counts can change after the preview. Each replica runs the first
 check about a minute after startup, then waits a minute between passes.
-**The first check includes files created before upgrading to 1.27.13.**
+**The first check includes files created before the upgrade.**
 Back up any files you need outside the archive directory before starting the new version.
 
 Each replica needs a dedicated local directory. The default is

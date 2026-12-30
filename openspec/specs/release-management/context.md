@@ -217,3 +217,10 @@ records the versions, checks and retained constraints. For example, changing
 the Rust pin in just one Dockerfile can produce a different native worker
 from the one CI tested. The packaging and workflow tests read the expected
 compiler version directly from the workspace toolchain.
+
+## Stable 1.28.0 publication
+
+See the [release decision, migration rehearsal and rollback notes](releases/1.28.0.md).
+This release preserves verified history during a quota handoff. Both new
+API key policies require an explicit opt-in. An existing global recording
+choice still covers all supported traffic.
