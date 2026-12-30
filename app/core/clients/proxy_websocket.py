@@ -56,7 +56,7 @@ from app.core.clients.proxy import (
 )
 from app.core.config.dashboard_overrides import with_dashboard_overrides
 from app.core.config.settings import get_settings
-from app.core.conversation_archive import archive_bytes, archive_text
+from app.core.conversation_archive import archive_bytes, archive_text, get_archive_key
 from app.core.errors import OpenAIErrorEnvelope, openai_error
 from app.core.openai.parsing import parse_error_payload
 from app.core.resilience.network_recovery import (
@@ -684,6 +684,7 @@ class ArchivingUpstreamWebSocket:
     async def send_text(self, text: str) -> None:
         if self._archive_payloads:
             archive_text(
+                archive_key=get_archive_key(),
                 direction="codex_to_server",
                 kind="responses",
                 transport="websocket",
@@ -699,6 +700,7 @@ class ArchivingUpstreamWebSocket:
     async def send_bytes(self, data: bytes) -> None:
         if self._archive_payloads:
             archive_bytes(
+                archive_key=get_archive_key(),
                 direction="codex_to_server",
                 kind="responses",
                 transport="websocket",
@@ -720,6 +722,7 @@ class ArchivingUpstreamWebSocket:
             return
         if message.kind == "text" and message.text is not None:
             archive_text(
+                archive_key=get_archive_key(),
                 direction="server_to_codex",
                 kind="responses",
                 transport="websocket",
@@ -732,6 +735,7 @@ class ArchivingUpstreamWebSocket:
             )
         elif message.kind == "binary" and message.data is not None:
             archive_bytes(
+                archive_key=get_archive_key(),
                 direction="server_to_codex",
                 kind="responses",
                 transport="websocket",
@@ -744,6 +748,7 @@ class ArchivingUpstreamWebSocket:
             )
         else:
             archive_text(
+                archive_key=get_archive_key(),
                 direction="server_to_codex",
                 kind="responses",
                 transport="websocket",

@@ -1262,7 +1262,7 @@ async def test_terminal_message_ownership_survives_relay_cancellation(
     archive_attribution_started = asyncio.Event()
     gate_entered = asyncio.Event()
     release_gate = asyncio.Event()
-    original_archive_attribution = websocket_mixin._websocket_archive_request_id_for_message
+    original_archive_attribution = websocket_mixin._websocket_archive_request_state_for_message
     original_release_gate = websocket_mixin._release_websocket_response_create_gate
 
     async def _observed_archive_attribution(
@@ -1271,7 +1271,7 @@ async def test_terminal_message_ownership_survives_relay_cancellation(
         pending_requests: deque[proxy_service._WebSocketRequestState],
         pending_lock: anyio.Lock,
         parsed_frame: object | None = None,
-    ) -> str | None:
+    ) -> proxy_service._WebSocketRequestState | None:
         archive_attribution_started.set()
         return await original_archive_attribution(
             message,
@@ -1292,7 +1292,7 @@ async def test_terminal_message_ownership_survives_relay_cancellation(
 
     monkeypatch.setattr(
         websocket_mixin,
-        "_websocket_archive_request_id_for_message",
+        "_websocket_archive_request_state_for_message",
         _observed_archive_attribution,
     )
     monkeypatch.setattr(

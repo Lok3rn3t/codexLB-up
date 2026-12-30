@@ -16,6 +16,7 @@ import zlib
 from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -102,6 +103,29 @@ def resolve_archive_enabled(dashboard_settings: object | None, startup_settings:
 _ARCHIVE_SUPPRESSED: ContextVar[bool] = ContextVar("conversation_archive_suppressed", default=False)
 
 
+@dataclass(frozen=True, slots=True)
+class ArchiveKey:
+    id: str
+    enabled: bool
+
+
+_ARCHIVE_KEY: ContextVar[ArchiveKey | None] = ContextVar("conversation_archive_key", default=None)
+
+
+def get_archive_key() -> ArchiveKey | None:
+    return _ARCHIVE_KEY.get()
+
+
+@contextlib.contextmanager
+def archive_key_context(key: ArchiveKey | None) -> Generator[None]:
+    """Attribute an individual WebSocket send or received frame to a verified key."""
+    token = _ARCHIVE_KEY.set(key)
+    try:
+        yield
+    finally:
+        _ARCHIVE_KEY.reset(token)
+
+
 @contextlib.contextmanager
 def suppress_conversation_archive() -> Generator[None]:
     """Keep generated diagnostic traffic out of the archive for this task.
@@ -119,8 +143,8 @@ def suppress_conversation_archive() -> Generator[None]:
         _ARCHIVE_SUPPRESSED.reset(token)
 
 
-def archive_enabled() -> bool:
-    """Whether the writer records traffic, as of the last dashboard-settings snapshot.
+def archive_enabled(key: ArchiveKey | None = None) -> bool:
+    """Record traffic for an opted-in key or when global recording is enabled.
 
     Reads ``SettingsCache.cached_row()`` — never the database — so the twenty
     ``archive_*`` call sites in the upstream clients stay synchronous and
@@ -136,6 +160,8 @@ def archive_enabled() -> bool:
     """
     if _ARCHIVE_SUPPRESSED.get():
         return False
+    if key is not None and key.enabled:
+        return True
     return resolve_archive_enabled(get_settings_cache().cached_row())
 
 
@@ -151,8 +177,9 @@ def archive_json(
     status_code: int | None = None,
     headers: Mapping[str, str] | None = None,
     extra: Mapping[str, Any] | None = None,
+    archive_key: ArchiveKey | None = None,
 ) -> None:
-    if not archive_enabled():
+    if not archive_enabled(archive_key):
         return
 
     record: dict[str, Any] = {
@@ -168,6 +195,8 @@ def archive_json(
         "headers": _redact_headers(headers),
         "payload": payload,
     }
+    if archive_key is not None:
+        record["api_key_id"] = archive_key.id
     if extra:
         record["extra"] = dict(extra)
     _enqueue_record(record)
@@ -185,6 +214,7 @@ def archive_text(
     status_code: int | None = None,
     headers: Mapping[str, str] | None = None,
     extra: Mapping[str, Any] | None = None,
+    archive_key: ArchiveKey | None = None,
 ) -> None:
     archive_json(
         direction=direction,
@@ -197,6 +227,7 @@ def archive_text(
         status_code=status_code,
         headers=headers,
         extra=extra,
+        archive_key=archive_key,
     )
 
 
@@ -212,8 +243,9 @@ def archive_bytes(
     status_code: int | None = None,
     headers: Mapping[str, str] | None = None,
     extra: Mapping[str, Any] | None = None,
+    archive_key: ArchiveKey | None = None,
 ) -> None:
-    if not archive_enabled():
+    if not archive_enabled(archive_key):
         return
 
     archive_json(
@@ -230,6 +262,7 @@ def archive_bytes(
         status_code=status_code,
         headers=headers,
         extra=extra,
+        archive_key=archive_key,
     )
 
 

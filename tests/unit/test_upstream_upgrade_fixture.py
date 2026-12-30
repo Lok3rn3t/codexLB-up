@@ -100,18 +100,46 @@ def _api_keys(db: sqlite3.Connection, *, source: bool = False) -> str:
     return _table_digest(cursor, table="api_keys", version=SOURCE_VERSION if source else "1.27.13")
 
 
-def test_upgrade_snapshot_checks_disabled_key_sync_and_preserves_original_columns() -> None:
+def _seed_api_keys(db: sqlite3.Connection) -> str:
+    db.execute("CREATE TABLE api_keys (id TEXT PRIMARY KEY, key_hash TEXT, is_active BOOLEAN)")
+    db.execute("INSERT INTO api_keys VALUES ('a', 'hash-a', 1), ('b', 'hash-b', 0)")
+    return _api_keys(db, source=True)
+
+
+@pytest.mark.parametrize(
+    ("column", "other"),
+    [
+        ("sync_account_limit_resets", "conversation_archive_enabled"),
+        ("conversation_archive_enabled", "sync_account_limit_resets"),
+    ],
+)
+def test_upgrade_snapshot_requires_both_key_policies_to_start_disabled(column: str, other: str) -> None:
     with closing(sqlite3.connect(":memory:")) as db:
-        db.execute("CREATE TABLE api_keys (id TEXT PRIMARY KEY, key_hash TEXT NOT NULL)")
-        db.execute("INSERT INTO api_keys VALUES ('a', 'hash-a'), ('b', 'hash-b')")
-        original = _api_keys(db, source=True)
-        with pytest.raises(AssertionError, match="Missing api_keys.sync_account_limit_resets"):
+        original = _seed_api_keys(db)
+        db.execute(f"ALTER TABLE api_keys ADD COLUMN {other} BOOLEAN NOT NULL DEFAULT 0")
+        with pytest.raises(AssertionError, match=f"Missing api_keys.{column}"):
             _api_keys(db)
-        db.execute("ALTER TABLE api_keys ADD COLUMN sync_account_limit_resets BOOLEAN NOT NULL DEFAULT 0")
+        db.execute(f"ALTER TABLE api_keys ADD COLUMN {column} BOOLEAN NOT NULL DEFAULT 0")
         assert _api_keys(db) == original
-        db.execute("UPDATE api_keys SET sync_account_limit_resets = 1 WHERE id = 'b'")
-        with pytest.raises(AssertionError, match="Existing keys must have account reset synchronization disabled"):
+        db.execute(f"UPDATE api_keys SET {column} = 1 WHERE id = 'b'")
+        with pytest.raises(AssertionError, match=f"Unexpected api_keys.{column}"):
             _api_keys(db)
-        db.execute("UPDATE api_keys SET sync_account_limit_resets = 0 WHERE id = 'b'")
-        db.execute("UPDATE api_keys SET key_hash = 'changed' WHERE id = 'b'")
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "UPDATE api_keys SET key_hash = 'changed' WHERE id = 'a'",
+        "UPDATE api_keys SET is_active = 0 WHERE id = 'a'",
+        "DELETE FROM api_keys WHERE id = 'b'",
+        "ALTER TABLE api_keys RENAME COLUMN is_active TO active",
+        "ALTER TABLE api_keys ADD COLUMN other TEXT",
+    ],
+)
+def test_upgrade_snapshot_preserves_original_key_columns_and_values(mutation: str) -> None:
+    with closing(sqlite3.connect(":memory:")) as db:
+        original = _seed_api_keys(db)
+        db.execute("ALTER TABLE api_keys ADD COLUMN conversation_archive_enabled BOOLEAN NOT NULL DEFAULT 0")
+        db.execute("ALTER TABLE api_keys ADD COLUMN sync_account_limit_resets BOOLEAN NOT NULL DEFAULT 0")
+        db.execute(mutation)
         assert _api_keys(db) != original

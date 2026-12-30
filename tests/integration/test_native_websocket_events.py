@@ -541,12 +541,11 @@ async def test_native_websocket_routing_preserves_delivery_watermarks(
                     await upstream.send_text(text)
                     message = await upstream.receive()
                     assert message.kind == "text"
-                    assert (
-                        await mixin._websocket_archive_request_id_for_message(
-                            message, pending_requests=pending, pending_lock=pending_lock
-                        )
-                        == archive_id
+                    request_state = await mixin._websocket_archive_request_state_for_message(
+                        message, pending_requests=pending, pending_lock=pending_lock
                     )
+                    assert request_state is not None
+                    assert request_state.archive_request_id == archive_id
                     return await mixin._process_and_forward_upstream_websocket_text(
                         service,
                         downstream,

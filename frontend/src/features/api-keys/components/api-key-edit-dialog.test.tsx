@@ -5,6 +5,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LimitRuleCreate } from "@/features/api-keys/schemas";
+import { useAuthStore } from "@/features/auth/hooks/use-auth";
 import { createAccountSummary, createApiKey } from "@/test/mocks/factories";
 import { server } from "@/test/mocks/server";
 import { renderWithProviders } from "@/test/utils";
@@ -13,6 +14,25 @@ import { ApiKeyEditDialog } from "./api-key-edit-dialog";
 import { hasLimitRuleChanges } from "./limit-rules-utils";
 
 describe("ApiKeyEditDialog", () => {
+  it("can turn a previously enabled conversation archive off", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    const permissions = useAuthStore.getState().permissions;
+    useAuthStore.setState({ permissions: ["api_keys:write:all", "conversations:read:all"] });
+    try {
+      renderWithProviders(<ApiKeyEditDialog open busy={false} onOpenChange={vi.fn()}
+        apiKey={createApiKey({ conversationArchiveEnabled: true })} onSubmit={onSubmit} />);
+      const checkbox = screen.getByRole("checkbox", { name: "Archive full conversations" });
+      expect(checkbox).toBeChecked();
+      await user.click(checkbox);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      expect(onSubmit.mock.calls[0][0].conversationArchiveEnabled).toBe(false);
+    } finally {
+      useAuthStore.setState({ permissions });
+    }
+  });
+
   function ControlledApiKeyEditDialog({
     apiKey = createApiKey({ allowedModels: [] }),
   }: {

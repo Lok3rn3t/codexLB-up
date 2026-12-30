@@ -39,6 +39,7 @@ from app.core.clients.proxy_websocket import (
     is_account_neutral_websocket_error_code,
 )
 from app.core.clock import REAL_CLOCK, REAL_SCHEDULER, Clock, Scheduler, clock_for, scheduler_for
+from app.core.conversation_archive import archive_key_context
 from app.core.errors import response_failed_event
 from app.core.openai.models import OpenAIEvent
 from app.core.openai.parsing import (
@@ -1179,7 +1180,9 @@ def _archive_http_bridge_upstream_message(
         return
     token = set_request_id(archive_request_id)
     try:
-        archive_received(message)
+        api_key = request_state.api_key if request_state is not None else None
+        with archive_key_context(api_key.archive_key if api_key is not None else None):
+            archive_received(message)
     finally:
         reset_request_id(token)
 

@@ -166,6 +166,7 @@ const OauthStartPayloadSchema = z.looseObject({
 });
 
 const ApiKeyCreatePayloadSchema = z.looseObject({
+  conversationArchiveEnabled: z.boolean().optional(),
   name: z.string().optional(),
   trafficClass: z.enum(TRAFFIC_CLASSES).optional(),
   transportPolicyOverride: z.enum(["smart", "always_http", "always_websocket"]).nullable().optional(),
@@ -179,6 +180,7 @@ const FirewallIpCreatePayloadSchema = z.looseObject({
 });
 
 const ApiKeyUpdatePayloadSchema = z.looseObject({
+  conversationArchiveEnabled: z.boolean().optional(),
   name: z.string().optional(),
   allowedModels: z.array(z.string()).nullable().optional(),
   trafficClass: z.enum(TRAFFIC_CLASSES).optional(),
@@ -2853,6 +2855,7 @@ export const handlers = [
       ...createApiKey({
         id: `key_${sequence}`,
         name: payload?.name ?? `API Key ${sequence}`,
+        conversationArchiveEnabled: payload?.conversationArchiveEnabled ?? false,
         accountAssignmentScopeEnabled:
           (payload?.assignedAccountIds?.length ?? 0) > 0,
         sourceAssignmentScopeEnabled:
@@ -2889,6 +2892,7 @@ export const handlers = [
         ? { allowedModels: payload.allowedModels }
         : {}),
       ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
+      ...(payload.conversationArchiveEnabled !== undefined ? { conversationArchiveEnabled: payload.conversationArchiveEnabled } : {}),
       ...(payload.trafficClass !== undefined
         ? { trafficClass: payload.trafficClass }
         : {}),

@@ -19,6 +19,7 @@ from app.core.clients.thread_cache_identity import (
     THREAD_CACHE_IDENTITY_MODES,
     normalize_thread_cache_identity_mode,
 )
+from app.core.conversation_archive import ArchiveKey
 from app.core.openai.reasoning import SELECTABLE_REASONING_EFFORTS
 from app.core.usage.credit_pricing import (
     CREDIT_SCALE,
@@ -99,6 +100,7 @@ class ApiKeysRepositoryProtocol(Protocol):
         name: str | _Unset = ...,
         allowed_models: str | None | _Unset = ...,
         apply_to_codex_model: bool | _Unset = ...,
+        conversation_archive_enabled: bool | _Unset = ...,
         enforced_model: str | None | _Unset = ...,
         enforced_reasoning_effort: str | None | _Unset = ...,
         allowed_reasoning_efforts: str | None | _Unset = ...,
@@ -298,6 +300,7 @@ class ApiKeyCreateData:
     name: str
     allowed_models: list[str] | None
     apply_to_codex_model: bool = False
+    conversation_archive_enabled: bool = False
     enforced_model: str | None = None
     enforced_reasoning_effort: str | None = None
     allowed_reasoning_efforts: list[str] | None = None
@@ -321,6 +324,8 @@ class ApiKeyUpdateData:
     allowed_models_set: bool = False
     apply_to_codex_model: bool | None = None
     apply_to_codex_model_set: bool = False
+    conversation_archive_enabled: bool | None = None
+    conversation_archive_enabled_set: bool = False
     enforced_model: str | None = None
     enforced_model_set: bool = False
     enforced_reasoning_effort: str | None = None
@@ -366,6 +371,7 @@ class ApiKeyData:
     last_used_at: datetime | None
     allowed_reasoning_efforts: list[str] | None = None
     apply_to_codex_model: bool = False
+    conversation_archive_enabled: bool = False
     traffic_class: str = TRAFFIC_CLASS_FOREGROUND
     transport_policy_override: str | None = None
     thread_cache_identity_override: str | None = None
@@ -378,6 +384,10 @@ class ApiKeyData:
     assigned_account_ids: list[str] = field(default_factory=list)
     assigned_source_ids: list[str] = field(default_factory=list)
     pooled_credits: "PooledCreditData | None" = None
+
+    @property
+    def archive_key(self) -> ArchiveKey:
+        return ArchiveKey(self.id, self.conversation_archive_enabled)
 
 
 @dataclass(frozen=True, slots=True)
@@ -534,6 +544,7 @@ class ApiKeysService:
             key_prefix=plain_key[:15],
             allowed_models=_serialize_allowed_models(normalized_allowed_models),
             apply_to_codex_model=bool(payload.apply_to_codex_model),
+            conversation_archive_enabled=payload.conversation_archive_enabled,
             enforced_model=enforced_model,
             enforced_reasoning_effort=enforced_reasoning_effort,
             allowed_reasoning_efforts=_serialize_allowed_reasoning_efforts(allowed_reasoning_efforts),
@@ -768,6 +779,11 @@ class ApiKeysService:
                 name=_normalize_name(payload.name or "") if payload.name_set else _UNSET,
                 allowed_models=_serialize_allowed_models(allowed_models) if payload.allowed_models_set else _UNSET,
                 apply_to_codex_model=apply_to_codex_model,
+                conversation_archive_enabled=(
+                    payload.conversation_archive_enabled
+                    if payload.conversation_archive_enabled_set and payload.conversation_archive_enabled is not None
+                    else _UNSET
+                ),
                 enforced_model=enforced_model if payload.enforced_model_set else _UNSET,
                 enforced_reasoning_effort=(
                     enforced_reasoning_effort if payload.enforced_reasoning_effort_set else _UNSET
@@ -839,6 +855,7 @@ class ApiKeysService:
             or payload.name_set
             or payload.allowed_models_set
             or payload.apply_to_codex_model_set
+            or payload.conversation_archive_enabled_set
             or payload.enforced_model_set
             or payload.enforced_reasoning_effort_set
             or payload.allowed_reasoning_efforts_set
@@ -2013,6 +2030,7 @@ def _to_created_data(data: ApiKeyData, key: str) -> ApiKeyCreatedData:
         key_prefix=data.key_prefix,
         allowed_models=data.allowed_models,
         apply_to_codex_model=data.apply_to_codex_model,
+        conversation_archive_enabled=data.conversation_archive_enabled,
         enforced_model=data.enforced_model,
         enforced_reasoning_effort=data.enforced_reasoning_effort,
         allowed_reasoning_efforts=data.allowed_reasoning_efforts,
@@ -2051,6 +2069,7 @@ def _to_api_key_data(
         key_prefix=row.key_prefix,
         allowed_models=_deserialize_allowed_models(row.allowed_models),
         apply_to_codex_model=getattr(row, "apply_to_codex_model", False),
+        conversation_archive_enabled=bool(row.conversation_archive_enabled),
         enforced_model=_normalize_model_slug(row.enforced_model),
         enforced_reasoning_effort=_normalize_reasoning_effort_lenient(row.enforced_reasoning_effort),
         allowed_reasoning_efforts=_deserialize_allowed_reasoning_efforts(

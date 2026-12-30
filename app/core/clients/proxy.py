@@ -69,7 +69,7 @@ from app.core.clients.thread_cache_identity import (
 )
 from app.core.config.dashboard_overrides import with_dashboard_overrides
 from app.core.config.settings import Settings, get_settings
-from app.core.conversation_archive import archive_json, archive_text
+from app.core.conversation_archive import ArchiveKey, archive_json, archive_text
 from app.core.errors import (
     OpenAIErrorDetail,
     OpenAIErrorEnvelope,
@@ -2923,6 +2923,7 @@ async def _stream_responses_via_websocket(
     route_trace: UpstreamProxyRouteTrace | None = None,
     allow_direct_egress: bool = True,
     enforce_openai_sdk_contract: bool = True,
+    archive_key: ArchiveKey | None = None,
 ) -> AsyncIterator[tuple[str, str | None]]:
     """Yield ``(sse_block, event_type)`` pairs from the upstream websocket."""
     websocket_url = _to_websocket_upstream_url(url)
@@ -3051,6 +3052,7 @@ async def _stream_responses_via_websocket(
             time.monotonic(),
         )
         archive_json(
+            archive_key=archive_key,
             direction="codex_to_server",
             kind="responses",
             transport="websocket",
@@ -3107,6 +3109,7 @@ async def _stream_responses_via_websocket(
         )
         async for event, event_type in event_iter:
             archive_text(
+                archive_key=archive_key,
                 direction="server_to_codex",
                 kind="responses",
                 transport="websocket",
@@ -3695,6 +3698,7 @@ async def stream_responses(
     synthesize_routing_hint: bool = False,
     thread_cache_identity: ThreadCacheIdentity | None = None,
     http_limits: HttpStreamLimits | None = None,
+    archive_key: ArchiveKey | None = None,
 ) -> AsyncGenerator[str, None]:
     effective_allow_direct_egress = allow_direct_egress or (route is None and session is not None)
     # aclosing() at every hop lets a consumer's aclose() reach the upstream
@@ -3723,6 +3727,7 @@ async def stream_responses(
                 synthesize_routing_hint=synthesize_routing_hint,
                 thread_cache_identity=thread_cache_identity,
                 http_limits=http_limits,
+                archive_key=archive_key,
             )
         ) as upstream_events,
     ):
@@ -3757,6 +3762,7 @@ async def _stream_responses_with_session(
     synthesize_routing_hint: bool = False,
     thread_cache_identity: ThreadCacheIdentity | None = None,
     http_limits: HttpStreamLimits | None = None,
+    archive_key: ArchiveKey | None = None,
 ) -> AsyncGenerator[str, None]:
     settings = with_dashboard_overrides(get_settings())
     max_event_bytes = http_limits.event_bytes if http_limits else MAX_SSE_EVENT_BYTES
@@ -3996,6 +4002,7 @@ async def _stream_responses_with_session(
                         error_code, error_message = _error_details_from_envelope(error_payload)
                         retry_after_header = _safe_retry_after_header(getattr(raw_resp, "headers", None))
                         archive_json(
+                            archive_key=archive_key,
                             direction="server_to_codex",
                             kind="responses",
                             transport="http",
@@ -4016,6 +4023,7 @@ async def _stream_responses_with_session(
                     error_code, error_message = _error_details_from_failed_event(event)
                     event_block = format_sse_event(event)
                     archive_text(
+                        archive_key=archive_key,
                         direction="server_to_codex",
                         kind="responses",
                         transport="http",
@@ -4035,6 +4043,7 @@ async def _stream_responses_with_session(
                     event_block, normalized_event_type = _non_streaming_response_event(response_payload)
                     seen_terminal = True
                     archive_json(
+                        archive_key=archive_key,
                         direction="server_to_codex",
                         kind="responses",
                         transport="http",
@@ -4070,6 +4079,7 @@ async def _stream_responses_with_session(
                         ):
                             seen_terminal = True
                         archive_text(
+                            archive_key=archive_key,
                             direction="server_to_codex",
                             kind="responses",
                             transport="http",
@@ -4163,6 +4173,7 @@ async def _stream_responses_with_session(
                     error_code, error_message = _error_details_from_envelope(error_payload)
                     retry_after_header = _safe_retry_after_header(getattr(resp, "headers", None))
                     archive_json(
+                        archive_key=archive_key,
                         direction="server_to_codex",
                         kind="responses",
                         transport="http",
@@ -4183,6 +4194,7 @@ async def _stream_responses_with_session(
                 error_code, error_message = _error_details_from_failed_event(event)
                 event_block = format_sse_event(event)
                 archive_text(
+                    archive_key=archive_key,
                     direction="server_to_codex",
                     kind="responses",
                     transport="http",
@@ -4202,6 +4214,7 @@ async def _stream_responses_with_session(
                 event_block, normalized_event_type = _non_streaming_response_event(response_payload)
                 seen_terminal = True
                 archive_json(
+                    archive_key=archive_key,
                     direction="server_to_codex",
                     kind="responses",
                     transport="http",
@@ -4237,6 +4250,7 @@ async def _stream_responses_with_session(
                     ):
                         seen_terminal = True
                     archive_text(
+                        archive_key=archive_key,
                         direction="server_to_codex",
                         kind="responses",
                         transport="http",
@@ -4263,6 +4277,7 @@ async def _stream_responses_with_session(
         )
     if transport == "http":
         archive_json(
+            archive_key=archive_key,
             direction="codex_to_server",
             kind="responses",
             transport="http",
@@ -4352,6 +4367,7 @@ async def _stream_responses_with_session(
             payload_json=payload_json if "upstream_payload" in settings.trace_channels else None,
         )
         archive_json(
+            archive_key=archive_key,
             direction="codex_to_server",
             kind="responses",
             transport="http",
@@ -4384,6 +4400,7 @@ async def _stream_responses_with_session(
                     codex_client=codex_client,
                     route_trace=route_trace,
                     enforce_openai_sdk_contract=enforce_openai_sdk_contract,
+                    archive_key=archive_key,
                 ):
                     if status_code is None:
                         status_code = 101
@@ -4882,6 +4899,7 @@ async def compact_responses(
     synthesize_routing_hint: bool = False,
     thread_cache_identity: ThreadCacheIdentity | None = None,
     codex_lb_account_id: str | None = None,
+    archive_key: ArchiveKey | None = None,
 ) -> CompactResponsePayload:
     async with lease_http_session(session) as client_session:
         transport = _CompactCommandTransport(
@@ -4898,6 +4916,7 @@ async def compact_responses(
             synthesize_routing_hint=synthesize_routing_hint,
             thread_cache_identity=thread_cache_identity,
             codex_lb_account_id=codex_lb_account_id,
+            archive_key=archive_key,
         )
         return await transport.execute()
 
@@ -4917,6 +4936,7 @@ class _CompactCommandTransport:
     synthesize_routing_hint: bool = False
     thread_cache_identity: ThreadCacheIdentity | None = None
     codex_lb_account_id: str | None = None
+    archive_key: ArchiveKey | None = None
 
     async def execute(self) -> CompactResponsePayload:
         settings = with_dashboard_overrides(get_settings())
@@ -5018,6 +5038,7 @@ class _CompactCommandTransport:
             else None,
         )
         archive_json(
+            archive_key=self.archive_key,
             direction="codex_to_server",
             kind="compact",
             transport="http",
@@ -5123,6 +5144,7 @@ class _CompactCommandTransport:
                     else:
                         error_payload = await _error_payload_from_response(cast(ErrorResponse, resp))
                     archive_json(
+                        archive_key=self.archive_key,
                         direction="server_to_codex",
                         kind="compact",
                         transport="http",
@@ -5198,6 +5220,7 @@ class _CompactCommandTransport:
                 data = _normalize_compact_response_payload_shape(data)
                 parsed = parse_compact_response_payload(data)
                 archive_json(
+                    archive_key=self.archive_key,
                     direction="server_to_codex",
                     kind="compact",
                     transport="http",

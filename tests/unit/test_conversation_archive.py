@@ -106,6 +106,49 @@ def test_archive_json_writes_redacted_jsonl_record(monkeypatch, tmp_path):
     assert r"\u00e9" not in line
 
 
+def test_selective_archive_context_isolated_and_respects_suppression(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        conversation_archive, "get_settings", lambda: _ArchiveSettings(enabled=False, directory=tmp_path)
+    )
+    selected = conversation_archive.ArchiveKey("key-selected", True)
+    other = conversation_archive.ArchiveKey("key-other", False)
+
+    def write(marker):
+        conversation_archive.archive_text(
+            direction="codex_to_server",
+            kind="responses",
+            transport="websocket",
+            text=marker,
+            archive_key=conversation_archive.get_archive_key(),
+        )
+
+    with conversation_archive.archive_key_context(selected):
+        write("selected")
+        with conversation_archive.archive_key_context(other):
+            write("other")
+        with conversation_archive.archive_key_context(None):
+            write("unattributed")
+        with conversation_archive.suppress_conversation_archive():
+            write("synthetic")
+        write("selected again")
+        conversation_archive.archive_text(
+            direction="codex_to_server", kind="responses", transport="http", text="unattributed HTTP"
+        )
+    write("outside")
+    conversation_archive.flush_archive_writer()
+    records = _archive_records(tmp_path)
+    assert [record["payload"] for record in records] == [{"text": "selected"}, {"text": "selected again"}]
+    assert {record["api_key_id"] for record in records} == {"key-selected"}
+
+    monkeypatch.setattr(
+        conversation_archive, "get_settings", lambda: _ArchiveSettings(enabled=True, directory=tmp_path)
+    )
+    with conversation_archive.archive_key_context(other):
+        write("global recording")
+    conversation_archive.flush_archive_writer()
+    assert _archive_records(tmp_path)[-1]["api_key_id"] == "key-other"
+
+
 def test_archive_bytes_disabled_does_not_encode_payload(monkeypatch, tmp_path):
     monkeypatch.setattr(
         conversation_archive,

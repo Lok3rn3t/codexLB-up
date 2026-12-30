@@ -30,7 +30,7 @@ When the proxy resolves or fails closed a continuity-sensitive follow-up request
 
 ### Requirement: Full upstream conversation archive
 
-The proxy MUST provide an opt-in durable archive of Codex-to-upstream conversation traffic. The archive MUST be enabled by the dashboard setting `conversation_archive_enabled` (the `dashboard_settings` column of that name): a NULL column MUST inherit the deprecated `CODEX_LB_CONVERSATION_ARCHIVE_ENABLED` environment variable and then the code default (off), a non-NULL column MUST win over both, and the effective value and its provenance MUST be reported by the settings API through the single `configuration-tiers` resolver. The archive writer MUST resolve the toggle at its single `archive_enabled()` gate from the last loaded dashboard-settings snapshot (`SettingsCache.cached_row()`, the environment layer before the first load); it MUST NOT read the database or await for it, and the `archive_*` call sites in the upstream HTTP and WebSocket clients MUST NOT resolve the toggle themselves. Once a snapshot has been loaded, invalidating the settings cache MUST NOT return the gate to the environment layer: the last loaded row keeps deciding until a newer one replaces it. The settings cache MUST be refreshed from the cache-invalidation bus rather than only expired, so a dashboard change reaches every replica — including one that is carrying nothing but already-open streams and therefore never pulls a snapshot in on a request — within the invalidation poll interval and without a restart. When enabled, the archive MUST write gzip-compressed newline-delimited JSON records for upstream request payloads, streamed Responses events, compact response payloads, and websocket text or binary frames without performing gzip file I/O in the request event loop during normal operation. The archive writer queue MUST be bounded and MUST apply synchronous write backpressure instead of growing without limit when the background writer is saturated. Archive records MUST include request id, timestamp, direction, traffic kind, transport, account id when known, upstream target metadata, redacted headers, and the full payload or frame body. Credential-bearing headers such as authorization, cookies, proxy authorization, token headers, and API key headers MUST be redacted before persistence. JSON records MUST preserve non-ASCII payload text as UTF-8 rather than Unicode escape sequences. When disabled, no archive file MUST be created by the archive writer. The archive directory (`CODEX_LB_CONVERSATION_ARCHIVE_DIR`) remains environment-only: each replica writes its own local shard, and the dashboard MUST show the directory read-only with that limitation stated. The settings API MUST report the directory to admin principals only and MUST NOT accept it as a write. Admin request-log API rows MUST expose an `archiveRequestId` lookup key when the persisted log id can differ from the archive record request id; guest rows MUST redact that key.
+The proxy MUST provide an opt-in durable archive of Codex-to-upstream conversation traffic. Global recording MUST be enabled by the dashboard setting `conversation_archive_enabled` (the `dashboard_settings` column of that name): a NULL column MUST inherit the deprecated `CODEX_LB_CONVERSATION_ARCHIVE_ENABLED` environment variable and then the code default (off), a non-NULL column MUST win over both, and the effective value and its provenance MUST be reported by the settings API through the single `configuration-tiers` resolver. The archive writer MUST resolve the global toggle and verified per-key opt-in at its single `archive_enabled()` gate, using the last loaded dashboard-settings snapshot (`SettingsCache.cached_row()`, the environment layer before the first load); it MUST NOT read the database or await for it, and the `archive_*` call sites in the upstream HTTP and WebSocket clients MUST NOT resolve the toggle themselves. Once a snapshot has been loaded, invalidating the settings cache MUST NOT return the gate to the environment layer: the last loaded row keeps deciding until a newer one replaces it. The settings cache MUST be refreshed from the cache-invalidation bus rather than only expired, so a dashboard change reaches every replica — including one that is carrying nothing but already-open streams and therefore never pulls a snapshot in on a request — within the invalidation poll interval and without a restart. When enabled, the archive MUST write gzip-compressed newline-delimited JSON records for upstream request payloads, streamed Responses events, compact response payloads, and websocket text or binary frames without performing gzip file I/O in the request event loop during normal operation. The archive writer queue MUST be bounded and MUST apply synchronous write backpressure instead of growing without limit when the background writer is saturated. Archive records MUST include request id, timestamp, direction, traffic kind, transport, account id when known, upstream target metadata, redacted headers, and the full payload or frame body. Credential-bearing headers such as authorization, cookies, proxy authorization, token headers, and API key headers MUST be redacted before persistence. JSON records MUST preserve non-ASCII payload text as UTF-8 rather than Unicode escape sequences. When neither global recording nor an attributable per-key opt-in is enabled, no archive file MUST be created by the archive writer. The archive directory (`CODEX_LB_CONVERSATION_ARCHIVE_DIR`) remains environment-only: each replica writes its own local shard, and the dashboard MUST show the directory read-only with that limitation stated. The settings API MUST report the directory to admin principals only and MUST NOT accept it as a write. Admin request-log API rows MUST expose an `archiveRequestId` lookup key when the persisted log id can differ from the archive record request id; guest rows MUST redact that key.
 
 #### Scenario: operator enables archive for audit
 
@@ -44,14 +44,14 @@ The proxy MUST provide an opt-in durable archive of Codex-to-upstream conversati
 
 - **GIVEN** the archive is enabled from the dashboard and records have been written
 - **WHEN** the operator turns the archive off (or clears the dashboard value while the environment variable is unset)
-- **AND** a later request is proxied upstream after the settings cache reloaded
+- **AND** a later request without a per-key opt-in is proxied upstream after the settings cache reloaded
 - **THEN** the archive writer records nothing for that request
 - **AND** changing the recording switch leaves existing files untouched
 - **AND** the independent archive cleanup schedule continues to apply the configured file limits
 
 #### Scenario: archive remains disabled by default
 
-- **WHEN** the archive setting is not enabled
+- **WHEN** the global archive setting and per-key recording are not enabled
 - **THEN** the archive writer does not create conversation archive files
 
 #### Scenario: an unrelated settings change does not resume recording
@@ -1423,3 +1423,25 @@ The direct Responses streaming path MUST record the first upstream JSON event an
 #### Scenario: A later attempt succeeds
 - **WHEN** the request is retried and a different attempt reaches a phase
 - **THEN** that attempt records its own elapsed time without carrying earlier phase measurements forward
+
+### Requirement: Selective upstream conversation recording
+
+When global recording is off, the existing archive writer MUST record supported upstream conversation traffic only for verified API keys with recording enabled. Each attributable record MUST carry the internal key ID. The global switch, diagnostic suppression, redaction and retention MUST continue to apply. Unattributed traffic MUST follow the global policy.
+
+#### Scenario: Isolate selected keys
+
+- **GIVEN** global recording is off and key A opted in while key B did not
+- **WHEN** both keys submit Codex Responses or compact requests
+- **THEN** the archive contains only attributable traffic for key A
+
+#### Scenario: Apply a policy change to a later WebSocket turn
+
+- **GIVEN** a WebSocket connection has processed a recorded turn for a key
+- **WHEN** the key's policy is disabled and a later turn is accepted with that policy
+- **THEN** the later turn produces no archive records while global recording is off
+
+#### Scenario: Preserve global recording
+
+- **GIVEN** global recording is enabled
+- **WHEN** a request uses a key with selective recording disabled
+- **THEN** the existing recorder records the request as before

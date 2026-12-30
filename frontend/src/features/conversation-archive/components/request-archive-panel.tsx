@@ -151,6 +151,7 @@ function metadataForRecord(record: ConversationArchiveRecord) {
     kind: record.kind,
     transport: record.transport,
     accountId: record.accountId,
+    apiKeyId: record.apiKeyId,
     method: record.method,
     url: record.url,
     statusCode: record.statusCode,
